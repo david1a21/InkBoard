@@ -400,42 +400,42 @@ window.IB = window.IB || {};
     };
   }
 
+  /* 实时层：优先「增量追加」——只把新增的那几段画上去，不清屏、不重建整条笔划。
+     只有换笔/换视图/荧光笔/套索/橡皮预览时才整层重绘。 */
+  let liveSeq = -1, liveN = 0, liveVk = '';
+
   R.renderLiveNow = function () {
     if (!lctx) return;
-    const s = R.view.scale;
-    const info = (IB.tools && IB.tools.overlayInfo) ? IB.tools.overlayInfo() : { full: true };
-    const dpr = R.dpr;
+    const t0 = U.now();
+    R.liveCalls = (R.liveCalls || 0) + 1;
+    const s = R.view.scale, dpr = R.dpr;
+    const t = IB.tools || {};
+    const snap = t.liveSnapshot ? t.liveSnapshot() : null;
+    const vk = s + ':' + R.view.x + ':' + R.view.y;
 
-    if (!info.full && info.box) {
-      // 局部重绘：只清掉「上一帧 + 这一帧」笔划所占的矩形，避免整屏清屏
-      let box = toDevice(info.box);
-      if (liveBox) {
-        const x1 = Math.min(box.x, liveBox.x), y1 = Math.min(box.y, liveBox.y);
-        const x2 = Math.max(box.x + box.w, liveBox.x + liveBox.w);
-        const y2 = Math.max(box.y + box.h, liveBox.y + liveBox.h);
-        box = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
-      }
-      lctx.setTransform(1, 0, 0, 1, 0, 0);
-      lctx.clearRect(box.x, box.y, box.w, box.h);
+    if (snap && snap.appendable && snap.seq === liveSeq && snap.n > liveN && vk === liveVk) {
       lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
-      lctx.save();
-      lctx.beginPath();
-      lctx.rect((box.x / dpr - R.view.x) / s, (box.y / dpr - R.view.y) / s,
-        box.w / dpr / s, box.h / dpr / s);
-      lctx.clip();
-      IB.tools.drawOverlay(lctx, s);
-      lctx.restore();
-      liveBox = box;
+      for (let i = liveN + 1; i < snap.n; i++) t.drawLiveSegment(lctx, i);
+      liveN = snap.n;
       dirtyLive = false;
+      R.liveMs = U.now() - t0;
+      if (R.liveMs > (R.liveMaxMs || 0)) R.liveMaxMs = R.liveMs;
+      if (t.onLiveFrame) t.onLiveFrame();
       return;
     }
 
     lctx.setTransform(1, 0, 0, 1, 0, 0);
     lctx.clearRect(0, 0, live.width, live.height);
     lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
-    if (IB.tools && IB.tools.drawOverlay) IB.tools.drawOverlay(lctx, s);
+    if (t.drawOverlay) t.drawOverlay(lctx, s);
+    liveSeq = snap ? snap.seq : -1;
+    liveN = snap ? snap.n : 0;
+    liveVk = vk;
     liveBox = null;
     dirtyLive = false;
+    R.liveMs = U.now() - t0;
+    if (R.liveMs > (R.liveMaxMs || 0)) R.liveMaxMs = R.liveMs;
+    if (t.onLiveFrame) t.onLiveFrame();
   };
 
   R.invalidate = function () { dirtyBase = true; };

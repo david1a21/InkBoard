@@ -231,7 +231,7 @@
 <header>
   <div class="wrap hero">
     <div>
-      <div class="eyebrow"><span class="dot"></span> macOS · Windows · 无需联网</div>
+      <div class="eyebrow"><span class="dot"></span> macOS 10.15+ · Windows 10+ · 无需联网</div>
       <h1>手写，<br />比纸更<em>真</em>。</h1>
       <p class="lede">
         为「手眼分离」而生的数位板笔记：2048 级压感、慢写保笔锋、快写自动去抖。
@@ -382,8 +382,9 @@
     <p class="hint">
       文件名：<code>InkBoard-1.0.0-mac-arm64.dmg</code> · <code>InkBoard-1.0.0-mac-x64.dmg</code> ·
       <code>InkBoard-1.0.0-win-x64-setup.exe</code> · <code>InkBoard-1.0.0-win-x64-portable.exe</code><br />
-      安装包未做代码签名。若 macOS 提示"无法验证开发者"，执行：<br />
-      <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code>
+      安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
+      <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
+      若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code>
     </p>
   </div>
 </section>

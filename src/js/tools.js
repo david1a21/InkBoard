@@ -228,9 +228,13 @@ window.IB = window.IB || {};
     return { brush: 'pen', color: s.color, size: size };
   }
 
+  let strokeSeq = 0;      // 每条新笔划自增，用于实时层的增量判断
+  let lastPtAt = 0;       // 最近一个输入点的时间戳（用于真实输入→上屏延迟）
+
   function startStroke(e, tool) {
     if (!canWrite()) return;
     const d = docPos(e);
+    strokeSeq++;
     const t = U.now();
     pointerId = e.pointerId;
     mode = 'draw';
@@ -243,8 +247,8 @@ window.IB = window.IB || {};
     });
     lastDoc = { x: d.x, y: d.y };
     strokeStart = t; lastT = t;
-    IB.render.invalidateLive();
-    drawLiveSync(eventStamp(e, t));
+    lastPtAt = t;
+    drawLiveSync();
     if (IB.ui && IB.ui.updateBrushCursor) IB.ui.updateBrushCursor();
   }
 
@@ -255,7 +259,7 @@ window.IB = window.IB || {};
     try { events = (e.getCoalescedEvents && e.getCoalescedEvents()) || []; } catch (_) { events = []; }
     if (!events.length) events = [e];
     for (let i = 0; i < events.length; i++) addPoint(events[i], t);
-    if (mode === 'draw') { drawLiveSync(eventStamp(e, t)); }
+    if (mode === 'draw') drawLiveSync();
   }
 
   function addPoint(e, now) {
@@ -277,6 +281,7 @@ window.IB = window.IB || {};
       if (Math.abs(p - prev.p) < 0.06) { lastDoc = raw; lastT = now; return; }
     }
     pts.push({ x: sm.x, y: sm.y, p: p, t: Math.round(now - strokeStart) });
+    lastPtAt = now;
     // 极端快速移动时补插值点，避免折线感
     if (v > 2.4) {
       const lx = (prev.x + sm.x) / 2, ly = (prev.y + sm.y) / 2;
@@ -292,17 +297,32 @@ window.IB = window.IB || {};
     return (typeof ts === 'number' && ts > 0 && ts <= fallback + 1) ? ts : fallback;
   }
 
-  function drawLiveSync(t0) {
+  function drawLiveSync() {
     if (!live) return;
-    IB.render.renderLiveNow();
-    const dtMs = U.now() - t0;
-    T.latency = Math.round(dtMs * 10) / 10;
+    // 关键：这里**不画**，只标脏。真正的绘制交给 requestAnimationFrame，
+    // 一帧最多画一次；输入频率再高也不会把主线程钉死。
+    IB.render.invalidateLive();
+  }
+
+  /* ---- 实时层接口：给 render 做增量追加 ---- */
+  T.liveSnapshot = function () {
+    if (!live) return null;
+    return { seq: strokeSeq, n: live.points.length, appendable: ink.canAppend(live) };
+  };
+  T.drawLiveSegment = function (ctx, i) {
+    if (live) ink.drawTail(ctx, live, i);
+  };
+  T.onLiveFrame = function () {
+    if (!lastPtAt) return;
+    const dt = U.now() - lastPtAt;
+    if (dt < 0 || dt > 500) return;
+    T.latency = Math.round(dt * 10) / 10;
     latSamples.push(T.latency);
     if (latSamples.length > 30) latSamples.shift();
     let sum = 0;
     for (let i = 0; i < latSamples.length; i++) sum += latSamples[i];
     T.latencyAvg = Math.round((sum / latSamples.length) * 10) / 10;
-  }
+  };
 
   function finishStroke() {
     if (!live) { mode = null; return; }

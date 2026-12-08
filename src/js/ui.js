@@ -418,10 +418,23 @@ window.IB = window.IB || {};
       if (!pages.length) { UI.toast('PDF 没有可导入的页面'); return; }
       const mode = await askPdfMode();
       if (!mode) return;
-      IB.pdf.applyToDoc(pages, mode);
+      const info = IB.pdf.applyToDoc(pages, mode) || {};
+      // 定位到刚导入的第一页，并确保有可书写的图层，否则用户会以为「写不上」
+      if (typeof info.firstIndex === 'number' && info.firstIndex < IB.doc.doc.pages.length) {
+        IB.doc.pageIndex = info.firstIndex;
+      }
+      const al = IB.doc.activeLayer();
+      if (!al || al.locked || !al.visible) {
+        const ok = IB.doc.doc.layers.filter(function (l) { return l.visible && !l.locked; })[0];
+        if (ok) { IB.doc.activeLayerId = ok.id; UI.toast('已切到「' + ok.name + '」图层书写', 3200); }
+      }
+      if (IB.tools && IB.tools.setTool) IB.tools.setTool('pen');
+      IB.render.layout();
       IB.render.fitPage(IB.doc.pageIndex);
       UI.refreshAll();
-      UI.toast('已导入 ' + pages.length + ' 页 PDF');
+      IB.render.invalidate();
+      IB.render.invalidateLive();
+      UI.toast('已导入 ' + pages.length + ' 页 PDF，可以直接在上面写字');
     } catch (e) {
       console.error(e);
       UI.toast('PDF 导入失败：' + e.message, 4000);

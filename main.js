@@ -105,6 +105,34 @@ function createWindow() {
     });
   }
 
+  // 书写手感压力测试：--writetest [file.pdf]（仅开发用）
+  if (process.argv.includes('--writetest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      const idx = process.argv.indexOf('--writetest');
+      const pdfPath = process.argv[idx + 1] && !process.argv[idx + 1].startsWith('--')
+        ? process.argv[idx + 1]
+        : path.join(os.tmpdir(), 'test.pdf');
+      try {
+        if (fs.existsSync(pdfPath)) {
+          const b64 = fs.readFileSync(pdfPath).toString('base64');
+          await win.webContents.executeJavaScript('window.__PDFB64__=' + JSON.stringify(b64) + ';true', true);
+        }
+        win.webContents.on('console-message', (_e, level, message) => console.log('[wt]', message));
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'writetest.js'), 'utf8');
+        const res = await win.webContents.executeJavaScript(code, true);
+        console.log('WRITETEST_RESULT ' + JSON.stringify(res, null, 2));
+        const img = await win.webContents.capturePage();
+        const shot = path.join(os.tmpdir(), 'ink-writetest.png');
+        fs.writeFileSync(shot, img.toPNG());
+        console.log('WRITETEST_SHOT ' + shot);
+      } catch (e) {
+        console.error('WRITETEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 600);
+    });
+  }
+
   // 自检模式：注入脚本跑通引擎，截图后退出（仅开发用）
   if (process.argv.includes('--selftest')) {
     win.webContents.once('did-finish-load', async () => {

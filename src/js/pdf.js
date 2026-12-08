@@ -52,6 +52,7 @@ window.IB = window.IB || {};
   /* 把 PDF 页插入文档：替换当前页 / 追加在后面 */
   P.applyToDoc = function (pages, mode) {
     const doc = IB.doc.doc;
+    const firstIndex = doc.pages.length;   // 追加时的第一页
     if (mode === 'replace') {
       const p = doc.pages[IB.doc.pageIndex];
       p.w = pages[0].w; p.h = pages[0].h;
@@ -67,6 +68,7 @@ window.IB = window.IB || {};
     IB.doc.emit('invalidate');
     IB.doc.emit('change', { reason: 'pdf-import' });
     IB.doc.saveNow('pdf');
+    return { firstIndex: mode === 'replace' ? IB.doc.pageIndex : firstIndex };
   };
 
   function appendPage(pg) {

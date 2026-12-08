@@ -147,6 +147,45 @@ window.IB = window.IB || {};
   ink.invalidate = function (stroke) { stroke._pathDirty = true; stroke._path = null; };
 
   /* 绘制一条笔划。ctx 需已设置好文档坐标系变换。 */
+  /* 增量绘制：只画「第 from 个点」新引入的那一小段（梯形 + 圆接头）。
+     书写时的实时层用这个，避免每帧重建整条笔划轮廓 —— 这是书写跟手的命脉。 */
+  ink.drawTail = function (ctx, stroke, from) {
+    const pts = stroke.points;
+    if (from < 1 || from >= pts.length) return;
+    if (stroke.shape) return;
+    const cfg = BRUSH[stroke.brush] || BRUSH.pen;
+    if (cfg.composite !== 'source-over') return;
+    const a = pts[from - 1], b = pts[from];
+    const wa = ink.widthAt(stroke, a.p) / 2, wb = ink.widthAt(stroke, b.p) / 2;
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (len < 1e-4) return;
+    const nx = -dy / len, ny = dx / len;
+    ctx.save();
+    const alpha = stroke.alpha != null ? stroke.alpha : cfg.alpha;
+    if (alpha !== 1) ctx.globalAlpha = alpha;
+    ctx.fillStyle = stroke.color;
+    ctx.beginPath();
+    ctx.moveTo(a.x + nx * wa, a.y + ny * wa);
+    ctx.lineTo(b.x + nx * wb, b.y + ny * wb);
+    ctx.lineTo(b.x - nx * wb, b.y - ny * wb);
+    ctx.lineTo(a.x - nx * wa, a.y - ny * wa);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();               // 圆接头：保证与上一段严丝合缝
+    ctx.arc(b.x, b.y, wb, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  /* 这条笔划能否用增量方式上屏（不透明、非橡皮、非形状） */
+  ink.canAppend = function (stroke) {
+    if (!stroke || stroke.shape) return false;
+    const cfg = BRUSH[stroke.brush] || BRUSH.pen;
+    if (cfg.composite !== 'source-over') return false;
+    const alpha = stroke.alpha != null ? stroke.alpha : cfg.alpha;
+    return alpha >= 0.9;
+  };
+
   ink.draw = function (ctx, stroke) {
     if (!stroke.points || !stroke.points.length) return;
     const cfg = BRUSH[stroke.brush] || BRUSH.pen;
