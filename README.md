@@ -107,7 +107,12 @@ npm run dist:linux # AppImage（顺手的桌面 Linux 版，非主目标）
 
 没有 macOS 机器、又不想等 CI 时，`bash scripts/make-mac-zip.sh arm64|x64` 可以在 Linux 上直接组装出可运行的 `InkBoard.app`（复用 Electron 官方 darwin 包，只替换 `app.asar` 与 `Info.plist`，再生成 `icon.icns`）。
 
-`npm test` 会启动一个隐藏窗口，往画布上合成 2048 级压感笔划，逐项校验矢量点、压感映射、形状规整、撤销栈深度、套索、图层、模板、序列化往返、帧率，并把结果与两张截图（整窗 + 4× 矢量放大）写到系统临时目录。CI 里用 `xvfb-run` 跑同一套。
+`npm test` 会启动一个隐藏窗口，往画布上合成 2048 级压感笔划，逐项校验矢量点、压感映射、形状规整、撤销栈深度、套索、图层、模板、序列化往返、帧率（32 项），并把结果与两张截图（整窗 + 4× 矢量放大）写到系统临时目录。CI 里用 `xvfb-run` 跑同一套，并额外跑一遍 PDF 端到端验证：
+
+```bash
+python3 scripts/make-test-pdf.py /tmp/test.pdf
+DISPLAY=:99 npx electron . --pdftest /tmp/test.pdf   # 11 项：解析→栅格化→落进文档→批注叠加
+```
 
 ### 目录结构
 

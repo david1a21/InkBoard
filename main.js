@@ -79,6 +79,32 @@ function createWindow() {
   win.on('closed', () => { win = null; });
   win.webContents.on('context-menu', (e) => e.preventDefault());
 
+  // PDF 导入链路验证：--pdftest [file.pdf]（仅开发用）
+  if (process.argv.includes('--pdftest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1200));
+      const idx = process.argv.indexOf('--pdftest');
+      const pdfPath = process.argv[idx + 1] && !process.argv[idx + 1].startsWith('--')
+        ? process.argv[idx + 1]
+        : path.join(os.tmpdir(), 'test.pdf');
+      win.webContents.on('console-message', (_e, level, message) => console.log('[pdf]', message));
+      try {
+        const b64 = fs.readFileSync(pdfPath).toString('base64');
+        await win.webContents.executeJavaScript('window.__PDFB64__=' + JSON.stringify(b64) + ';true', true);
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'pdftest.js'), 'utf8');
+        const res = await win.webContents.executeJavaScript(code, true);
+        console.log('PDFTEST_RESULT ' + JSON.stringify(res, null, 2));
+        const img = await win.webContents.capturePage();
+        const shot = path.join(os.tmpdir(), 'ink-pdftest.png');
+        fs.writeFileSync(shot, img.toPNG());
+        console.log('PDFTEST_SHOT ' + shot);
+      } catch (e) {
+        console.error('PDFTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 600);
+    });
+  }
+
   // 自检模式：注入脚本跑通引擎，截图后退出（仅开发用）
   if (process.argv.includes('--selftest')) {
     win.webContents.once('did-finish-load', async () => {

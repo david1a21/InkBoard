@@ -23,7 +23,16 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Run ink engine self-test
-        run: xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --selftest --no-sandbox
+        run: |
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --selftest --no-sandbox \
+            | tee /tmp/selftest.log
+          grep -q '"summary": "32/32 通过"' /tmp/selftest.log
+      - name: Run PDF import end-to-end test
+        run: |
+          python3 scripts/make-test-pdf.py /tmp/test.pdf
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --pdftest /tmp/test.pdf --no-sandbox \
+            | tee /tmp/pdftest.log
+          grep -q '"summary": "11/11 通过"' /tmp/pdftest.log
       - name: Upload self-test screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -32,6 +41,7 @@ jobs:
           path: |
             /tmp/ink-selftest.png
             /tmp/ink-zoom.png
+            /tmp/ink-pdftest.png
           if-no-files-found: warn
 
   # 2) macOS：同一台 arm64 runner 上双架构出包（dmg + zip，未签名）
