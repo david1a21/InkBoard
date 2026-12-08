@@ -17,7 +17,8 @@
     "dist:mac": "electron-builder --mac --publish never",
     "dist:win": "electron-builder --win --publish never",
     "dist:linux": "electron-builder --linux --publish never",
-    "dist:all": "electron-builder --mac --win --publish never"
+    "dist:all": "electron-builder --mac --win --publish never",
+    "test:ink": "electron . --writetest --no-sandbox"
   },
   "devDependencies": {
     "electron": "^31.7.7",

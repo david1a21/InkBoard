@@ -100,6 +100,7 @@ Electron 31 + 原生 Pointer Events（真实压感）+ Canvas 2D 分层渲染 + 
 npm install
 npm start          # 运行
 npm test           # 笔迹引擎自检（32 项断言 + 生成 4× 放大样张）
+npm run test:ink   # 书写手感压测（12 项断言：单事件耗时 / 上屏次数 / 延迟 / PDF 可写）
 npm run dist:mac   # .dmg + .zip（arm64 / x64，需 macOS）
 npm run dist:win   # .exe 安装包 + 便携版（x64）
 npm run dist:linux # AppImage（顺手的桌面 Linux 版，非主目标）
@@ -130,6 +131,7 @@ src/js/pdf.js      PDF 导入与栅格化
 src/js/ui.js       工具栏、面板、快捷键、对话框
 src/js/app.js      启动装配
 scripts/selftest.js 自动化验收
+scripts/writetest.js 书写手感压测（200Hz 合成数位板事件）
 ```
 
 > 为什么不用打包器？渲染进程走自定义 `app://` 协议加载，classic script + `window.IB` 命名空间可以避免 `file://` 下 ES module 的 CORS 问题，也让 `pdf.js` 的 worker 与 `fetch` 正常工作。
