@@ -294,6 +294,25 @@ window.IB = window.IB || {};
     return sctx;
   }
 
+  /* 文字：跟笔迹同属一个图层，一起参与合成 / 隔离 / 透明度 */
+  function drawTextsOfPage(ctx, rect, layer, viewRect) {
+    const arr = (rect.page.texts || {})[layer.id];
+    if (!arr || !arr.length) return;
+    const skipId = (IB.ui && IB.ui.editingTextId) || null;
+    for (let i = 0; i < arr.length; i++) {
+      const t = arr[i];
+      if (!t || !t.text) continue;
+      if (skipId && t.id === skipId) continue;   // 正在编辑：由 DOM 输入框显示，画布不再重复画
+      const bb = IB.text.bbox(t);
+      const moved = { x: bb.x, y: bb.y + rect.y, w: bb.w, h: bb.h };
+      if (!U.bboxIntersects(viewRect, moved)) continue;
+      ctx.save();
+      ctx.translate(0, rect.y);
+      IB.text.draw(ctx, t);
+      ctx.restore();
+    }
+  }
+
   function drawStrokesOfPage(ctx, rect, layer, viewRect) {
     const arr = rect.page.ink[layer.id];
     if (!arr || !arr.length) return;
@@ -366,7 +385,8 @@ window.IB = window.IB || {};
         const rect = rects[i];
         if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
         const arr = rect.page.ink[layer.id];
-        if (arr && arr.length) { any = true; break; }
+        const tx = (rect.page.texts || {})[layer.id];
+        if ((arr && arr.length) || (tx && tx.length)) { any = true; break; }
       }
       if (!any) continue;
       const needsIso = rects.some(function (r) { return layerNeedsIsolation(r.page, layer); });
@@ -377,6 +397,7 @@ window.IB = window.IB || {};
           const rect = rects[i];
           if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
           drawStrokesOfPage(bctx, rect, layer, viewRect);
+          drawTextsOfPage(bctx, rect, layer, viewRect);
         }
         bctx.restore();
       } else {
@@ -388,6 +409,7 @@ window.IB = window.IB || {};
           const rect = rects[i];
           if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
           drawStrokesOfPage(sc, rect, layer, viewRect);
+          drawTextsOfPage(sc, rect, layer, viewRect);
         }
         bctx.save();
         bctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -511,6 +533,8 @@ window.IB = window.IB || {};
       sx.setTransform(s, 0, 0, s, 0, 0);
       const arr = page.ink[layer.id] || [];
       for (let i = 0; i < arr.length; i++) ink.draw(sx, arr[i]);
+      const txArr = (page.texts || {})[layer.id] || [];
+      for (let i = 0; i < txArr.length; i++) if (txArr[i] && txArr[i].text) IB.text.draw(sx, txArr[i]);
       ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
       ctx.drawImage(sc, 0, 0, page.w, page.h);
       ctx.globalAlpha = 1;

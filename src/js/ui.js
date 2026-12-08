@@ -9,14 +9,30 @@ window.IB = window.IB || {};
   const $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
   const PALETTE = ['#22252C', '#2F5BD8', '#1B7F5A', '#C4443B', '#8A4FBF', '#C98412', '#0E7490', '#E0538A'];
+  const TEXT_COLORS = ['#22252C', '#C4443B', '#2F5BD8', '#1B7F5A', '#8A4FBF', '#C98412'];
   const TOOL_SIZE_RANGE = {
     pen: [0.8, 18, 0.2],
+    fineliner: [0.6, 12, 0.2],
+    pencil: [0.8, 16, 0.2],
+    brushpen: [2, 60, 0.5],
     marker: [2, 46, 0.5],
     highlighter: [8, 64, 0.5],
     eraser: [6, 72, 0.5],
+    text: [10, 120, 1],
     lasso: [1, 10, 1],
     pan: [1, 10, 1]
   };
+
+  /* 六支笔：图标用一段同样的波浪线，靠粗细 / 透明度 / 虚线表达性格 */
+  const BRUSH_META = [
+    { id: 'pen', name: '钢笔', desc: '压感收尖', sw: 2.4, op: 1 },
+    { id: 'fineliner', name: '针管笔', desc: '等粗锐利', sw: 1.5, op: 1 },
+    { id: 'pencil', name: '铅笔', desc: '颗粒感', sw: 2.2, op: 0.62, dash: '2 1.4' },
+    { id: 'brushpen', name: '毛笔', desc: '强笔锋', sw: 5, op: 0.95 },
+    { id: 'marker', name: '马克笔', desc: '实心宽笔', sw: 7, op: 0.9 },
+    { id: 'highlighter', name: '荧光笔', desc: '叠加高亮', sw: 10, op: 0.42, color: '#F5C542' }
+  ];
+  const SQUIGGLE = 'M4 15c4.5-9 8.5-9 12-2s8 6 12-2';
 
   const UI = (IB.ui = {});
   let toastTimer = null;
@@ -24,9 +40,13 @@ window.IB = window.IB || {};
   UI.init = function () {
     buildSwatches();
     buildBgRow();
+    buildBrushGrids();
+    buildTextColors();
     bindTools();
     bindTopbar();
     bindPanel();
+    bindPanelTabs();
+    bindTextEditor();
     bindKeys();
     bindDocEvents();
     UI.syncToolUI();
@@ -132,43 +152,152 @@ window.IB = window.IB || {};
     if (inp && /^#[0-9a-f]{6}$/i.test(cur)) inp.value = cur;
   }
 
-  /* ---------------- 工具 ---------------- */
+  /* ---------------- 工具 / 画笔 ---------------- */
+  function brushSvg(meta, size, forceLight) {
+    const w = size || 26;
+    // 工具条上的图标跟随按钮前景色（深色墨色在深色栏上看不清），
+    // 弹层里的预览才用笔刷本色 / 荧光黄。
+    const stroke = forceLight ? 'currentColor' : (meta.color || 'currentColor');
+    return '<svg viewBox="0 0 40 22" width="' + w + '" height="' + Math.round(w * 0.55) + '" fill="none" ' +
+      'stroke="' + stroke + '" stroke-linecap="round" stroke-linejoin="round" ' +
+      'stroke-width="' + meta.sw + '" opacity="' + (forceLight ? 0.95 : meta.op) + '"' +
+      (meta.dash ? ' stroke-dasharray="' + meta.dash + '"' : '') + '><path d="' + SQUIGGLE + '"/></svg>';
+  }
+
+  function buildBrushGrids() {
+    [$('#brushGrid'), $('#brushGridPanel')].forEach(function (box) {
+      if (!box) return;
+      box.innerHTML = '';
+      BRUSH_META.forEach(function (m) {
+        const b = document.createElement('button');
+        b.className = 'brush-tile';
+        b.dataset.brush = m.id;
+        b.title = m.name + ' · ' + m.desc;
+        b.innerHTML = '<span class="bt-preview">' + brushSvg(m) + '</span>' +
+          '<span class="bt-name">' + m.name + '</span>' +
+          '<span class="bt-desc">' + m.desc + '</span>';
+        b.addEventListener('click', function () {
+          IB.tools.setTool(m.id);
+          closePops();
+        });
+        box.appendChild(b);
+      });
+    });
+  }
+
+  function buildTextColors() {
+    const box = $('#textColors');
+    if (!box) return;
+    box.innerHTML = '';
+    TEXT_COLORS.forEach(function (c) {
+      const b = document.createElement('button');
+      b.className = 'mini-swatch';
+      b.dataset.color = c;
+      b.style.background = c;
+      b.title = c;
+      b.addEventListener('click', function () { setTextStyle({ color: c }); });
+      box.appendChild(b);
+    });
+    const lab = document.createElement('label');
+    lab.className = 'mini-swatch custom';
+    lab.title = '自定义文字颜色';
+    const inp = document.createElement('input');
+    inp.type = 'color';
+    inp.id = 'textColorInput';
+    inp.value = '#22252C';
+    inp.addEventListener('input', function (e) { setTextStyle({ color: e.target.value }); });
+    lab.appendChild(inp);
+    box.appendChild(lab);
+  }
+
   function bindTools() {
     $$('.tool').forEach(function (btn) {
-      btn.addEventListener('click', function () { IB.tools.setTool(btn.dataset.tool); });
+      btn.addEventListener('click', function () {
+        if (btn.id === 'btnBrush') {
+          // 画笔按钮：当前是笔就弹出换笔，否则切回上次用的笔
+          if (IB.tools.isInkTool(IB.tools.effectiveTool())) togglePop('#brushPop', btn);
+          else IB.tools.setTool(IB.doc.doc.settings.brush || 'pen');
+          return;
+        }
+        IB.tools.setTool(btn.dataset.tool);
+      });
     });
+    $('#btnColor').addEventListener('click', function (e) { e.stopPropagation(); togglePop('#colorPop', this); });
     $('#colorInput').addEventListener('input', function (e) { setColor(e.target.value); });
     $('#sizeSlider').addEventListener('input', function (e) {
-      const s = IB.doc.doc.settings;
-      const tool = IB.tools.effectiveTool();
-      if (!s.sizes[tool]) return;
-      s.sizes[tool] = parseFloat(e.target.value);
-      $('#sizeVal').textContent = s.sizes[tool].toFixed(1);
-      IB.doc.touch();
-      IB.doc.scheduleSave();
-      IB.render.invalidateLive();
+      setBrushSize(parseFloat(e.target.value));
     });
+    $('#sizeSlider2').addEventListener('input', function (e) {
+      setBrushSize(parseFloat(e.target.value));
+    });
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('.popover') || e.target.closest('#btnBrush') || e.target.closest('#btnColor') || e.target.closest('#btnZoom')) return;
+      closePops();
+    });
+  }
+
+  function setBrushSize(v) {
+    const s = IB.doc.doc.settings;
+    const tool = IB.tools.effectiveTool();
+    if (!s.sizes[tool]) return;
+    s.sizes[tool] = Math.round(v * 10) / 10;
+    IB.doc.touch();
+    IB.doc.scheduleSave();
+    UI.syncToolUI();
+    IB.render.invalidateLive();
   }
 
   UI.syncToolUI = function () {
     const tool = IB.tools.effectiveTool();
-    $$('.tool').forEach(function (b) { b.classList.toggle('active', b.dataset.tool === tool); });
-    const s = IB.doc.doc.settings;
+    const isInk = IB.tools.isInkTool(tool);
+    $$('.tool').forEach(function (b) {
+      const on = isInk ? b.id === 'btnBrush' : b.dataset.tool === tool;
+      b.classList.toggle('active', on);
+    });
+
+    // 画笔按钮：图标 + 颜色点 + 尺寸点
+    const s = IB.doc.doc ? IB.doc.doc.settings : {};
+    const meta = BRUSH_META.filter(function (m) { return m.id === (isInk ? tool : s.brush); })[0] || BRUSH_META[0];
+    const glyph = $('#brushGlyph');
+    if (glyph) glyph.innerHTML = brushSvg(meta, 24, true);
+    const dot = $('#brushDot');
+    if (dot) {
+      dot.style.background = isInk ? paletteFor(tool) : (s.color || '#22252C');
+      dot.style.display = isInk ? 'block' : 'none';
+    }
+
+    // 笔刷图块高亮
+    $$('.brush-tile').forEach(function (b) {
+      b.classList.toggle('active', isInk && b.dataset.brush === tool);
+    });
+
     const range = TOOL_SIZE_RANGE[tool] || TOOL_SIZE_RANGE.pen;
-    const slider = $('#sizeSlider');
-    slider.min = range[0]; slider.max = range[1]; slider.step = range[2];
-    const val = s.sizes[tool] != null ? s.sizes[tool] : 3;
-    slider.value = val;
-    $('#sizeVal').textContent = Number(val).toFixed(1);
+    const val = s.sizes[tool] != null ? s.sizes[tool] : 4;
+    [$('#sizeSlider'), $('#sizeSlider2')].forEach(function (el) {
+      if (!el) return;
+      el.min = range[0]; el.max = range[1]; el.step = range[2];
+      el.value = val;
+    });
+    const sv1 = $('#sizeVal'), sv2 = $('#sizeVal2');
+    if (sv1) sv1.textContent = Number(val).toFixed(1);
+    if (sv2) sv2.textContent = Number(val).toFixed(1);
+
     const color = paletteFor(tool);
-    $('#colorInput').value = /^#[0-9a-f]{6}$/i.test(color) ? color : '#22252C';
+    const ci = $('#colorInput');
+    if (ci && /^#[0-9a-f]{6}$/i.test(color)) ci.value = color;
     $$('.swatch').forEach(function (b) {
       b.classList.toggle('active', b.dataset.color.toLowerCase() === String(color).toLowerCase());
     });
-    // 橡皮/套索时隐藏颜色
+    const hint = $('#brushHint');
+    if (hint) hint.textContent = (IB.ink.BRUSH_NAME[tool] || '钢笔') + ' · ' + Number(val).toFixed(1) + 'px';
+
+    // 橡皮 / 套索 / 平移不出颜色
     const showColor = tool !== 'eraser' && tool !== 'lasso' && tool !== 'pan';
-    $('#swatches').style.opacity = showColor ? 1 : 0.3;
-    $('#colorInput').parentElement.style.opacity = showColor ? 1 : 0.3;
+    const sw = $('#swatches'), cp = $('.color-pick');
+    if (sw) sw.style.opacity = showColor ? 1 : 0.32;
+    if (cp) cp.style.opacity = showColor ? 1 : 0.32;
+    const cd = $('#colorDot');
+    if (cd) cd.style.opacity = showColor ? 1 : 0.4;
   };
 
   /* ---------------- 顶栏 ---------------- */
@@ -177,13 +306,26 @@ window.IB = window.IB || {};
     $('#btnRedo').addEventListener('click', function () { IB.doc.history.redo(); });
     $('#btnPrevPage').addEventListener('click', function () { goPage(IB.doc.pageIndex - 1); });
     $('#btnNextPage').addEventListener('click', function () { goPage(IB.doc.pageIndex + 1); });
-    $('#btnZoomIn').addEventListener('click', function () { IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25); });
-    $('#btnZoomOut').addEventListener('click', function () { IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8); });
-    $('#btnFit').addEventListener('click', function () { IB.render.fitPage(IB.doc.pageIndex); });
-    $('#btnPanel').addEventListener('click', function () { $('#panel').classList.toggle('hidden'); IB.tools.refreshRect(); });
-    $('#btnImportPdf').addEventListener('click', importPdf);
+    $('#btnPageJump').addEventListener('click', function () { openPanel('page'); });
+    $('#btnZoom').addEventListener('click', function (e) {
+      e.stopPropagation();
+      togglePop('#zoomPop', this);
+    });
+    $$('#zoomPop [data-z]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const z = b.dataset.z;
+        if (z === 'in') IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25);
+        else if (z === 'out') IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8);
+        else if (z === 'fit') IB.render.fitPage(IB.doc.pageIndex);
+        else if (z === '100') IB.render.setZoom(1);
+        closePops();
+      });
+    });
     $('#btnExport').addEventListener('click', showExport);
     $('#btnExportAll').addEventListener('click', showExport);
+    $('#btnFull').addEventListener('click', function () { UI.toggleFullscreen(); });
+    $('#btnSettings').addEventListener('click', function () { togglePanel(); });
+    $('#btnPanelClose').addEventListener('click', function () { closePanel(); });
     $('#btnBooks').addEventListener('click', function () {
       const d = $('#bookDrawer');
       const open = d.classList.toggle('open');
@@ -192,6 +334,7 @@ window.IB = window.IB || {};
     $('#btnBookClose').addEventListener('click', function () { $('#bookDrawer').classList.remove('open'); });
     $('#btnNewBook').addEventListener('click', function () { IB.app.newNotebook(); });
     $('#btnAddPage2').addEventListener('click', function () { addPageAfterCurrent(); });
+    $('#zenExit').addEventListener('click', function () { UI.toggleFullscreen(false); });
     $('#docTitle').addEventListener('change', function (e) {
       IB.doc.doc.title = e.target.value.trim() || '未命名笔记';
       IB.doc.touch();
@@ -200,8 +343,63 @@ window.IB = window.IB || {};
     });
   }
 
+  /* ---- 弹层通用 ---- */
+  function closePops() {
+    $$('.popover').forEach(function (p) { p.classList.remove('show'); });
+  }
+  function togglePop(sel, anchor) {
+    const el = $(sel);
+    if (!el) return;
+    const wasOpen = el.classList.contains('show');
+    closePops();
+    if (wasOpen) return;
+    el.classList.add('show');
+    // 贴住触发按钮：画笔/颜色在左侧竖排，缩放弹层在顶栏右侧
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      const pr = el.getBoundingClientRect();
+      if (sel === '#zoomPop') {
+        el.style.left = Math.max(8, r.right - pr.width) + 'px';
+        el.style.top = (r.bottom + 8) + 'px';
+      } else {
+        el.style.left = (r.right + 10) + 'px';
+        el.style.top = Math.min(window.innerHeight - pr.height - 12, Math.max(8, r.top - 6)) + 'px';
+      }
+    }
+  }
+  UI.closePops = closePops;
+
+  /* ---- 全屏 / 沉浸 ---- */
+  UI.isZen = false;
+  UI.setZen = function (on) {
+    UI.isZen = !!on;
+    document.body.classList.toggle('zen', !!on);
+    const btn = $('#btnFull');
+    if (btn) btn.classList.toggle('active', !!on);
+    if (on) closePops();
+    setTimeout(function () {
+      IB.render.resize();
+      IB.tools.refreshRect();
+      IB.render.invalidate();
+    }, 140);
+  };
+  UI.toggleFullscreen = async function (force) {
+    const next = force == null ? !UI.isZen : !!force;
+    let handled = false;
+    try {
+      if (window.inkboard && window.inkboard.fullscreen) {
+        await window.inkboard.fullscreen(next);
+        handled = true;
+      }
+    } catch (_) { handled = false; }
+    UI.setZen(next);
+    if (!handled) UI.toast(next ? '已进入沉浸模式（浏览器里没有系统全屏）' : '已退出沉浸模式');
+    return next;
+  };
+
   function goPage(idx) {
     if (idx < 0 || idx >= IB.doc.doc.pages.length) return;
+    UI.commitTextEditor();
     IB.doc.pageIndex = idx;
     IB.tools.clearSelection();
     IB.render.centerOnPage(idx);
@@ -210,7 +408,40 @@ window.IB = window.IB || {};
   }
   UI.goPage = goPage;
 
-  /* ---------------- 面板 ---------------- */
+  /* ---------------- 设置抽屉 ---------------- */
+  function openPanel(tab) {
+    const p = $('#panel');
+    p.classList.remove('hidden');
+    if (tab) selectTab(tab);
+    IB.tools.refreshRect();
+  }
+  function closePanel() {
+    $('#panel').classList.add('hidden');
+    IB.tools.refreshRect();
+  }
+  function togglePanel() {
+    const p = $('#panel');
+    if (p.classList.contains('hidden')) openPanel(); else closePanel();
+  }
+  UI.openPanel = openPanel;
+  UI.closePanel = closePanel;
+  UI.togglePanel = togglePanel;
+
+  function selectTab(name) {
+    $$('#panelTabs button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
+    $$('.panel-tab').forEach(function (s) { s.classList.toggle('active', s.dataset.tab === name); });
+    const body = document.querySelector('.panel-body');
+    if (body) body.scrollTop = 0;
+  }
+  UI.selectTab = selectTab;
+
+  function bindPanelTabs() {
+    $('#panelTabs').addEventListener('click', function (e) {
+      const b = e.target.closest('button[data-tab]');
+      if (b) selectTab(b.dataset.tab);
+    });
+  }
+
   function bindPanel() {
     $('#btnAddLayer').addEventListener('click', function () {
       IB.doc.addLayer();
@@ -237,12 +468,21 @@ window.IB = window.IB || {};
     $('#curveSlider').addEventListener('input', function (e) {
       IB.doc.doc.settings.pressureCurve = parseFloat(e.target.value);
       $('#curveVal').textContent = parseFloat(e.target.value).toFixed(2);
+      IB.doc.doc.settings.feelPreset = 'custom';
+      UI.syncFeel();
       IB.doc.touch(); IB.doc.scheduleSave();
     });
     $('#smoothSlider').addEventListener('input', function (e) {
       IB.doc.doc.settings.smoothing = parseFloat(e.target.value);
       $('#smoothVal').textContent = Math.round(parseFloat(e.target.value) * 100) + '%';
+      IB.doc.doc.settings.feelPreset = 'custom';
+      UI.syncFeel();
       IB.doc.touch(); IB.doc.scheduleSave();
+    });
+    $('#feelPreset').addEventListener('click', function (e) {
+      const b = e.target.closest('button');
+      if (!b) return;
+      UI.applyFeel(b.dataset.feel);
     });
     $('#eraserMode').addEventListener('click', function (e) {
       const b = e.target.closest('button');
@@ -272,11 +512,35 @@ window.IB = window.IB || {};
     $('#btnBackups').addEventListener('click', showBackups);
     $('#btnExportDoc').addEventListener('click', exportDoc);
     $('#btnOpenDoc').addEventListener('click', openDoc);
-    const pngBtn = $('#btnExportPng');
-    if (pngBtn) pngBtn.addEventListener('click', exportPng);
+    $('#btnImportPdf').addEventListener('click', importPdf);
     $('#modalClose').addEventListener('click', closeModal);
     $('#modalMask').addEventListener('click', function (e) { if (e.target.id === 'modalMask') closeModal(); });
   }
+
+  const FEEL = {
+    precise: { smoothing: 0.28, pressureCurve: 1.0, label: '精准' },
+    normal: { smoothing: 0.5, pressureCurve: 1.15, label: '标准' },
+    smooth: { smoothing: 0.72, pressureCurve: 1.28, label: '顺滑' }
+  };
+  UI.applyFeel = function (id) {
+    const f = FEEL[id];
+    if (!f) return;
+    const s = IB.doc.doc.settings;
+    s.smoothing = f.smoothing;
+    s.pressureCurve = f.pressureCurve;
+    s.feelPreset = id;
+    IB.doc.touch();
+    IB.doc.scheduleSave();
+    UI.syncSettings();
+    UI.toast('手感：' + f.label + '（平滑 ' + Math.round(f.smoothing * 100) + '% · 压感 ' + f.pressureCurve.toFixed(2) + '）');
+  };
+
+  UI.syncFeel = function () {
+    const s = IB.doc.doc ? IB.doc.doc.settings : {};
+    $$('#feelPreset button').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.feel === s.feelPreset);
+    });
+  };
 
   UI.syncSettings = function () {
     const s = IB.doc.doc.settings;
@@ -293,6 +557,7 @@ window.IB = window.IB || {};
     $('#hud').classList.toggle('hidden', s.showHud === false);
     const pc = $('#paperColor');
     if (pc && IB.doc.doc.paper.color) pc.value = IB.doc.doc.paper.color;
+    UI.syncFeel();
     UI.syncToolUI();
     UI.renderTemplates();
   };
@@ -352,11 +617,11 @@ window.IB = window.IB || {};
     const total = IB.doc.doc.pages.length;
     const idx = IB.doc.pageIndex + 1;
     $('#pageNow').textContent = idx;
-    $('#pageTotal').textContent = total;
+    $('#pageTotal').textContent = '/ ' + total;
     $('#docTitle').value = IB.doc.doc.title;
     UI.renderTemplates();
     const st = IB.doc.stats();
-    $('#statLine').textContent = st.strokes + ' 条笔迹 · ' + st.points + ' 个点 · ' + st.pages + ' 页 · ' + st.layers + ' 图层';
+    $('#statLine').textContent = st.strokes + ' 条笔迹 · ' + st.texts + ' 段文字 · ' + st.pages + ' 页 · ' + st.layers + ' 图层';
     if (window.inkboard) window.inkboard.setTitle(IB.doc.doc.title + ' — InkBoard');
   };
 
@@ -773,6 +1038,231 @@ window.IB = window.IB || {};
   }
   UI.runExport = runExport;
 
+  /* ---------------- 文字工具 ---------------- */
+  let editing = null;          // { text, pageIdx, layerId, isNew, before }
+  UI.editingTextId = null;
+
+  function snapText(t) {
+    return {
+      text: t.text, size: t.size, color: t.color, font: t.font,
+      bold: !!t.bold, italic: !!t.italic, align: t.align || 'left', w: t.w
+    };
+  }
+
+  function bindTextEditor() {
+    const ta = $('#textEditor');
+    if (!ta) return;
+    ta.addEventListener('input', function () {
+      if (!editing) return;
+      editing.text.text = ta.value;
+      autoGrow(ta);
+    });
+    ta.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); UI.commitTextEditor(); return; }
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); UI.commitTextEditor(); return; }
+      e.stopPropagation();     // 打字时不要把 B / E / T 当快捷键
+    });
+    ta.addEventListener('blur', function () {
+      // 点格式条不算离开
+      setTimeout(function () {
+        if (!editing) return;
+        const active = document.activeElement;
+        if (active && (active.closest && (active.closest('#textBar') || active.closest('#textEditWrap')))) return;
+        UI.commitTextEditor();
+      }, 0);
+    });
+
+    $('#textBar').addEventListener('pointerdown', function (e) {
+      if (e.target.closest('select') || e.target.closest('input')) return;
+      e.preventDefault();      // 别让格式条抢焦点 / 触发输入框 blur
+    });
+    $('#textFont').addEventListener('change', function (e) { setTextStyle({ font: e.target.value }); });
+    $('#textSizeUp').addEventListener('click', function () { bumpSize(2); });
+    $('#textSizeDown').addEventListener('click', function () { bumpSize(-2); });
+    $('#textBold').addEventListener('click', function () { setTextStyle({ bold: !editing.text.bold }); });
+    $('#textItalic').addEventListener('click', function () { setTextStyle({ italic: !editing.text.italic }); });
+    $('#textAlign').addEventListener('click', function (e) {
+      const b = e.target.closest('button[data-align]');
+      if (b) setTextStyle({ align: b.dataset.align });
+    });
+    $('#textDelete').addEventListener('click', function () { deleteEditing(); });
+    $('#textDone').addEventListener('click', function () { UI.commitTextEditor(); });
+
+    // 点画布别处 = 结束编辑
+    const board = $('#board');
+    board.addEventListener('pointerdown', function (e) {
+      if (!editing) return;
+      if (e.target.closest('#textEditWrap') || e.target.closest('#textBar')) return;
+      UI.commitTextEditor();
+    }, true);
+  }
+
+  function autoGrow(ta) {
+    ta.style.height = 'auto';
+    const lh = editing ? IB.text.lineHeight(editing.text) : 40;
+    ta.style.height = Math.max(lh + 10, ta.scrollHeight) + 'px';
+  }
+
+  function syncEditorBox() {
+    if (!editing) return;
+    const t = editing.text;
+    const wrap = $('#textEditWrap');
+    const ta = $('#textEditor');
+    const v = IB.render.view;
+    wrap.style.left = (t.x * v.scale + v.x) + 'px';
+    wrap.style.top = (t.y * v.scale + v.y) + 'px';
+    wrap.style.transform = 'scale(' + v.scale + ')';
+    wrap.style.transformOrigin = '0 0';
+    ta.style.width = (t.w || 420) + 'px';
+    ta.style.font = IB.text.fontCss(t);
+    ta.style.lineHeight = IB.text.lineHeight(t) + 'px';
+    ta.style.color = t.color || '#22252C';
+    ta.style.textAlign = t.align || 'left';
+    autoGrow(ta);
+  }
+
+  function syncTextBar() {
+    if (!editing) return;
+    const t = editing.text;
+    $('#textFont').value = t.font || 'system';
+    $('#textSizeVal').textContent = Math.round(t.size || 34);
+    $('#textBold').classList.toggle('active', !!t.bold);
+    $('#textItalic').classList.toggle('active', !!t.italic);
+    $$('#textAlign button').forEach(function (b) {
+      b.classList.toggle('active', (b.dataset.align || 'left') === (t.align || 'left'));
+    });
+    $$('#textColors .mini-swatch').forEach(function (b) {
+      b.classList.toggle('active', String(b.dataset.color || '').toLowerCase() === String(t.color || '').toLowerCase());
+    });
+    const ci = $('#textColorInput');
+    if (ci && /^#[0-9a-f]{6}$/i.test(t.color || '')) ci.value = t.color;
+  }
+
+  function showEditor(t) {
+    UI.editingTextId = t.id;
+    const wrap = $('#textEditWrap');
+    const ta = $('#textEditor');
+    wrap.hidden = false;
+    $('#textBar').hidden = false;
+    ta.value = t.text || '';
+    syncEditorBox();
+    syncTextBar();
+    IB.render.invalidate();
+    setTimeout(function () {
+      ta.focus();
+      const len = ta.value.length;
+      try { ta.setSelectionRange(len, len); } catch (_) { }
+    }, 20);
+  }
+
+  function hideEditor() {
+    UI.editingTextId = null;
+    const wrap = $('#textEditWrap');
+    if (wrap) wrap.hidden = true;
+    const bar = $('#textBar');
+    if (bar) bar.hidden = true;
+    IB.render.invalidate();
+  }
+
+  /* 在画布上点一下 = 新建一段文字 */
+  UI.createTextAt = function (d) {
+    UI.commitTextEditor();
+    const layer = IB.doc.activeLayer();
+    if (!layer) { UI.toast('先建一个图层'); return; }
+    if (layer.locked) { UI.toast('当前图层已锁定，先解锁再写'); return; }
+    const s = IB.doc.doc.settings;
+    const page = IB.doc.page();
+    const size = s.sizes.text || 34;
+    const maxW = Math.max(200, page.w - d.x - 48);
+    const t = IB.text.create({
+      x: Math.round(d.x),
+      y: Math.round(d.y - size * 0.5),
+      w: Math.min(460, maxW),
+      text: '',
+      size: size,
+      color: s.color || '#22252C'
+    });
+    editing = { text: t, pageIdx: IB.doc.pageIndex, layerId: IB.doc.activeLayerId, isNew: true, before: snapText(t) };
+    showEditor(t);
+  };
+
+  UI.openTextEditor = function (t) {
+    UI.commitTextEditor();
+    const layer = IB.doc.activeLayer();
+    if (layer && layer.locked) { UI.toast('当前图层已锁定，先解锁再改'); return; }
+    editing = {
+      text: t, pageIdx: IB.doc.pageIndex, layerId: IB.doc.activeLayerId,
+      isNew: false, before: snapText(t)
+    };
+    showEditor(t);
+  };
+
+  function setTextStyle(patch) {
+    if (!editing) return;
+    Object.assign(editing.text, patch);
+    syncEditorBox();
+    syncTextBar();
+    IB.render.invalidate();
+  }
+
+  function bumpSize(delta) {
+    if (!editing) return;
+    const t = editing.text;
+    const next = Math.max(10, Math.min(160, Math.round((t.size || 34) + delta)));
+    t.size = next;
+    IB.doc.doc.settings.sizes.text = next;
+    syncEditorBox();
+    syncTextBar();
+    IB.render.invalidate();
+  }
+
+  function deleteEditing() {
+    if (!editing) return;
+    const ed = editing;
+    editing = null;
+    hideEditor();
+    if (!ed.isNew) IB.doc.removeText(ed.pageIdx, ed.layerId, ed.text, '删除文字');
+    UI.toast('已删除这段文字');
+  }
+
+  /* 结束编辑：新文字入库、旧文字生成一条撤销记录 */
+  UI.commitTextEditor = function () {
+    if (!editing) return false;
+    const ed = editing;
+    editing = null;
+    const t = ed.text;
+    const ta = $('#textEditor');
+    if (ta) t.text = ta.value;
+    hideEditor();
+
+    if (ed.isNew) {
+      if (!String(t.text || '').trim()) { IB.render.invalidate(); return false; }
+      IB.doc.addText(ed.pageIdx, ed.layerId, t, '插入文字');
+    } else {
+      const before = ed.before;
+      const after = snapText(t);
+      const changed = Object.keys(after).some(function (k) {
+        return String(before[k]) !== String(after[k]) || (before[k] && typeof before[k] === 'boolean' ? before[k] !== after[k] : false);
+      });
+      if (!changed) { IB.render.invalidate(); return false; }
+      if (!String(t.text || '').trim()) {
+        IB.doc.removeText(ed.pageIdx, ed.layerId, t, '删除文字');
+      } else {
+        IB.doc.history.push({
+          label: '编辑文字',
+          undo: function () { Object.assign(t, before); IB.render.invalidate(); },
+          redo: function () { Object.assign(t, after); IB.render.invalidate(); }
+        });
+        IB.doc.touch();
+        IB.doc.scheduleSave();
+        IB.doc.emit('change', { reason: 'text-edit' });
+      }
+    }
+    IB.render.invalidate();
+    return true;
+  };
+  UI.isEditingText = function () { return !!editing; };
+
   /* ---------------- 快捷键 ---------------- */
   function bindKeys() {
     document.addEventListener('keydown', function (e) {
@@ -780,6 +1270,18 @@ window.IB = window.IB || {};
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable;
       const mod = e.metaKey || e.ctrlKey;
 
+      // 全屏：F11 或 ⌃⌘F（mac 习惯）
+      if (e.key === 'F11' || (mod && e.ctrlKey && e.key.toLowerCase() === 'f')) {
+        e.preventDefault();
+        UI.toggleFullscreen();
+        return;
+      }
+      if (typing) {
+        if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); IB.doc.saveNow('manual'); }
+        return;
+      }
+
+      if (mod && e.key === ',') { e.preventDefault(); togglePanel(); return; }
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) IB.doc.history.redo(); else IB.doc.history.undo();
@@ -793,7 +1295,6 @@ window.IB = window.IB || {};
       if (mod && e.key === '0') { e.preventDefault(); IB.render.fitPage(IB.doc.pageIndex); return; }
       if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25); return; }
       if (mod && e.key === '-') { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8); return; }
-      if (typing) return;
 
       const k = e.key.toLowerCase();
       if (k === 'b') { IB.tools.setTool('pen'); }
@@ -802,17 +1303,30 @@ window.IB = window.IB || {};
       else if (k === 'e') { IB.tools.setTool('eraser'); }
       else if (k === 'l') { IB.tools.setTool('lasso'); }
       else if (k === 'v') { IB.tools.setTool('pan'); }
-      else if (e.key === 'Escape') { IB.tools.clearSelection(); closeModal(); }
-      else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (IB.tools.deleteSelection()) { UI.renderLayers(); e.preventDefault(); }
+      else if (k === 't') { IB.tools.setTool('text'); }
+      else if (k === 'x') {
+        const list = IB.tools.INK_TOOLS;
+        const cur = list.indexOf(IB.tools.isInkTool(IB.tools.effectiveTool()) ? IB.tools.effectiveTool() : 'pen');
+        IB.tools.setTool(list[(cur + 1) % list.length]);
+        UI.toast('笔刷：' + IB.ink.BRUSH_NAME[IB.tools.tool]);
       }
-      else if (e.key === '[' || e.key === ']') {
-        const s = IB.doc.doc.settings;
+      else if (k === '[' || k === ']') {
+        const st = IB.doc.doc.settings;
         const tool = IB.tools.effectiveTool();
-        if (s.sizes[tool]) {
-          s.sizes[tool] = Math.max(0.6, s.sizes[tool] + (e.key === ']' ? 1 : -1));
+        if (st.sizes[tool]) {
+          st.sizes[tool] = Math.max(0.6, st.sizes[tool] + (k === ']' ? 1 : -1));
           UI.syncToolUI(); IB.render.invalidateLive(); IB.doc.scheduleSave();
         }
+      }
+      else if (e.key === 'Escape') {
+        if (UI.commitTextEditor()) { }
+        else if (document.querySelector('.popover.show')) closePops();
+        else if (!$('#panel').classList.contains('hidden')) closePanel();
+        else if (UI.isZen) UI.toggleFullscreen(false);
+        else IB.tools.clearSelection();
+      }
+      else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (IB.tools.deleteSelection()) { UI.renderLayers(); e.preventDefault(); }
       }
       else if (e.key === 'PageUp') { goPage(IB.doc.pageIndex - 1); e.preventDefault(); }
       else if (e.key === 'PageDown') { goPage(IB.doc.pageIndex + 1); e.preventDefault(); }
@@ -828,14 +1342,17 @@ window.IB = window.IB || {};
         IB.doc.setPageTemplate(IB.doc.pageIndex, tpl);
         UI.renderTemplates();
       }
-      else if (k === '\\') { $('#panel').classList.toggle('hidden'); }
+      else if (k === '\\') { togglePanel(); }
     });
   }
 
   /* ---------------- 文档事件 ---------------- */
   function bindDocEvents() {
     IB.doc.on('invalidate', function () { IB.render.invalidate(); });
-    IB.doc.on('view', function () { UI.updateZoom(); });
+    IB.doc.on('view', function () {
+      UI.updateZoom();
+      if (editing) syncEditorBox();
+    });
     IB.doc.on('layers', function () { UI.renderLayers(); });
     IB.doc.on('pages', function () { UI.updatePageInfo(); UI.renderPages(); });
     IB.doc.on('settings', function () {
@@ -907,7 +1424,8 @@ window.IB = window.IB || {};
       case 'zoom-fit': IB.render.fitPage(IB.doc.pageIndex); break;
       case 'prev-page': goPage(IB.doc.pageIndex - 1); break;
       case 'next-page': goPage(IB.doc.pageIndex + 1); break;
-      case 'settings': $('#panel').classList.remove('hidden'); break;
+      case 'settings': openPanel(); break;
+      case 'fullscreen': UI.toggleFullscreen(); break;
       case 'export': showExport(); break;
       case 'export-pdf': runExport('pdf-all'); break;
       case 'notebooks': $('#bookDrawer').classList.toggle('open'); UI.refreshBooks(); break;

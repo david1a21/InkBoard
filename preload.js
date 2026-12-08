@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('inkboard', {
   chooseDir: () => ipcRenderer.invoke('file:chooseDir'),
   writeInto: (payload) => ipcRenderer.invoke('file:writeInto', payload),
   setTitle: (t) => ipcRenderer.invoke('app:setTitle', t),
+  fullscreen: (on) => ipcRenderer.invoke('window:fullscreen', on),
+  onFullscreen: (cb) => ipcRenderer.on('ui:fullscreen', (_e, on) => cb(on)),
   close: () => ipcRenderer.send('window:close'),
   minimize: () => ipcRenderer.send('window:minimize'),
   maximize: () => ipcRenderer.send('window:maximize'),

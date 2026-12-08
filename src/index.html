@@ -24,28 +24,44 @@
         <button class="icon-btn" id="btnRedo" title="重做 ⇧⌘Z">
           <svg viewBox="0 0 24 24"><path d="M15 7H9a5 5 0 0 0 0 10h4M15 7l-3.5-3.5M15 7l-3.5 3.5"/></svg>
         </button>
+
         <div class="sep"></div>
-        <button class="icon-btn" id="btnPrevPage" title="上一页">
-          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+
+        <div class="chip-group" id="pageChip">
+          <button class="chip-btn" id="btnPrevPage" title="上一页 PageUp">
+            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <button class="chip-text" id="btnPageJump" title="页面列表">
+            <b id="pageNow">1</b><span id="pageTotal">/ 1</span>
+          </button>
+          <button class="chip-btn" id="btnNextPage" title="下一页 PageDown">
+            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+
+        <button class="chip-btn wide" id="btnZoom" title="缩放（点开有更多）">
+          <span class="zoom-label" id="zoomLabel">100%</span>
         </button>
-        <span class="page-indicator"><b id="pageNow">1</b><span>/</span><span id="pageTotal">1</span></span>
-        <button class="icon-btn" id="btnNextPage" title="下一页">
-          <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
+
         <div class="sep"></div>
-        <button class="icon-btn" id="btnZoomOut" title="缩小">
-          <svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg>
+
+        <button class="icon-btn" id="btnExport" title="导出（⌘E）">
+          <svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M4 17v3h16v-3"/></svg>
         </button>
-        <span class="zoom-label" id="zoomLabel">100%</span>
-        <button class="icon-btn" id="btnZoomIn" title="放大">
-          <svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>
+        <button class="icon-btn" id="btnFull" title="全屏（⌃⌘F）">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
         </button>
-        <button class="ghost-btn" id="btnFit" title="适应页面 ⌘0">适应</button>
-        <div class="sep"></div>
-        <button class="ghost-btn" id="btnBooks" title="笔记本与页面（⌘B）">笔记本</button>
-        <button class="ghost-btn" id="btnImportPdf" title="导入 PDF ⌘⇧P">导入 PDF</button>
-        <button class="ghost-btn primary" id="btnExport" title="导出（⌘E）">导出</button>
-        <button class="ghost-btn" id="btnPanel" title="侧栏">面板</button>
+        <button class="icon-btn" id="btnSettings" title="设置（⌘,）">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+      </div>
+
+      <!-- 缩放弹层 -->
+      <div class="popover zoom-pop" id="zoomPop">
+        <button data-z="in">放大<span class="kbd">⌘+</span></button>
+        <button data-z="out">缩小<span class="kbd">⌘-</span></button>
+        <button data-z="fit">适应页面<span class="kbd">⌘0</span></button>
+        <button data-z="100">实际大小 100%</button>
       </div>
     </header>
 
@@ -54,19 +70,17 @@
       <canvas id="base"></canvas>
       <canvas id="live"></canvas>
 
-      <!-- 左侧工具栏 -->
+      <!-- 左侧工具栏：全屏时也保留，随时换笔 -->
       <aside class="toolbar" id="toolbar">
-        <button class="tool active" data-tool="pen" title="钢笔 · B（压感）">
-          <svg viewBox="0 0 24 24"><path d="M4 20l3.2-.8 10.4-10.4a2.2 2.2 0 0 0-3.1-3.1L4.1 16.1 4 20z"/></svg>
-        </button>
-        <button class="tool" data-tool="marker" title="马克笔 · M（固定粗细）">
-          <svg viewBox="0 0 24 24"><path d="M5 19h4l9-9-4-4-9 9v4z"/><path d="M14 6l4 4"/></svg>
-        </button>
-        <button class="tool" data-tool="highlighter" title="荧光笔 · H（半透明）">
-          <svg viewBox="0 0 24 24"><path d="M4 18h6l10-10-3-3L7 15v3z"/><path d="M13 7l4 4"/></svg>
+        <button class="tool brush-btn" id="btnBrush" data-tool="pen" title="画笔（点开换笔）· B">
+          <span class="brush-glyph" id="brushGlyph"></span>
+          <span class="brush-dot" id="brushDot"></span>
         </button>
         <button class="tool" data-tool="eraser" title="橡皮 · E">
           <svg viewBox="0 0 24 24"><path d="M7 20h8l4-4-8-8-6 6a2.8 2.8 0 0 0 0 4l2 2z"/><path d="M11 8l6 6"/></svg>
+        </button>
+        <button class="tool" data-tool="text" title="文字 · T">
+          <svg viewBox="0 0 24 24"><path d="M5 6h14"/><path d="M12 6v13"/><path d="M9 19h6"/></svg>
         </button>
         <button class="tool" data-tool="lasso" title="套索 · L">
           <svg viewBox="0 0 24 24"><path d="M12 4c4.4 0 8 2.5 8 5.6 0 3-3.6 5.4-8 5.4-1 0-2-.1-2.9-.4C7.6 16.7 6 18.4 4.6 19.4c.3-1.6.4-3.1.4-4.6C4.4 13.6 4 12.1 4 9.6 4 6.5 7.6 4 12 4z"/></svg>
@@ -77,11 +91,9 @@
 
         <div class="tb-divider"></div>
 
-        <div class="swatches" id="swatches"></div>
-        <label class="color-pick" title="自定义颜色">
-          <input type="color" id="colorInput" value="#22252C" />
-          <span></span>
-        </label>
+        <button class="color-dot" id="btnColor" title="颜色">
+          <span id="colorDot"></span>
+        </button>
 
         <div class="tb-divider"></div>
 
@@ -91,103 +103,182 @@
         </div>
       </aside>
 
-      <!-- 右侧面板 -->
-      <aside class="panel" id="panel">
-        <section class="panel-sec">
-          <h3>图层 <button class="mini-btn" id="btnAddLayer" title="新建图层">+</button></h3>
-          <div class="layer-list" id="layerList"></div>
-          <p class="hint">锁定的图层不可书写；隐藏后不参与渲染。</p>
-        </section>
+      <!-- 画笔弹层 -->
+      <div class="popover brush-pop" id="brushPop">
+        <div class="pop-head">画笔<span class="pop-hint">X 换下一支</span></div>
+        <div class="brush-grid" id="brushGrid"></div>
+      </div>
 
-        <section class="panel-sec">
-          <h3>页面模板</h3>
-          <div class="template-grid" id="templateGrid">
-            <button data-tpl="blank" class="tpl active"><i class="tpl-blank"></i><span>空白</span></button>
-            <button data-tpl="line" class="tpl"><i class="tpl-line"></i><span>横线</span></button>
-            <button data-tpl="grid" class="tpl"><i class="tpl-grid"></i><span>方格</span></button>
-            <button data-tpl="dot" class="tpl"><i class="tpl-dot"></i><span>点阵</span></button>
-            <button data-tpl="axis" class="tpl"><i class="tpl-axis"></i><span>坐标系</span></button>
-          </div>
-          <div class="row-btns">
-            <button class="ghost-btn sm" id="btnAddPage">新建页面</button>
-            <button class="ghost-btn sm" id="btnDelPage">删除本页</button>
-          </div>
-        </section>
+      <!-- 颜色弹层 -->
+      <div class="popover color-pop" id="colorPop">
+        <div class="pop-head">颜色</div>
+        <div class="swatches" id="swatches"></div>
+        <label class="color-pick" title="自定义颜色">
+          <input type="color" id="colorInput" value="#22252C" />
+          <span></span>
+        </label>
+        <div class="pop-head sub">当前笔</div>
+        <div class="brush-hint" id="brushHint">钢笔</div>
+      </div>
 
-        <section class="panel-sec">
-          <h3>外观</h3>
-          <div class="field">
-            <label>画布底色</label>
-            <div class="bg-row" id="bgRow"></div>
-          </div>
-          <div class="field">
-            <label>纸张颜色</label>
-            <input type="color" id="paperColor" value="#FFFDF7" class="color-line" />
-          </div>
-        </section>
+      <!-- 文字：就地编辑器 -->
+      <div class="textedit" id="textEditWrap" hidden>
+        <textarea id="textEditor" spellcheck="false" placeholder="在这里输入…"></textarea>
+      </div>
 
-        <section class="panel-sec">
-          <h3>数位板</h3>
-          <div class="field">
-            <label>压感曲线 <b id="curveVal">1.15</b></label>
-            <input type="range" id="curveSlider" min="0.6" max="2.6" step="0.05" value="1.15" />
+      <!-- 文字格式条 -->
+      <div class="textbar" id="textBar" hidden>
+        <select id="textFont" title="字体">
+          <option value="system">系统</option>
+          <option value="sans">黑体</option>
+          <option value="serif">宋体</option>
+          <option value="kai">楷体</option>
+          <option value="mono">等宽</option>
+        </select>
+        <div class="tb-group">
+          <button class="mini-btn" id="textSizeDown" title="缩小字号">A−</button>
+          <span class="text-size-val" id="textSizeVal">34</span>
+          <button class="mini-btn" id="textSizeUp" title="放大字号">A+</button>
+        </div>
+        <div class="tb-group">
+          <button class="mini-btn strong" id="textBold" title="加粗 ⌘B">B</button>
+          <button class="mini-btn italic" id="textItalic" title="斜体 ⌘I">I</button>
+        </div>
+        <div class="tb-group" id="textAlign">
+          <button class="mini-btn" data-align="left" title="左对齐">⇤</button>
+          <button class="mini-btn" data-align="center" title="居中">↔</button>
+          <button class="mini-btn" data-align="right" title="右对齐">⇥</button>
+        </div>
+        <div class="tb-group colors" id="textColors"></div>
+        <button class="mini-btn" id="textDelete" title="删除这段文字">🗑</button>
+        <button class="ghost-btn sm primary" id="textDone">完成</button>
+      </div>
+
+      <!-- 右侧面板：设置抽屉 -->
+      <aside class="panel hidden" id="panel">
+        <div class="panel-head">
+          <div class="tabs" id="panelTabs">
+            <button data-tab="brush" class="active">画笔</button>
+            <button data-tab="page">页面</button>
+            <button data-tab="look">外观</button>
+            <button data-tab="more">资料</button>
           </div>
-          <div class="field">
-            <label>笔迹平滑 <b id="smoothVal">50%</b></label>
-            <input type="range" id="smoothSlider" min="0" max="1" step="0.05" value="0.5" />
-          </div>
-          <div class="field">
-            <label>橡皮模式</label>
-            <div class="segmented" id="eraserMode">
-              <button data-mode="stroke" class="active">整笔划</button>
-              <button data-mode="pixel">像素擦除</button>
+          <button class="icon-btn sm2" id="btnPanelClose" title="收起（Esc）">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+
+        <div class="panel-body">
+          <section class="panel-tab active" data-tab="brush">
+            <h3>笔刷</h3>
+            <div class="brush-grid in-panel" id="brushGridPanel"></div>
+            <div class="field" style="margin-top:14px">
+              <label>粗细 <b id="sizeVal2">4.2</b></label>
+              <input type="range" id="sizeSlider2" min="1" max="48" step="0.5" value="4.2" />
             </div>
-          </div>
-          <div class="field">
-            <label>笔侧键 · 主键</label>
-            <select id="sidePrimary">
-              <option value="eraser">临时橡皮擦</option>
-              <option value="undo">撤销 (Ctrl+Z)</option>
-              <option value="pan">画布平移</option>
-              <option value="none">无</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>笔侧键 · 副键</label>
-            <select id="sideSecondary">
-              <option value="undo">撤销 (Ctrl+Z)</option>
-              <option value="eraser">临时橡皮擦</option>
-              <option value="pan">画布平移</option>
-              <option value="none">无</option>
-            </select>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="touchToggle" />
-            <span class="track"></span>
-            <span class="label">允许触控手势<small>默认关闭，防止手掌误触</small></span>
-          </label>
-          <label class="switch">
-            <input type="checkbox" id="shapeToggle" checked />
-            <span class="track"></span>
-            <span class="label">形状规整<small>手绘圆圈/直线/矩形自动变标准图形</small></span>
-          </label>
-          <label class="switch">
-            <input type="checkbox" id="hudToggle" checked />
-            <span class="track"></span>
-            <span class="label">显示性能 HUD<small>实时延迟 / 帧率 / 压感</small></span>
-          </label>
-        </section>
+            <h3 style="margin-top:16px">手感</h3>
+            <div class="segmented" id="feelPreset">
+              <button data-feel="precise">精准</button>
+              <button data-feel="normal" class="active">标准</button>
+              <button data-feel="smooth">顺滑</button>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label>压感曲线 <b id="curveVal">1.15</b></label>
+              <input type="range" id="curveSlider" min="0.6" max="2.6" step="0.05" value="1.15" />
+            </div>
+            <div class="field">
+              <label>笔迹平滑 <b id="smoothVal">50%</b></label>
+              <input type="range" id="smoothSlider" min="0" max="1" step="0.05" value="0.5" />
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="shapeToggle" checked />
+              <span class="track"></span>
+              <span class="label">形状规整<small>手绘圆圈/直线/矩形自动变标准图形</small></span>
+            </label>
+            <div class="field" style="margin-top:12px">
+              <label>橡皮模式</label>
+              <div class="segmented" id="eraserMode">
+                <button data-mode="stroke" class="active">整笔划</button>
+                <button data-mode="pixel">像素擦除</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>笔侧键 · 主键</label>
+              <select id="sidePrimary">
+                <option value="eraser">临时橡皮擦</option>
+                <option value="undo">撤销 (Ctrl+Z)</option>
+                <option value="pan">画布平移</option>
+                <option value="none">无</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>笔侧键 · 副键</label>
+              <select id="sideSecondary">
+                <option value="undo">撤销 (Ctrl+Z)</option>
+                <option value="eraser">临时橡皮擦</option>
+                <option value="pan">画布平移</option>
+                <option value="none">无</option>
+              </select>
+            </div>
+          </section>
 
-        <section class="panel-sec">
-          <h3>资料</h3>
-          <div class="row-btns wrap">
-            <button class="ghost-btn sm" id="btnExportAll">导出全部…</button>
-            <button class="ghost-btn sm" id="btnBackups">历史备份</button>
-            <button class="ghost-btn sm" id="btnExportDoc">导出 .inkboard</button>
-            <button class="ghost-btn sm" id="btnOpenDoc">打开文件</button>
-          </div>
-          <p class="hint" id="statLine">—</p>
-        </section>
+          <section class="panel-tab" data-tab="page">
+            <h3>图层 <button class="mini-btn" id="btnAddLayer" title="新建图层">+</button></h3>
+            <div class="layer-list" id="layerList"></div>
+            <p class="hint">锁定的图层不可书写；隐藏后不参与渲染。</p>
+
+            <h3 style="margin-top:16px">页面模板</h3>
+            <div class="template-grid" id="templateGrid">
+              <button data-tpl="blank" class="tpl active"><i class="tpl-blank"></i><span>空白</span></button>
+              <button data-tpl="line" class="tpl"><i class="tpl-line"></i><span>横线</span></button>
+              <button data-tpl="grid" class="tpl"><i class="tpl-grid"></i><span>方格</span></button>
+              <button data-tpl="dot" class="tpl"><i class="tpl-dot"></i><span>点阵</span></button>
+              <button data-tpl="axis" class="tpl"><i class="tpl-axis"></i><span>坐标系</span></button>
+            </div>
+            <div class="row-btns">
+              <button class="ghost-btn sm" id="btnAddPage">新建页面</button>
+              <button class="ghost-btn sm" id="btnDelPage">删除本页</button>
+            </div>
+          </section>
+
+          <section class="panel-tab" data-tab="look">
+            <h3>画布底色</h3>
+            <div class="field">
+              <div class="bg-row" id="bgRow"></div>
+            </div>
+            <h3 style="margin-top:14px">纸张颜色</h3>
+            <div class="field">
+              <input type="color" id="paperColor" value="#FFFDF7" class="color-line" />
+            </div>
+            <h3 style="margin-top:14px">界面</h3>
+            <label class="switch">
+              <input type="checkbox" id="hudToggle" checked />
+              <span class="track"></span>
+              <span class="label">显示性能 HUD<small>实时延迟 / 帧率 / 压感</small></span>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="touchToggle" />
+              <span class="track"></span>
+              <span class="label">允许触控手势<small>默认关闭，防止手掌误触</small></span>
+            </label>
+          </section>
+
+          <section class="panel-tab" data-tab="more">
+            <h3>笔记本</h3>
+            <div class="row-btns wrap">
+              <button class="ghost-btn sm" id="btnBooks">笔记本与页面（⌘B）</button>
+              <button class="ghost-btn sm" id="btnImportPdf">导入 PDF</button>
+            </div>
+            <h3 style="margin-top:16px">导出与文件</h3>
+            <div class="row-btns wrap">
+              <button class="ghost-btn sm primary" id="btnExportAll">导出…</button>
+              <button class="ghost-btn sm" id="btnBackups">历史备份</button>
+              <button class="ghost-btn sm" id="btnExportDoc">导出 .inkboard</button>
+              <button class="ghost-btn sm" id="btnOpenDoc">打开文件</button>
+            </div>
+            <p class="hint" id="statLine">—</p>
+          </section>
+        </div>
       </aside>
 
       <div class="hud" id="hud">
@@ -209,6 +300,11 @@
           <span id="bookHint">每个笔记本独立保存，可随时切换</span>
         </footer>
       </aside>
+
+      <button class="zen-exit" id="zenExit" title="退出全屏（Esc / F11）">
+        <svg viewBox="0 0 24 24"><path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M9 20v-5H4"/><path d="M15 20v-5h5"/></svg>
+        <span>退出全屏</span>
+      </button>
 
       <div class="toast" id="toast"></div>
 
@@ -234,6 +330,7 @@
   <script src="../../vendor/pdfjs/pdf.min.js"></script>
   <script src="js/util.js"></script>
   <script src="js/ink.js"></script>
+  <script src="js/text.js"></script>
   <script src="js/doc.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/render.js"></script>

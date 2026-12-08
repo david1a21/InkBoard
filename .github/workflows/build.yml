@@ -44,6 +44,11 @@ jobs:
           xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --uitest --no-sandbox \
             --user-data-dir=/tmp/ink-uitest | tee /tmp/uitest.log
           grep -q '"summary": "25/25 通过"' /tmp/uitest.log
+      - name: Run v1.2 feature test (brushes / text / fullscreen)
+        run: |
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --featuretest --no-sandbox \
+            --user-data-dir=/tmp/ink-feature | tee /tmp/featuretest.log
+          grep -q '"summary": "56/56 通过"' /tmp/featuretest.log
       - name: Upload self-test screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -57,6 +62,9 @@ jobs:
             /tmp/ink-ui-editor.png
             /tmp/ink-ui-books.png
             /tmp/ink-ui-export.png
+            /tmp/ink-ft-brush.png
+            /tmp/ink-ft-text.png
+            /tmp/ink-ft-zen.png
           if-no-files-found: warn
 
   # 2) macOS：同一台 arm64 runner 上双架构出包（dmg + zip，未签名）

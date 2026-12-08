@@ -80,6 +80,10 @@ function createWindow() {
     win.webContents.on('console-message', (_e, level, message) => console.log('[renderer]', message));
   }
   win.on('closed', () => { win = null; });
+
+  // 全屏状态同步给渲染进程（用户按 ⌃⌘F / 系统绿灯按钮也要跟上）
+  win.on('enter-full-screen', () => { try { win.webContents.send('ui:fullscreen', true); } catch (_) { } });
+  win.on('leave-full-screen', () => { try { win.webContents.send('ui:fullscreen', false); } catch (_) { } });
   win.webContents.on('context-menu', (e) => e.preventDefault());
 
   // PDF 导入链路验证：--pdftest [file.pdf]（仅开发用）
@@ -138,6 +142,53 @@ function createWindow() {
         console.error('UITEST_ERR', e && e.stack || e);
       }
       setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 600);
+    });
+  }
+
+  // v1.2 功能验收：--featuretest（画笔 / 文字 / 全屏，中间过程截图）
+  if (process.argv.includes('--featuretest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1600));
+      const grab = async (name) => {
+        const img = await win.webContents.capturePage();
+        const p = path.join(os.tmpdir(), name);
+        fs.writeFileSync(p, img.toPNG());
+        console.log('FEATURETEST_SHOT ' + p);
+      };
+      try {
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'featuretest.js'), 'utf8');
+        await win.webContents.executeJavaScript(code + '\nIB.__ft.stepBrush()', true);
+        await win.webContents.executeJavaScript(
+          'IB.tools.setTool("pen");document.getElementById("btnBrush").click();true', true);
+        await new Promise((r) => setTimeout(r, 320));
+        await grab('ink-ft-brush.png');
+        await win.webContents.executeJavaScript('IB.ui.closePops();true', true);
+
+        await win.webContents.executeJavaScript('IB.__ft.stepText()', true);
+        await win.webContents.executeJavaScript(
+          'IB.ui.openTextEditor(IB.doc.texts(IB.doc.page(),IB.doc.activeLayerId)[0]);true', true);
+        await new Promise((r) => setTimeout(r, 420));
+        await grab('ink-ft-text.png');
+        await win.webContents.executeJavaScript('IB.ui.commitTextEditor();IB.tools.setTool("pen");true', true);
+
+        const r3 = await win.webContents.executeJavaScript('IB.__ft.stepZen()', true);
+        await win.webContents.executeJavaScript('IB.ui.setZen(true);true', true);
+        await new Promise((r) => setTimeout(r, 420));
+        await grab('ink-ft-zen.png');
+        await win.webContents.executeJavaScript('IB.ui.setZen(false);true', true);
+
+        const res = await win.webContents.executeJavaScript('({ a: IB.__ft.r1, b: IB.__ft.r2, c: IB.__ft.r3 })', true);
+        const all = [].concat(res.a.checks, res.b.checks, res.c.checks);
+        const errs = [].concat(res.a.errors, res.b.errors, res.c.errors);
+        console.log('FEATURETEST_RESULT ' + JSON.stringify({
+          summary: all.filter((c) => c.pass).length + '/' + all.length + ' 通过',
+          failed: errs,
+          checks: all
+        }, null, 2));
+      } catch (e) {
+        console.error('FEATURETEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 800);
     });
   }
 
@@ -374,6 +425,14 @@ ipcMain.handle('app:setTitle', (_e, title) => {
   return true;
 });
 
+/* ---------------- IPC：全屏 ---------------- */
+ipcMain.handle('window:fullscreen', (_e, on) => {
+  if (!win) return false;
+  const next = on == null ? !win.isFullScreen() : !!on;
+  win.setFullScreen(next);
+  return next;
+});
+
 /* ---------------- 菜单 ---------------- */
 function buildMenu() {
   const send = (ch, payload) => win && win.webContents.send(ch, payload);
@@ -417,6 +476,9 @@ function buildMenu() {
         { label: '放大', accelerator: 'CmdOrCtrl+=', click: () => send('menu', 'zoom-in') },
         { label: '缩小', accelerator: 'CmdOrCtrl+-', click: () => send('menu', 'zoom-out') },
         { label: '适应页面', accelerator: 'CmdOrCtrl+0', click: () => send('menu', 'zoom-fit') },
+        { type: 'separator' },
+        { label: '全屏', accelerator: 'Ctrl+Cmd+F', click: () => send('menu', 'fullscreen') },
+        { label: '设置面板', accelerator: 'CmdOrCtrl+,', click: () => send('menu', 'settings') },
         { type: 'separator' },
         { label: '笔记本与页面', accelerator: 'CmdOrCtrl+B', click: () => send('menu', 'notebooks') },
         { label: '新建页面', accelerator: 'CmdOrCtrl+Shift+N', click: () => send('menu', 'new-page') },

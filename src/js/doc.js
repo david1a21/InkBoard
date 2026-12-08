@@ -27,12 +27,18 @@ window.IB = window.IB || {};
     eraserMode: 'stroke',      // stroke | pixel
     sideKeyPrimary: 'eraser',  // eraser | undo | pan | none
     sideKeySecondary: 'undo',
-    sizes: { pen: 4.2, marker: 16, highlighter: 28, eraser: 24 },
+    brush: 'pen',             // 当前画笔（pen / fineliner / pencil / brushpen / marker / highlighter）
+    sizes: {
+      pen: 4.2, fineliner: 2.4, pencil: 3.4, brushpen: 9,
+      marker: 16, highlighter: 28, eraser: 24, text: 34
+    },
     color: '#22252C',
     markerColor: 'rgba(63,133,255,0.96)',
     highlighterColor: '#FFD84D',
     showHud: true,
-    bgColor: '#12141A'        // 画布底色（纸张之外的那圈背景），可自定义
+    bgColor: '#12141A',       // 画布底色（纸张之外的那圈背景），可自定义
+    feelPreset: 'normal',     // precise | normal | smooth —— 一键手感
+    touchDrawing: true        // 关掉触控手势时，手指也不落笔（防掌托）
   };
 
   const D = (IB.doc = {
@@ -72,6 +78,21 @@ window.IB = window.IB || {};
     if (!page.ink) page.ink = {};
     if (!page.ink[layerId]) page.ink[layerId] = [];
     return page.ink[layerId];
+  };
+
+  D.texts = function (page, layerId) {
+    if (!page.texts) page.texts = {};
+    if (!page.texts[layerId]) page.texts[layerId] = [];
+    return page.texts[layerId];
+  };
+
+  D.eachText = function (page, cb) {
+    const layers = D.doc.layers;
+    for (let i = 0; i < layers.length; i++) {
+      const arr = (page.texts || {})[layers[i].id];
+      if (!arr) continue;
+      for (let j = 0; j < arr.length; j++) cb(arr[j], layers[i], j);
+    }
   };
 
   D.eachStroke = function (page, cb) {
@@ -170,7 +191,12 @@ window.IB = window.IB || {};
         if (!p.ink[lid] || !p.ink[lid].length) return;
         inkOut[lid] = p.ink[lid].map(ink.clean);
       });
-      return { id: p.id, w: p.w, h: p.h, template: p.template, bg: p.bg || null, ink: inkOut };
+      const textOut = {};
+      Object.keys(p.texts || {}).forEach(function (lid) {
+        if (!p.texts[lid] || !p.texts[lid].length) return;
+        textOut[lid] = p.texts[lid].map(IB.text.clean);
+      });
+      return { id: p.id, w: p.w, h: p.h, template: p.template, bg: p.bg || null, ink: inkOut, texts: textOut };
     });
     return {
       v: 1,
@@ -210,12 +236,19 @@ window.IB = window.IB || {};
         title: p.title || '',
         template: p.template || d.paper.template || 'blank',
         bg: p.bg || null,
-        ink: {}
+        ink: {},
+        texts: {}
       };
       Object.keys(p.ink || {}).forEach(function (lid) {
         page.ink[lid] = (p.ink[lid] || []).map(ink.fromClean);
       });
-      d.layers.forEach(function (l) { if (!page.ink[l.id]) page.ink[l.id] = []; });
+      Object.keys(p.texts || {}).forEach(function (lid) {
+        page.texts[lid] = (p.texts[lid] || []).map(IB.text.fromClean);
+      });
+      d.layers.forEach(function (l) {
+        if (!page.ink[l.id]) page.ink[l.id] = [];
+        if (!page.texts[l.id]) page.texts[l.id] = [];
+      });
       return page;
     });
     if (!d.pages.length) d.pages.push(newPage(d));
@@ -240,8 +273,8 @@ window.IB = window.IB || {};
   }
 
   function newPage(d) {
-    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {} };
-    d.layers.forEach(function (l) { page.ink[l.id] = []; });
+    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {}, texts: {} };
+    d.layers.forEach(function (l) { page.ink[l.id] = []; page.texts[l.id] = []; });
     return page;
   }
   D.newPage = newPage;
@@ -319,6 +352,63 @@ window.IB = window.IB || {};
     emit('change', { reason: 'remove', pageIdx: pageIdx, layerId: layerId });
   };
 
+  /* ---------------- 文字写操作 ---------------- */
+  D.addText = function (pageIdx, layerId, text, label) {
+    const page = D.page(pageIdx);
+    const arr = D.texts(page, layerId);
+    const apply = function () { D.texts(D.page(pageIdx), layerId).push(text); IB.render.invalidate(); };
+    const revert = function () {
+      const a = D.texts(D.page(pageIdx), layerId);
+      const i = a.indexOf(text);
+      if (i >= 0) a.splice(i, 1);
+      IB.render.invalidate();
+    };
+    apply();
+    D.history.push({ label: label || '插入文字', undo: revert, redo: apply });
+    D.touch();
+    emit('invalidate');
+    emit('change', { reason: 'text-add', pageIdx: pageIdx });
+    return text;
+  };
+
+  D.removeText = function (pageIdx, layerId, text, label) {
+    const arr = D.texts(D.page(pageIdx), layerId);
+    const i = arr.indexOf(text);
+    if (i < 0) return false;
+    const apply = function () {
+      const a = D.texts(D.page(pageIdx), layerId);
+      const j = a.indexOf(text);
+      if (j >= 0) a.splice(j, 1);
+      IB.render.invalidate();
+    };
+    const revert = function () { D.texts(D.page(pageIdx), layerId).splice(i, 0, text); IB.render.invalidate(); };
+    apply();
+    D.history.push({ label: label || '删除文字', undo: revert, redo: apply });
+    D.touch();
+    emit('invalidate');
+    emit('change', { reason: 'text-remove', pageIdx: pageIdx });
+    return true;
+  };
+
+  /* 修改文字（内容 / 样式 / 位置），supports before/after 快照以便撤销 */
+  D.updateText = function (pageIdx, layerId, text, patch, label) {
+    const before = {};
+    Object.keys(patch).forEach(function (k) { before[k] = text[k]; });
+    Object.assign(text, patch);
+    const after = {};
+    Object.keys(patch).forEach(function (k) { after[k] = text[k]; });
+    const applyOne = function (o) { Object.assign(text, o); IB.render.invalidate(); };
+    D.history.push({
+      label: label || '修改文字',
+      undo: function () { applyOne(before); },
+      redo: function () { applyOne(after); }
+    });
+    D.touch();
+    emit('invalidate');
+    emit('change', { reason: 'text-update', pageIdx: pageIdx });
+    D.scheduleSave();
+  };
+
   /* 原子替换一组笔划（形状规整、套索缩放走这里） */
   D.replaceStrokes = function (pageIdx, layerId, removeList, addList, label) {
     const page = D.page(pageIdx);
@@ -342,7 +432,11 @@ window.IB = window.IB || {};
     const pageSnapshots = D.doc.pages.map(function (p) { return Object.keys(p.ink || {}); });
     const apply = function () {
       D.doc.layers.push(l);
-      D.doc.pages.forEach(function (p) { if (!p.ink[l.id]) p.ink[l.id] = []; });
+      D.doc.pages.forEach(function (p) {
+        if (!p.ink[l.id]) p.ink[l.id] = [];
+        if (!p.texts) p.texts = {};
+        if (!p.texts[l.id]) p.texts[l.id] = [];
+      });
       D.activeLayerId = l.id;
       emit('layers'); emit('invalidate');
     };
@@ -366,16 +460,24 @@ window.IB = window.IB || {};
     if (idx < 0) return false;
     const l = D.doc.layers[idx];
     const inkSnapshot = {};
-    D.doc.pages.forEach(function (p) { inkSnapshot[p.id] = p.ink[l.id] || []; });
+    const textSnapshot = {};
+    D.doc.pages.forEach(function (p) {
+      inkSnapshot[p.id] = p.ink[l.id] || [];
+      textSnapshot[p.id] = (p.texts || {})[l.id] || [];
+    });
     const apply = function () {
       D.doc.layers.splice(D.layerIndex(id), 1);
-      D.doc.pages.forEach(function (p) { delete p.ink[l.id]; });
+      D.doc.pages.forEach(function (p) { delete p.ink[l.id]; if (p.texts) delete p.texts[l.id]; });
       if (D.activeLayerId === id) D.activeLayerId = D.doc.layers[0].id;
       emit('layers'); emit('invalidate');
     };
     const revert = function () {
       D.doc.layers.splice(idx, 0, l);
-      D.doc.pages.forEach(function (p) { p.ink[l.id] = inkSnapshot[p.id] || []; });
+      D.doc.pages.forEach(function (p) {
+        p.ink[l.id] = inkSnapshot[p.id] || [];
+        if (!p.texts) p.texts = {};
+        p.texts[l.id] = textSnapshot[p.id] || [];
+      });
       emit('layers'); emit('invalidate');
     };
     apply();
@@ -493,13 +595,14 @@ window.IB = window.IB || {};
   };
 
   D.stats = function () {
-    let strokes = 0, points = 0;
+    let strokes = 0, points = 0, texts = 0;
     D.doc.pages.forEach(function (p) {
       D.eachStroke(p, function (s) {
         strokes++;
         points += s.points.length;
       });
+      D.eachText(p, function () { texts++; });
     });
-    return { pages: D.doc.pages.length, layers: D.doc.layers.length, strokes: strokes, points: points };
+    return { pages: D.doc.pages.length, layers: D.doc.layers.length, strokes: strokes, points: points, texts: texts };
   };
 })(window.IB);

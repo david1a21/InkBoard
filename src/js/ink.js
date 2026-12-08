@@ -10,21 +10,62 @@ window.IB = window.IB || {};
   const U = IB.util;
   const ink = (IB.ink = {});
 
+  /* 笔刷表。
+     minRatio：抬到最轻时还剩多少宽度（0 = 完全收尖）
+     gamma   ：压感曲线陡峭程度，越大越「一压就粗」
+     grain   ：沿笔迹的确定性宽度抖动（铅笔的颗粒感），0 = 光滑 */
   const BRUSH = {
-    pen: { minRatio: 0.16, alpha: 1, composite: 'source-over', gamma: 1.25 },
+    pen: { minRatio: 0.18, alpha: 1, composite: 'source-over', gamma: 1.25 },
+    fineliner: { minRatio: 1, alpha: 1, composite: 'source-over', gamma: 1 },
+    pencil: { minRatio: 0.46, alpha: 1, composite: 'source-over', gamma: 1.05, grain: 0.34 },
+    brushpen: { minRatio: 0.05, alpha: 1, composite: 'source-over', gamma: 1.9 },
     marker: { minRatio: 1, alpha: 0.96, composite: 'source-over', gamma: 1 },
     highlighter: { minRatio: 1, alpha: 0.34, composite: 'multiply', gamma: 1 },
     eraser: { minRatio: 1, alpha: 1, composite: 'destination-out', gamma: 1 }
   };
   ink.BRUSH = BRUSH;
 
-  ink.widthAt = function (stroke, p) {
+  /* 等粗笔刷：宽度与压感无关 */
+  const CONST_WIDTH = { fineliner: 1, marker: 1, highlighter: 1, eraser: 1 };
+
+  ink.widthAt = function (stroke, p, i) {
     const cfg = BRUSH[stroke.brush] || BRUSH.pen;
     const base = stroke.size;
-    if (stroke.brush !== 'pen') return base;
+    if (CONST_WIDTH[stroke.brush]) return base;
     const q = U.pressureCurve(p == null ? 0.5 : p, cfg.gamma);
-    return Math.max(0.35, base * (cfg.minRatio + (1 - cfg.minRatio) * q));
+    let w = base * (cfg.minRatio + (1 - cfg.minRatio) * q);
+    if (cfg.grain && i != null) {
+      // 确定性伪随机：同一个点索引永远得到同一个宽度，
+      // 这样实时增量绘制和整笔重绘的颗粒完全对得上，不会闪。
+      const v = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+      w *= 1 - cfg.grain + cfg.grain * 2 * (v - Math.floor(v));
+    }
+    return Math.max(0.32, w);
   };
+
+  /* Catmull-Rom 细分中心线：把采样点之间的折线变成平滑曲线。
+     只在「整笔绘制」时做（提交后 / 缩放重绘），不影响实时层增量上屏。 */
+  function densify(pts, steps) {
+    const n = pts.length;
+    if (n < 3 || steps < 1) return pts;
+    const out = [pts[0]];
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = pts[i - 1] || pts[i];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2] || pts[i + 1];
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps, t2 = t * t, t3 = t2 * t;
+        out.push({
+          x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+          y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+          p: p1.p + (p2.p - p1.p) * t
+        });
+      }
+    }
+    return out;
+  }
+  ink.densify = densify;
 
   /* 圆心点（单点笔划） */
   function dotPath(x, y, r) {
@@ -136,8 +177,11 @@ window.IB = window.IB || {};
     if (stroke.shape && stroke.mode !== 'fill') {
       path = shapePath(stroke);
     } else {
-      const pts = stroke.points;
-      path = ribbonPath(pts, function (i) { return ink.widthAt(stroke, pts[i].p); });
+      const n = stroke.points.length;
+      // 铅笔不做细分：颗粒宽度按点索引取值，实时层与提交后必须索引一致
+      const steps = (stroke.smooth === false || stroke.brush === 'pencil') ? 1 : (n > 700 ? 1 : (n > 260 ? 2 : 3));
+      const pts = densify(stroke.points, steps);
+      path = ribbonPath(pts, function (i) { return ink.widthAt(stroke, pts[i].p, i); });
     }
     stroke._path = path;
     stroke._pathDirty = false;
@@ -156,7 +200,7 @@ window.IB = window.IB || {};
     const cfg = BRUSH[stroke.brush] || BRUSH.pen;
     if (cfg.composite !== 'source-over') return;
     const a = pts[from - 1], b = pts[from];
-    const wa = ink.widthAt(stroke, a.p) / 2, wb = ink.widthAt(stroke, b.p) / 2;
+    const wa = ink.widthAt(stroke, a.p, from - 1) / 2, wb = ink.widthAt(stroke, b.p, from) / 2;
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
     if (len < 1e-4) return;
     const nx = -dy / len, ny = dx / len;
@@ -184,6 +228,13 @@ window.IB = window.IB || {};
     if (cfg.composite !== 'source-over') return false;
     const alpha = stroke.alpha != null ? stroke.alpha : cfg.alpha;
     return alpha >= 0.9;
+  };
+
+  /* 笔刷字段默认（供 UI / 测试查询） */
+  ink.BRUSHES = ['pen', 'fineliner', 'pencil', 'brushpen', 'marker', 'highlighter'];
+  ink.BRUSH_NAME = {
+    pen: '钢笔', fineliner: '针管笔', pencil: '铅笔',
+    brushpen: '毛笔', marker: '马克笔', highlighter: '荧光笔', eraser: '橡皮'
   };
 
   ink.draw = function (ctx, stroke) {

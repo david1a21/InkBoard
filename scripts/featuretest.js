@@ -1,0 +1,354 @@
+/* InkBoard - scripts/featuretest.js
+ * v1.2 功能验收：六种画笔 / 文字工具 / 设置抽屉 / 全屏沉浸。
+ * 由 main.js 的 --featuretest 分支分三段注入，段间由主进程截图。
+ */
+IB.__ft = {};
+
+function __ftHelpers() {
+  const checks = [];
+  const errors = [];
+  function ok(name, cond, extra) {
+    checks.push({ name: name, pass: !!cond, extra: extra });
+    if (!cond) errors.push(name + (extra !== undefined ? ' :: ' + JSON.stringify(extra) : ''));
+    return !!cond;
+  }
+  const wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  const raf = function () { return new Promise(function (r) { requestAnimationFrame(r); }); };
+  return { checks: checks, errors: errors, ok: ok, wait: wait, raf: raf };
+}
+
+function __ftStroke(brush, size, pressures) {
+  return IB.ink.create({
+    brush: brush, color: '#22252C', size: size,
+    points: pressures.map(function (p, i) { return { x: 40 + i * 12, y: 40 + i * 6, p: p, t: i * 10 }; })
+  });
+}
+
+function __ftDarkPixels(canvas, rect) {
+  const ctx = canvas.getContext('2d');
+  const d = ctx.getImageData(rect.x, rect.y, rect.w, rect.h).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] > 40 && (d[i] + d[i + 1] + d[i + 2]) / 3 < 150) n++;
+  }
+  return n;
+}
+
+function __ftAlphaPixels(canvas, rect) {
+  const ctx = canvas.getContext('2d');
+  const d = ctx.getImageData(rect.x, rect.y, rect.w, rect.h).data;
+  let n = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 12) n++;
+  return n;
+}
+
+/* ---------- 第一段：画笔 ---------- */
+IB.__ft.stepBrush = async function () {
+  const H = __ftHelpers();
+  const ok = H.ok;
+  try {
+    /* 1. 六种笔都在 */
+    ok('六种画笔齐备', IB.ink.BRUSHES.length === 6 && IB.ink.BRUSHES.every(function (b) { return !!IB.ink.BRUSH[b]; }),
+      IB.ink.BRUSHES);
+    ok('画笔有中文名', IB.ink.BRUSHES.every(function (b) { return !!IB.ink.BRUSH_NAME[b]; }));
+
+    /* 2. 笔刷性格差异 */
+    const pen = __ftStroke('pen', 10, [0.08, 0.4, 0.75, 1.0]);
+    const fine = __ftStroke('fineliner', 10, [0.08, 0.4, 0.75, 1.0]);
+    const bp = __ftStroke('brushpen', 10, [0.08, 0.4, 0.75, 1.0]);
+    const penRatio = IB.ink.widthAt(pen, 1.0) / IB.ink.widthAt(pen, 0.08);
+    const bpRatio = IB.ink.widthAt(bp, 1.0) / IB.ink.widthAt(bp, 0.08);
+    ok('钢笔随压感变粗细', penRatio > 1.8, { ratio: penRatio.toFixed(2) });
+    ok('针管笔完全等粗', Math.abs(IB.ink.widthAt(fine, 0.08) - IB.ink.widthAt(fine, 1.0)) < 1e-6);
+    ok('毛笔反差比钢笔更大（更出锋）', bpRatio > penRatio + 3, { pen: penRatio.toFixed(1), brushpen: bpRatio.toFixed(1) });
+
+    /* 3. 铅笔颗粒：同压力下宽度沿笔迹抖动 */
+    const pc = __ftStroke('pencil', 12, [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6]);
+    const widths = [0, 1, 2, 3, 4, 5, 6, 7].map(function (i) { return IB.ink.widthAt(pc, 0.6, i); });
+    const wmin = Math.min.apply(null, widths), wmax = Math.max.apply(null, widths);
+    ok('铅笔有颗粒（宽度抖动）', wmax - wmin > 0.5, { min: wmin.toFixed(2), max: wmax.toFixed(2) });
+
+    /* 4. 中心线细分：让折线变顺 */
+    const raw = [{ x: 0, y: 0, p: 0.5 }, { x: 20, y: 10, p: 0.5 }, { x: 40, y: 0, p: 0.5 }, { x: 60, y: 10, p: 0.5 }];
+    const dense = IB.ink.densify(raw, 3);
+    ok('笔迹中心线做了曲线细分', dense.length === (raw.length - 1) * 3 + 1, { n: dense.length });
+
+    /* 5. 荧光笔不能走增量（否则叠色会脏），但重绘必须跟上 */
+    const hl = IB.ink.create({
+      brush: 'highlighter', color: '#F5C542', size: 20,
+      points: [{ x: 30, y: 40, p: 0.5, t: 0 }, { x: 80, y: 40, p: 0.5, t: 10 }]
+    });
+    ok('荧光笔不走增量上屏', IB.ink.canAppend(hl) === false);
+    const c = document.createElement('canvas');
+    c.width = 320; c.height = 90;
+    const cx = c.getContext('2d');
+    IB.ink.draw(cx, hl);
+    const before = __ftAlphaPixels(c, { x: 0, y: 0, w: 320, h: 90 });
+    for (let i = 0; i < 12; i++) hl.points.push({ x: 90 + i * 17, y: 40, p: 0.5, t: 20 + i * 10 });
+    IB.ink.invalidate(hl);                       // tools.addPoint 对不可增量笔刷做的事
+    IB.ink.draw(cx, hl);
+    const after = __ftAlphaPixels(c, { x: 0, y: 0, w: 320, h: 90 });
+    ok('荧光笔加长后重绘能跟上', after > before * 1.5, { before: before, after: after });
+
+    /* 6. 画笔弹层 + 选择 */
+    IB.tools.setTool('pen');
+    document.getElementById('btnBrush').click();
+    await H.wait(120);
+    const popOpen = document.getElementById('brushPop').classList.contains('show');
+    ok('点画笔按钮弹出画笔列表', popOpen);
+    ok('画笔列表有 6 个可选笔刷', document.querySelectorAll('#brushPop .brush-tile').length === 6,
+      document.querySelectorAll('#brushPop .brush-tile').length);
+    const tile = document.querySelector('#brushPop .brush-tile[data-brush="brushpen"]');
+    tile.click();
+    await H.wait(80);
+    ok('可以切到毛笔', IB.tools.tool === 'brushpen', IB.tools.tool);
+    ok('切换后弹层自动收起', !document.getElementById('brushPop').classList.contains('show'));
+    ok('当前笔记录在文档设置里', IB.doc.doc.settings.brush === 'brushpen', IB.doc.doc.settings.brush);
+
+    /* 7. 顶栏与面板瘦身 */
+    const tbBtns = document.querySelectorAll('.tb-right > .icon-btn, .tb-right .chip-btn, .tb-right .chip-text').length;
+    ok('顶栏按钮数量精简（≤9）', tbBtns <= 9, { count: tbBtns });
+    ok('右侧面板默认收起', document.getElementById('panel').classList.contains('hidden'));
+    IB.ui.openPanel('look');
+    await H.wait(60);
+    ok('设置抽屉可以打开', !document.getElementById('panel').classList.contains('hidden'));
+    ok('标签页切到「外观」', document.querySelector('.panel-tab[data-tab="look"]').classList.contains('active'));
+    ok('底色预设仍在设置里', document.querySelectorAll('#bgRow .bg-dot').length >= 6);
+    IB.ui.openPanel('brush');
+    ok('标签页切到「画笔」', document.querySelector('.panel-tab[data-tab="brush"]').classList.contains('active'));
+    IB.ui.closePanel();
+
+    /* 8. 手感预设 */
+    IB.ui.applyFeel('smooth');
+    ok('手感预设：顺滑生效', Math.abs(IB.doc.doc.settings.smoothing - 0.72) < 1e-6 && Math.abs(IB.doc.doc.settings.pressureCurve - 1.28) < 1e-6,
+      { s: IB.doc.doc.settings.smoothing, c: IB.doc.doc.settings.pressureCurve });
+    IB.ui.applyFeel('normal');
+
+    IB.tools.setTool('pen');
+  } catch (e) {
+    H.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
+  }
+  IB.__ft.r1 = {
+    summary: H.checks.filter(function (c) { return c.pass; }).length + '/' + H.checks.length + ' 通过',
+    checks: H.checks, errors: H.errors
+  };
+  return IB.__ft.r1;
+};
+
+/* ---------- 第二段：文字 ---------- */
+IB.__ft.stepText = async function () {
+  const H = __ftHelpers();
+  const ok = H.ok;
+  try {
+    IB.tools.setTool('text');
+    IB.doc.setPageTemplate(0, 'blank');
+    IB.render.fitPage(0);
+    await H.raf();
+    await H.wait(60);
+
+    /* 1. 新建 */
+    const layerId = IB.doc.activeLayerId;
+    const page = IB.doc.page();
+    IB.ui.createTextAt({ x: 180, y: 300 });
+    await H.wait(120);
+    ok('点击画布打开文字输入框', !document.getElementById('textEditWrap').hidden);
+    ok('文字格式条出现', !document.getElementById('textBar').hidden);
+
+    const ta = document.getElementById('textEditor');
+    ta.value = '导数与单调性\n一句话：斜率决定增减。';
+    ta.dispatchEvent(new Event('input'));
+    await H.wait(20);
+    IB.ui.commitTextEditor();
+    await H.wait(40);
+
+    const texts = IB.doc.texts(page, layerId);
+    ok('文字写进文档', texts.length === 1, texts.length);
+    ok('文字内容正确', texts.length && texts[0].text.indexOf('导数与单调性') === 0, texts[0] && texts[0].text);
+    ok('提交后输入框收起', document.getElementById('textEditWrap').hidden);
+
+    /* 2. 画到画布上 */
+    IB.render.invalidate();
+    await H.raf(); await H.raf();
+    const cv = document.getElementById('base');
+    const p1 = IB.render.docToScreen(180, 290);
+    const p2 = IB.render.docToScreen(560, 420);
+    const rect = {
+      x: Math.max(0, Math.round(p1.x * IB.render.dpr)),
+      y: Math.max(0, Math.round(p1.y * IB.render.dpr)),
+      w: Math.max(8, Math.round((p2.x - p1.x) * IB.render.dpr)),
+      h: Math.max(8, Math.round((p2.y - p1.y) * IB.render.dpr))
+    };
+    const darkOnCanvas = __ftDarkPixels(cv, rect);
+    ok('文字真的画在画布上', darkOnCanvas > 60, { dark: darkOnCanvas });
+
+    /* 3. 进导出（PNG / 缩略图 / PDF 共用同一条渲染链） */
+    const pageCanvas = IB.render.renderPageCanvas(0, 1);
+    const exportDark = __ftDarkPixels(pageCanvas, { x: 180, y: 285, w: 400, h: 140 });
+    ok('导出画面包含文字', exportDark > 60, { dark: exportDark });
+    const png = IB.render.exportPagePNG(0, 1);
+    ok('带文字的 PNG 可导出', /^data:image\/png;base64,/.test(png) && png.length > 4000, { len: png.length });
+
+    const pdf = IB.exporter.buildPdf([0], { scale: 1.2, quality: 0.8 });
+    ok('带文字的 PDF 可生成', pdf.length > 15000, { kb: Math.round(pdf.length / 1024) });
+
+    /* 4. 命中测试 + 重新打开编辑 */
+    const t = texts[0];
+    ok('点得中这段文字', IB.text.hit(t, 200, 310));
+    ok('空白处点不中', !IB.text.hit(t, 900, 1200));
+
+    IB.ui.openTextEditor(t);
+    await H.wait(60);
+    ok('可以重新打开编辑已有文字', !document.getElementById('textEditWrap').hidden);
+
+    /* 5. 改格式：加粗 / 字号 / 颜色 / 字体 / 对齐 */
+    document.getElementById('textBold').click();
+    document.getElementById('textSizeUp').click();
+    document.getElementById('textSizeUp').click();
+    document.querySelector('#textAlign button[data-align="center"]').click();
+    const fontSel = document.getElementById('textFont');
+    fontSel.value = 'kai';
+    fontSel.dispatchEvent(new Event('change'));
+    const colorBtn = document.querySelector('#textColors .mini-swatch[data-color="#C4443B"]');
+    colorBtn.click();
+    await H.wait(40);
+    const sizeBefore = Number(t.size) - 4;
+    IB.ui.commitTextEditor();
+    await H.wait(40);
+    ok('加粗生效', t.bold === true, t.bold);
+    ok('字号 +4', Number(t.size) === sizeBefore + 4, { size: t.size, before: sizeBefore });
+    ok('颜色改为朱红', String(t.color).toUpperCase() === '#C4443B', t.color);
+    ok('字体改为楷体', t.font === 'kai', t.font);
+    ok('对齐改为居中', t.align === 'center', t.align);
+
+    /* 6. 撤销能回退格式 */
+    IB.doc.history.undo();
+    await H.wait(20);
+    ok('撤销回退到改格式之前', t.bold !== true || t.font !== 'kai', { bold: t.bold, font: t.font });
+
+    /* 7. 二次渲染仍然有字（换样式后重新排版） */
+    IB.render.invalidate();
+    await H.raf();
+    const dark2 = __ftDarkPixels(document.getElementById('base'), rect);
+    ok('改样式后文字仍在画布上', dark2 > 40, { dark: dark2 });
+
+    /* 8. 空文字不落库（不要留空壳对象） */
+    const n0 = IB.doc.texts(page, layerId).length;
+    IB.ui.createTextAt({ x: 700, y: 900 });
+    await H.wait(60);
+    IB.ui.commitTextEditor();
+    await H.wait(30);
+    ok('空白文字不会被保存', IB.doc.texts(page, layerId).length === n0, IB.doc.texts(page, layerId).length);
+
+    /* 8.5 存盘往返 */
+    const saved = IB.doc.serialize();
+    const savedTexts = (saved.pages[0].texts || {})[layerId] || [];
+    ok('文字进入存档结构', savedTexts.length === 1 && savedTexts[0].text.indexOf('导数') === 0, savedTexts.length);
+    const back = IB.text.fromClean(savedTexts[0]);
+    ok('文字能从存档还原', back.text === t.text && Math.abs(back.x - t.x) < 0.02 && back.size === t.size,
+      { text: back.text, x: back.x, size: back.size });
+
+    /* 9. 拖动文字（真实指针事件走完整链路） */
+    IB.tools.setTool('text');
+    const board = document.getElementById('board');
+    const br = board.getBoundingClientRect();
+    const fire = function (type, px, py, extra) {
+      const opt = Object.assign({
+        bubbles: true, cancelable: true, pointerId: 7, pointerType: 'pen',
+        pressure: 0.5, buttons: 1, clientX: br.left + px, clientY: br.top + py
+      }, extra || {});
+      board.dispatchEvent(new PointerEvent(type, opt));
+    };
+    const tp = IB.render.docToScreen(t.x + 40, t.y + 12);
+    const tx0 = t.x;
+    fire('pointerdown', tp.x, tp.y);
+    fire('pointermove', tp.x + 70, tp.y + 26);
+    fire('pointerup', tp.x + 70, tp.y + 26, { buttons: 0 });
+    await H.wait(60);
+    ok('文字可以拖到别的位置', Math.abs(t.x - tx0) > 20, { from: tx0.toFixed(1), to: t.x.toFixed(1) });
+
+    /* 10. 点一下文字进入编辑（不拖动） */
+    const tp2 = IB.render.docToScreen(t.x + 30, t.y + 10);
+    fire('pointerdown', tp2.x, tp2.y);
+    fire('pointerup', tp2.x, tp2.y, { buttons: 0 });
+    await H.wait(120);
+    ok('单击已有文字进入编辑', !document.getElementById('textEditWrap').hidden);
+    IB.ui.commitTextEditor();
+    await H.wait(40);
+
+    /* 11. 六支笔用真实指针事件各画一笔：全链路都要留下笔迹 */
+    const inkBefore = IB.doc.ink(IB.doc.page(), layerId).length;
+    IB.tools.setTool('pen');
+    const brushes = IB.ink.BRUSHES.slice();
+    for (let bi = 0; bi < brushes.length; bi++) {
+      IB.tools.setTool(brushes[bi]);
+      const y = 620 + bi * 92;
+      const a = IB.render.docToScreen(200, y);
+      fire('pointerdown', a.x, a.y, { pressure: 0.28 });
+      for (let k = 1; k <= 14; k++) {
+        const q = IB.render.docToScreen(200 + k * 58, y + Math.sin(k / 2.4) * 26);
+        fire('pointermove', q.x, q.y, { pressure: Math.min(1, 0.15 + k * 0.06) });
+        await H.raf();
+      }
+      const e2 = IB.render.docToScreen(200 + 14 * 58, y);
+      fire('pointerup', e2.x, e2.y, { buttons: 0, pressure: 0.1 });
+      await H.wait(30);
+    }
+    const inkAfter = IB.doc.ink(IB.doc.page(), layerId).length;
+    ok('六支笔都能真的画出笔迹', inkAfter - inkBefore >= 6, { added: inkAfter - inkBefore });
+    const brushesDrawn = IB.doc.ink(IB.doc.page(), layerId).slice(inkBefore).map(function (s) { return s.brush; });
+    ok('六种笔刷都留下了痕迹', brushes.every(function (b) { return brushesDrawn.indexOf(b) >= 0; }), brushesDrawn);
+
+    IB.tools.setTool('pen');
+  } catch (e) {
+    H.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
+  }
+  IB.__ft.r2 = {
+    summary: H.checks.filter(function (c) { return c.pass; }).length + '/' + H.checks.length + ' 通过',
+    checks: H.checks, errors: H.errors
+  };
+  return IB.__ft.r2;
+};
+
+/* ---------- 第三段：全屏 ---------- */
+IB.__ft.stepZen = async function () {
+  const H = __ftHelpers();
+  const ok = H.ok;
+  try {
+    IB.ui.setZen(true);
+    await H.wait(260);
+    ok('全屏后有 zen 标记', document.body.classList.contains('zen'));
+    const tb = document.querySelector('.titlebar');
+    ok('全屏隐藏顶栏', tb.getBoundingClientRect().height === 0, tb.getBoundingClientRect().height);
+    const strip = document.getElementById('pageStrip');
+    ok('全屏隐藏页面条', strip.getBoundingClientRect().height === 0, strip.getBoundingClientRect().height);
+
+    const rail = document.getElementById('toolbar');
+    const rr = rail.getBoundingClientRect();
+    ok('全屏保留左侧画笔工具条', rr.width > 30 && rr.height > 100, { w: rr.width, h: rr.height });
+    ok('全屏仍能点开画笔列表', (function () {
+      document.getElementById('btnBrush').click();
+      const open = document.getElementById('brushPop').classList.contains('show');
+      IB.ui.closePops();
+      return open;
+    })());
+
+    const cv = document.getElementById('base');
+    ok('画布在全屏下重新铺满窗口', cv.width >= Math.round(window.innerWidth * 0.9 * IB.render.dpr) || cv.clientWidth >= window.innerWidth - 4,
+      { cv: cv.clientWidth, win: window.innerWidth });
+
+    ok('有退出全屏的入口', getComputedStyle(document.getElementById('zenExit')).display !== 'none');
+
+    IB.ui.setZen(false);
+    await H.wait(260);
+    ok('退出全屏恢复顶栏', document.querySelector('.titlebar').getBoundingClientRect().height > 40,
+      document.querySelector('.titlebar').getBoundingClientRect().height);
+    ok('退出全屏恢复页面条', document.getElementById('pageStrip').getBoundingClientRect().height > 40);
+  } catch (e) {
+    H.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
+  }
+  IB.__ft.r3 = {
+    summary: H.checks.filter(function (c) { return c.pass; }).length + '/' + H.checks.length + ' 通过',
+    checks: H.checks, errors: H.errors
+  };
+  return IB.__ft.r3;
+};

@@ -29,6 +29,7 @@ window.IB = window.IB || {};
   let live = null;               // 正在写的笔划
   let smoother = null;
   let lastDoc = null, lastT = 0, strokeStart = 0;
+  let lastRawPt = null;      // 最后一个原始采样点：收笔时把笔迹补到真实落点
   let spaceDown = false, tempTool = null;
   let panState = null;
   let eraseState = null;
@@ -86,10 +87,18 @@ window.IB = window.IB || {};
   }
 
   /* ---------------- 工具选择 ---------------- */
+  /* 只要工具的 brush 字段能落到 BRUSH 表里，就是「落笔写字」类工具 */
+  const INK_TOOLS = { pen: 1, fineliner: 1, pencil: 1, brushpen: 1, marker: 1, highlighter: 1 };
+  T.isInkTool = function (name) { return !!INK_TOOLS[name]; };
+  T.INK_TOOLS = ['pen', 'fineliner', 'pencil', 'brushpen', 'marker', 'highlighter'];
+
   T.setTool = function (name) {
+    if (name && IB.ui && IB.ui.commitTextEditor) IB.ui.commitTextEditor();
     if (T.tool === name) return;
     T.tool = name;
+    if (INK_TOOLS[name] && IB.doc.doc) IB.doc.doc.settings.brush = name;
     if (name !== 'lasso') clearSelection();
+    stage && (stage.style.cursor = name === 'text' ? 'text' : '');
     IB.ui && IB.ui.syncToolUI && IB.ui.syncToolUI();
     IB.render.invalidateLive();
   };
@@ -119,6 +128,7 @@ window.IB = window.IB || {};
     }
     if (e.button === 2 && T.effectiveTool() !== 'eraser') return; // 右键留给菜单
 
+    if (T.effectiveTool() === 'text') { startTextTouch(e); return; }
     if (T.effectiveTool() === 'eraser') {
       if (!canWrite()) return;
       if (IB.doc.doc.settings.eraserMode === 'pixel') startStroke(e, 'eraser');
@@ -173,6 +183,7 @@ window.IB = window.IB || {};
       return;
     }
     if (mode === 'move' || mode === 'scale') { handleSelectionDrag(e); return; }
+    if (mode === 'textmove') { handleTextDrag(e); return; }
     if (mode === null) updateHover(e);
   }
 
@@ -183,6 +194,7 @@ window.IB = window.IB || {};
     else if (mode === 'erase') finishErase();
     else if (mode === 'lasso') finishLasso();
     else if (mode === 'move' || mode === 'scale') finishSelectionDrag();
+    else if (mode === 'textmove') finishTextDrag();
     mode = null;
     pointerId = null;
   }
@@ -221,10 +233,10 @@ window.IB = window.IB || {};
   function brushDefaults(tool) {
     const s = IB.doc.doc.settings;
     const size = s.sizes[tool] || 3;
-    if (tool === 'pen') return { brush: 'pen', color: s.color, size: size };
     if (tool === 'marker') return { brush: 'marker', color: s.markerColor, size: size };
     if (tool === 'highlighter') return { brush: 'highlighter', color: s.highlighterColor, size: size };
     if (tool === 'eraser') return { brush: 'eraser', color: '#000', size: s.sizes.eraser };
+    if (INK_TOOLS[tool]) return { brush: tool, color: s.color, size: size };
     return { brush: 'pen', color: s.color, size: size };
   }
 
@@ -246,6 +258,7 @@ window.IB = window.IB || {};
       points: [{ x: d.x, y: d.y, p: pressureOf(e), t: 0 }]
     });
     lastDoc = { x: d.x, y: d.y };
+    lastRawPt = { x: d.x, y: d.y, p: pressureOf(e) };
     strokeStart = t; lastT = t;
     lastPtAt = t;
     drawLiveSync();
@@ -281,6 +294,9 @@ window.IB = window.IB || {};
       if (Math.abs(p - prev.p) < 0.06) { lastDoc = raw; lastT = now; return; }
     }
     pts.push({ x: sm.x, y: sm.y, p: p, t: Math.round(now - strokeStart) });
+    // 半透明 / 叠加混合的笔刷不能走增量上屏，每帧要整条重画 ——
+    // 那就必须让 Path2D 缓存失效，否则荧光笔会「卡住不增长」。
+    if (!ink.canAppend(live)) ink.invalidate(live);
     lastPtAt = now;
     // 极端快速移动时补插值点，避免折线感
     if (v > 2.4) {
@@ -288,6 +304,7 @@ window.IB = window.IB || {};
       pts.splice(pts.length - 1, 0, { x: lx, y: ly, p: (prev.p + p) / 2, t: Math.round(now - strokeStart - dt / 2) });
     }
     lastDoc = raw; lastT = now;
+    lastRawPt = { x: raw.x, y: raw.y, p: p };
     T.lastPressure = p;
   }
 
@@ -325,6 +342,19 @@ window.IB = window.IB || {};
     if (!live) { mode = null; return; }
     const stroke = live;
     live = null;
+
+    // 平滑滤波会让笔迹落后于真实笔尖几像素，收笔时补到真实落点，
+    // 否则每笔都会「差一小截」，连笔、点画尤其明显。
+    if (lastRawPt) {
+      const tail = stroke.points[stroke.points.length - 1];
+      if (tail && Math.hypot(lastRawPt.x - tail.x, lastRawPt.y - tail.y) > 0.5) {
+        stroke.points.push({
+          x: lastRawPt.x, y: lastRawPt.y, p: lastRawPt.p,
+          t: Math.round(U.now() - strokeStart)
+        });
+      }
+      lastRawPt = null;
+    }
 
     if (stroke.points.length === 1) {
       // 点一下 = 一个圆点
@@ -422,6 +452,74 @@ window.IB = window.IB || {};
       IB.doc.scheduleSave();
     }
     eraseState = null;
+  }
+
+  /* ---------------- 文字 ---------------- */
+  function pageTexts() {
+    const page = IB.doc.page();
+    const layer = IB.doc.activeLayer();
+    if (!page || !layer) return [];
+    return (page.texts || {})[layer.id] || [];
+  }
+
+  function hitTextAt(d) {
+    const arr = pageTexts();
+    const tol = 6 / Math.max(0.05, IB.render.view.scale);
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i] && arr[i].text && IB.text.hit(arr[i], d.x, d.y, tol)) return arr[i];
+    }
+    return null;
+  }
+  T.hitTextAt = hitTextAt;
+
+  function startTextTouch(e) {
+    if (!canWrite()) return;
+    const d = docPos(e);
+    const t = hitTextAt(d);
+    pointerId = e.pointerId;
+    capture(e);
+    if (t) {
+      mode = 'textmove';
+      dragState = { kind: 'text', text: t, start: d, ox: t.x, oy: t.y, moved: 0 };
+      stage.style.cursor = 'grabbing';
+      return;
+    }
+    mode = null;
+    if (IB.ui && IB.ui.createTextAt) IB.ui.createTextAt(d);
+  }
+
+  function handleTextDrag(e) {
+    if (!dragState || dragState.kind !== 'text') return;
+    const d = docPos(e);
+    const dx = d.x - dragState.start.x, dy = d.y - dragState.start.y;
+    dragState.moved = Math.max(dragState.moved, Math.hypot(dx, dy));
+    dragState.text.x = dragState.ox + dx;
+    dragState.text.y = dragState.oy + dy;
+    IB.render.invalidate();
+  }
+
+  function finishTextDrag() {
+    if (!dragState || dragState.kind !== 'text') { dragState = null; return; }
+    const st = dragState;
+    dragState = null;
+    stage.style.cursor = 'text';
+    if (st.moved < 4) {
+      // 没拖动 = 想编辑
+      st.text.x = st.ox; st.text.y = st.oy;
+      if (IB.ui && IB.ui.openTextEditor) IB.ui.openTextEditor(st.text);
+      return;
+    }
+    const t = st.text;
+    const after = { x: t.x, y: t.y };
+    const before = { x: st.ox, y: st.oy };
+    IB.doc.history.push({
+      label: '移动文字',
+      undo: function () { t.x = before.x; t.y = before.y; IB.render.invalidate(); },
+      redo: function () { t.x = after.x; t.y = after.y; IB.render.invalidate(); }
+    });
+    IB.doc.touch();
+    IB.doc.scheduleSave();
+    IB.doc.emit('change', { reason: 'text-move' });
   }
 
   /* ---------------- 套索 ---------------- */
@@ -754,7 +852,7 @@ window.IB = window.IB || {};
     }
     // 笔尖光标
     const tool = T.effectiveTool();
-    if (T.hover && (tool === 'eraser' || tool === 'pen' || tool === 'marker' || tool === 'highlighter') && !live) {
+    if (T.hover && T.isInkTool(tool) && !live) {
       const s = IB.doc.doc.settings;
       const size = tool === 'eraser' ? (s.sizes.eraser || 20) : (s.sizes[tool] || 3);
       const r = Math.max(2, size / 2);

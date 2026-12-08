@@ -4,10 +4,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>InkBoard — 数位板矢量手写笔记</title>
-<meta name="description" content="InkBoard 是一款为「手眼分离」而生的数位板矢量手写笔记：2048 级压感、≤20ms 延迟、PDF 批注、图层、套索与自动备份。macOS + Windows。" />
+<meta name="description" content="InkBoard 是一款为「手眼分离」而生的数位板矢量手写笔记：六种画笔、可排文字、2048 级压感、≤20ms 延迟、PDF 批注、多页笔记本与整本导出。macOS + Windows。" />
 <link rel="icon" href="./icon.png" />
 <meta property="og:title" content="InkBoard — 数位板矢量手写笔记" />
-<meta property="og:description" content="2048 级压感 · ≤20ms 延迟 · PDF 批注 · 图层 · 自动备份" />
+<meta property="og:description" content="六种画笔 · 文字工具 · 全屏 · 2048 级压感 · PDF 批注 · 整本导出" />
 <meta property="og:image" content="./icon-512.png" />
 <style>
   :root {
@@ -147,6 +147,18 @@
   .stat .n span { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 3px; }
   .stat .k { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 
+  /* ---------- 截图 ---------- */
+  #shots { padding: 10px 0 78px; }
+  .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .shots figure { margin: 0; }
+  .shots img {
+    width: 100%; display: block; border-radius: 13px;
+    border: 1px solid var(--line); background: var(--bg-2);
+    box-shadow: 0 18px 44px rgba(0,0,0,.45);
+  }
+  .shots figcaption { margin-top: 11px; font-size: 13px; color: #959AA6; line-height: 1.6; }
+  @media (max-width: 900px) { .shots { grid-template-columns: 1fr; } }
+
   /* ---------- 功能区 ---------- */
   section { position: relative; z-index: 1; padding: 92px 0 0; }
   .sec-head { max-width: 640px; margin-bottom: 40px; }
@@ -219,9 +231,10 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.0.0</span>
+    <span class="ver">v1.2.0</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
+    <a class="link" href="#shots">界面</a>
     <a class="link" href="#engine">引擎</a>
     <a class="link" href="https://github.com/david1a21/InkBoard" target="_blank" rel="noopener">GitHub</a>
     <a class="cta" href="#download">下载</a>
@@ -326,7 +339,6 @@
         <h3>写不丢</h3>
         <p>停笔 1.5 秒自动保存，关闭前强制落盘；原子写入 + 每次保存留一份历史备份，随时回滚。</p>
       </div>
-    </div>
       <div class="card">
         <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h7v15H4z"/><path d="M13 5h7v15h-7z"/><path d="M7 9h1M16 9h1"/></svg></div>
         <h3>笔记本与页面</h3>
@@ -342,6 +354,44 @@
         <h3>底色随你</h3>
         <p>画布底色六种预设加任意取色，纸张颜色也能改。深夜写字不刺眼，白天看稿也可以纯白。</p>
       </div>
+      <div class="card">
+        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c4-9 8-12 12-12"/><path d="M4 12c3-5 6-7 9-7"/><path d="M6 20h6"/></svg></div>
+        <h3>六种画笔</h3>
+        <p>钢笔保笔锋，针管笔等粗，铅笔带颗粒，毛笔重压感，马克笔实色，荧光笔正片叠底。左侧一点即换，<b>X</b> 循环。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h7"/></svg></div>
+        <h3>文字工具</h3>
+        <p>按 <b>T</b> 在画布任意位置排字：五种字体、字号、加粗斜体、左中右对齐、独立颜色。文字同样进 PDF / PNG 导出。</p>
+      </div>
+      <div class="card">
+        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg></div>
+        <h3>全屏与设置抽屉</h3>
+        <p>顶栏只留必要控件，右侧功能全部收进齿轮抽屉。全屏（F11 / ⌃⌘F）后顶栏与页面条自动让位，画笔条依然在，随时换笔。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="shots">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>现在的样子</h2>
+      <p>三张都是在真机界面里截的：换笔、排字、全屏沉浸。</p>
+    </div>
+    <div class="shots">
+      <figure>
+        <img src="./media/brushes.png" alt="六种画笔选择弹层" loading="lazy" />
+        <figcaption>左侧画笔键弹出六种笔，选完即收；顶栏只剩页码、缩放和几个图标。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/text.png" alt="文字工具与格式条" loading="lazy" />
+        <figcaption>文字工具：点画布即输入，底部是字体、字号、粗细、对齐与颜色。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/zen.png" alt="全屏沉浸模式" loading="lazy" />
+        <figcaption>全屏后 UI 让位给纸面，左侧画笔条保留，右下角一键退出。</figcaption>
+      </figure>
     </div>
   </div>
 </section>
@@ -396,8 +446,8 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.0.0-mac-arm64.dmg</code> · <code>InkBoard-1.0.0-mac-x64.dmg</code> ·
-      <code>InkBoard-1.0.0-win-x64-setup.exe</code> · <code>InkBoard-1.0.0-win-x64-portable.exe</code><br />
+      文件名：<code>InkBoard-1.2.0-mac-arm64.dmg</code> · <code>InkBoard-1.2.0-mac-x64.dmg</code> ·
+      <code>InkBoard-1.2.0-win-x64-setup.exe</code> · <code>InkBoard-1.2.0-win-x64-portable.exe</code><br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
       若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code>
