@@ -9,3 +9,24 @@ Thumbs.db
 .idea/
 build/*.icns
 build/*.ico
+# ---- 手机端 ----
+apps/mobile/node_modules/
+# 手机端 www 由 scripts/build-mobile.js 生成
+apps/mobile/www/
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/local.properties
+apps/mobile/android/capacitor-cordova-android-plugins/build/
+apps/mobile/ios/App/Pods/
+apps/mobile/ios/App/Podfile.lock
+apps/mobile/ios/App/build/
+apps/mobile/ios/App/output/
+apps/mobile/ios/DerivedData/
+*.ipa
+*.apk
+apps/mobile/android/app/src/main/assets/public/
+apps/mobile/android/app/src/main/assets/capacitor.config.json
+apps/mobile/ios/App/App/public/
+apps/mobile/ios/App/App/capacitor.config.json
+apps/mobile/android/.idea/

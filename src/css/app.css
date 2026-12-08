@@ -859,3 +859,220 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 
 /* 顶栏分隔线更细腻 */
 .titlebar .sep { opacity: 0.8; }
+
+/* ============================================================
+   v1.4 视觉打磨：更安静、更有层次，不改任何布局尺寸
+   - 工具条选中态改成「内部柔光」，去掉跑到条外的蓝线
+   - 画笔弹层重排（六格更舒展，粗细独立成行）
+   - 页面缩略卡、HUD、快捷键提示条统一质感
+   - 横向滑块全局统一（竖向粗细条不受影响）
+   ============================================================ */
+
+:root {
+  --line: rgba(255, 255, 255, 0.07);
+  --line-2: rgba(255, 255, 255, 0.11);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, 0.38);
+  --shadow-3: 0 26px 60px rgba(0, 0, 0, 0.55);
+  --ring: 0 0 0 1px rgba(91, 140, 255, 0.45), 0 0 0 4px rgba(91, 140, 255, 0.14);
+}
+
+/* ---------- 顶栏 ---------- */
+.titlebar {
+  background: linear-gradient(180deg, #1A1E27 0%, #14171E 100%);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+.brand { letter-spacing: 0.2px; }
+.brand .logo { filter: drop-shadow(0 0 6px rgba(91, 140, 255, 0.45)); }
+.doc-title { font-weight: 550; letter-spacing: 0.1px; }
+.doc-title:hover { background: rgba(255, 255, 255, 0.045); border-color: var(--line); }
+.doc-title:focus { background: rgba(91, 140, 255, 0.1); border-color: rgba(91, 140, 255, 0.45); }
+/* 「已保存 / 编辑中」状态胶囊：小一点、暗一点，不抢注意力 */
+.save-state {
+  font-size: 10.5px;
+  letter-spacing: 0.3px;
+  color: #98A1B3;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  padding: 2px 9px;
+  border-radius: 999px;
+  transition: color 0.2s, background 0.2s;
+}
+.save-state.saving { color: #E0BE7C; background: rgba(245, 184, 76, 0.09); border-color: rgba(245, 184, 76, 0.22); }
+.save-state.error { color: #F09A9A; background: rgba(255, 107, 107, 0.1); border-color: rgba(255, 107, 107, 0.24); }
+.save-state i { box-shadow: 0 0 0 3px rgba(79, 209, 165, 0.14); }
+.save-state.saving i { box-shadow: 0 0 0 3px rgba(245, 184, 76, 0.16); }
+
+/* ---------- 左侧工具条 ---------- */
+.toolbar {
+  background: rgba(22, 25, 32, 0.88);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-2), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  border-radius: 18px;
+  transition: box-shadow 0.2s, background 0.2s;
+}
+.toolbar:hover { box-shadow: var(--shadow-3), 0 1px 0 rgba(255, 255, 255, 0.06) inset; }
+.tool {
+  border-radius: 12px;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+.tool:hover { background: rgba(255, 255, 255, 0.065); }
+.tool:active { transform: scale(0.94); }
+/* 选中：柔光底 + 内描边，指示条收进按钮内部（以前跑到条外像根杂线） */
+.tool.active {
+  background: radial-gradient(120% 120% at 50% 0%, rgba(91, 140, 255, 0.28) 0%, rgba(91, 140, 255, 0.12) 100%);
+  color: #B9CDFF;
+  box-shadow: inset 0 0 0 1px rgba(120, 165, 255, 0.42), 0 2px 10px rgba(41, 82, 200, 0.25);
+}
+.tool.active::before {
+  left: 50%; top: auto; bottom: 3px; transform: translateX(-50%);
+  width: 14px; height: 2.5px; border-radius: 2px;
+  background: linear-gradient(90deg, rgba(91, 140, 255, 0.2), #7EA8FF, rgba(91, 140, 255, 0.2));
+  box-shadow: 0 0 8px rgba(122, 162, 255, 0.65);
+}
+.tb-divider { background: linear-gradient(90deg, transparent, var(--line-2), transparent); }
+.brush-dot { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 0 8px rgba(255, 255, 255, 0.12); }
+
+/* ---------- 弹层 ---------- */
+.popover {
+  border-radius: 16px;
+  background: rgba(25, 29, 37, 0.97);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-3), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  backdrop-filter: blur(26px) saturate(170%);
+}
+.pop-head { letter-spacing: 0.6px; color: #737B8D; }
+.pop-head.sub { margin-top: 14px; }
+
+/* 画笔弹层：六格更舒展 */
+.brush-pop { width: 300px; padding: 12px; }
+.brush-grid { gap: 7px; }
+.brush-tile {
+  padding: 9px 11px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  transition: background 0.15s, border-color 0.15s, transform 0.12s;
+}
+.brush-tile:hover { background: rgba(255, 255, 255, 0.085); transform: translateY(-1px); }
+.brush-tile.active {
+  background: linear-gradient(180deg, rgba(91, 140, 255, 0.24), rgba(91, 140, 255, 0.1));
+  border-color: rgba(122, 162, 255, 0.55);
+  box-shadow: 0 2px 12px rgba(41, 82, 200, 0.22);
+}
+.brush-tile .bt-preview { height: 22px; }
+.brush-tile .bt-name { font-size: 12.5px; letter-spacing: 0.1px; }
+
+/* 粗细：整行滑块 + 右侧数值胶囊 */
+.pop-size { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); }
+.pop-size .pop-head { margin-bottom: 9px; }
+.pop-size .pop-head span {
+  font: 600 11px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0;
+  color: #C7D4F5;
+  background: rgba(91, 140, 255, 0.16);
+  border: 1px solid rgba(91, 140, 255, 0.28);
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-transform: none;
+}
+
+/* 横向滑块统一（竖向的 .size-box 里有更具体的选择器，不受影响） */
+input[type='range'] {
+  accent-color: var(--accent);
+}
+.pop-size input[type='range'],
+.panel input[type='range'],
+.popover input[type='range']:not(.size-box input) {
+  width: 100%;
+  height: 18px;
+  -webkit-appearance: none; appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.pop-size input[type='range']::-webkit-slider-runnable-track,
+.panel input[type='range']::-webkit-slider-runnable-track {
+  height: 5px; border-radius: 5px;
+  background: linear-gradient(90deg, rgba(91, 140, 255, 0.85), rgba(91, 140, 255, 0.22));
+}
+.pop-size input[type='range']::-webkit-slider-thumb,
+.panel input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px; height: 15px; margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(91, 140, 255, 0.16);
+  transition: box-shadow 0.15s, transform 0.12s;
+}
+.pop-size input[type='range']:hover::-webkit-slider-thumb,
+.panel input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.06);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5), 0 0 0 5px rgba(91, 140, 255, 0.2);
+}
+
+/* ---------- 底部页面条 ---------- */
+.pagestrip {
+  background: linear-gradient(180deg, #151920 0%, #101318 100%);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.28);
+}
+.ps-title { letter-spacing: 1px; font-size: 10px; color: #6E7688; }
+.page-card {
+  border-radius: 8px;
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.page-card:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42); }
+.page-card.active {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--accent), 0 10px 22px rgba(41, 82, 200, 0.4);
+  transform: translateY(-2px);
+}
+.page-card .pc-num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+
+/* ---------- HUD ---------- */
+.hud {
+  border-radius: 11px;
+  background: rgba(20, 23, 29, 0.82);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-1);
+  backdrop-filter: blur(14px) saturate(150%);
+  letter-spacing: 0.2px;
+}
+.hud-item b { font-variant-numeric: tabular-nums; letter-spacing: 0.2px; }
+
+/* ---------- 面板（笔记本 / 资料 / 导出）细节 ---------- */
+.panel { box-shadow: var(--shadow-3); }
+.panel .panel-head, .panel-head { border-bottom: 1px solid var(--line); }
+.book-row, .export-card, .sheet-row {
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.book-row:hover, .export-card:hover { transform: translateY(-1px); }
+
+/* 焦点可见性：键盘操作时才有描边，鼠标点击不闪 */
+:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 10px; }
+/* 页面条左侧标签：一个视觉锚点就够，加号跟在页面序列末尾 */
+.ps-head { gap: 0; padding-right: 14px; }
+.ps-title { font-size: 10px; color: #656D7F; letter-spacing: 1.6px; }
+.page-add {
+  width: 54px; height: 76px;
+  border-radius: 8px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.015);
+  color: #6B7385;
+  font-size: 18px; font-weight: 300; line-height: 1;
+  cursor: pointer;
+  transition: 0.16s;
+}
+.page-add:hover {
+  border-color: rgba(122, 162, 255, 0.6);
+  background: rgba(91, 140, 255, 0.09);
+  color: #B9CDFF;
+}
+.page-add:active { transform: scale(0.97); }

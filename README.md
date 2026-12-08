@@ -1,6 +1,6 @@
 # InkBoard
 
-**为「手眼分离」而生的数位板矢量手写笔记。** macOS / Windows 双端。
+**为「手眼分离」而生的数位板矢量手写笔记。** macOS / Windows 桌面端 + iOS / Android 手机端。
 
 InkBoard 不是"把画布截图存下来"的笔记本。它把每一笔都拆成 **点坐标 + 时间戳 + 压力值 + 笔刷参数** 的矢量笔迹，缩放、移动、删除都是无损的；PDF 被当作"背景层"，你的批注、草稿、答案各自活在独立的图层里。
 
@@ -23,6 +23,30 @@ v1.2 的六种笔、文字工具与全屏沉浸：
 ![全屏](docs/media/zen.png)
 
 ---
+
+## 手机端（iOS / Android）
+
+手机和平板上的 InkBoard 不是"另一个应用"，而是**同一份核心的另一层壳**：`src/js` 里的笔迹、渲染、文档、存储全部原样复用，只重写"谁来接收手指"和"界面长什么样"。所以手机写下的笔记和电脑端是**同一个 JSON 格式**，开启云同步后两端看到的是同一批笔记本。
+
+| | 桌面端 | 手机端 |
+| --- | --- | --- |
+| 定位 | 全套编辑（套索、图层、PDF 导入、PPTX/PNG/PDF 导出） | 随身记笔记（写、擦、翻页、缩略图、云同步） |
+| 输入 | 数位板压感 + 鼠标 + 键盘 | 单指书写、双指缩放/平移、Apple Pencil / 手写笔压感 |
+| 外壳 | Electron 31 | Capacitor 7（原生 WebView 容器） |
+
+手机端的手势约定很简单：**一根手指写字，两根手指缩放和翻页**。用了笔之后的 1.2 秒内，手指会优先当作平移，避免落在屏幕上蹭出一道线。
+
+构建方式是"网页资源 + 原生工程"，所以 iOS 端不需要 Apple 开发者账号也能出包：
+
+```bash
+node scripts/build-mobile.js      # 把共享核心 + 手机外壳拼成 apps/mobile/www
+cd apps/mobile
+npm install
+npx cap sync android              # 或 npx cap sync ios（需 macOS）
+npx cap open android              # 用 Android Studio 跑
+```
+
+CI 里已经挂好两条流水线：`.github/workflows/mobile-android.yml` 出可直接安装的 APK，`.github/workflows/mobile-ios.yml` 在 macOS runner 上用 `CODE_SIGNING_ALLOWED=NO` 编出**未签名 ipa**。未签名的 ipa 想装进 iPhone，得你自己用 Sideloadly / AltStore 之类工具签一次（免费 Apple ID 就够）。
 
 ## 为什么是矢量
 
@@ -150,7 +174,14 @@ npm run test:feature  # v1.2 新功能（56 项断言：六种笔 / 文字 / 全
 npm run dist:mac   # .dmg + .zip（arm64 / x64，需 macOS）
 npm run dist:win   # .exe 安装包 + 便携版（x64）
 npm run dist:linux # AppImage（顺手的桌面 Linux 版，非主目标）
+
+# 手机端
+node scripts/build-mobile.js                    # 生成 apps/mobile/www（桌面端核心 + 手机外壳）
+python3 scripts/make-mobile-icons.py            # 从 build/icon.png 生成两端图标与启动图
+cd apps/mobile && npm install && npx cap sync android
 ```
+
+手机端的触摸输入层（`apps/mobile/web/js/mtools.js`）不依赖桌面那套 1000 多行的 `tools.js`——后者带着 hover、光标、套索、选择框这些手机上永远用不到的东西。但两边共用同一份 `render.js`，所以"实时层不掉帧、抬笔不空一帧"这些在桌面端踩平的坑，手机上自动继承。
 
 没有 macOS 机器、又不想等 CI 时，`bash scripts/make-mac-zip.sh arm64|x64` 可以在 Linux 上直接组装出可运行的 `InkBoard.app`（复用 Electron 官方 darwin 包，只替换 `app.asar` 与 `Info.plist`，再生成 `icon.icns`）。
 
@@ -183,7 +214,12 @@ scripts/selftest.js 自动化验收
 scripts/writetest.js 书写手感压测（200Hz 合成数位板事件）
 scripts/export.js   单页/整本 → PNG / PDF（内建 PDF 写出器）
 scripts/uitest.js   界面 / 多页 / 笔记本 / 导出链路验证
-scripts/featuretest.js v1.2 功能验收（56 项 + 三张截图）
+scripts/featuretest.js 功能验收（v1.4 共 91 项）
+scripts/build-mobile.js 拼装手机端 www（共享核心 + 手机外壳）
+scripts/make-mobile-icons.py 手机端图标 / 启动图生成
+apps/mobile/web/   手机端外壳：index.html + mobile.css + idb/mtools/msync/mapp
+apps/mobile/android Capacitor Android 工程（图标、明文 HTTP、版本号跟 package.json）
+apps/mobile/ios     Capacitor iOS 工程（未签名 ipa 流水线用）
 ```
 
 > 为什么不用打包器？渲染进程走自定义 `app://` 协议加载，classic script + `window.IB` 命名空间可以避免 `file://` 下 ES module 的 CORS 问题，也让 `pdf.js` 的 worker 与 `fetch` 正常工作。
@@ -196,6 +232,8 @@ scripts/featuretest.js v1.2 功能验收（56 项 + 三张截图）
 | --- | --- |
 | macOS | **10.15 Catalina** 及以上（10.15 / 11 Big Sur / 12 Monterey / 13 / 14 / 15 全部支持），Apple Silicon 与 Intel 双架构 |
 | Windows | Windows 10 64 位及以上 |
+| iPhone / iPad | iOS 14 及以上（未签名包需自行侧载签名） |
+| Android | Android 6.0（API 23）及以上 |
 
 ## 构建与签名说明
 

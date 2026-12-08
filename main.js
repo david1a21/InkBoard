@@ -42,11 +42,13 @@ function safeId(id) {
 
 /* ---------------- 创建窗口 ---------------- */
 function createWindow() {
+  // 开发用：INKBOARD_WINDOW=390x844 可以把窗口开成手机尺寸做适配检查
+  const winSize = (process.env.INKBOARD_WINDOW || '').match(/^(\d+)x(\d+)$/);
   win = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 980,
-    minHeight: 640,
+    width: winSize ? Number(winSize[1]) : 1440,
+    height: winSize ? Number(winSize[2]) : 920,
+    minWidth: winSize ? 320 : 980,
+    minHeight: winSize ? 400 : 640,
     backgroundColor: '#12141A',
     title: 'InkBoard',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
@@ -111,6 +113,37 @@ function createWindow() {
       }
       setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 300);
     });
+  }
+
+  // 开发用：--mobprobe <file.js> [--mobshot out.png] 在手机视口里跑手机端（apps/mobile/www）
+  if (process.argv.includes('--mobprobe')) {
+    const probeFile = process.argv[process.argv.indexOf('--mobprobe') + 1];
+    const shotIdx = process.argv.indexOf('--mobshot');
+    const shotFile = shotIdx > 0 ? process.argv[shotIdx + 1] : '';
+    const mw = new BrowserWindow({
+      width: 390, height: 844, show: true,
+      // webSecurity 关掉只为在开发机上模拟「原生壳里 CapacitorHttp 不走 CORS」的行为
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, webSecurity: false }
+    });
+    mw.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1800));
+      try {
+        const code = fs.readFileSync(probeFile, 'utf8');
+        const res = await mw.webContents.executeJavaScript(code, true);
+        console.log('MOB_RESULT ' + JSON.stringify(res, null, 2));
+        if (shotFile) {
+          await new Promise((r) => setTimeout(r, 320));
+          const img = await mw.webContents.capturePage();
+          fs.writeFileSync(shotFile, img.toPNG());
+          console.log('MOB_SHOT ' + shotFile);
+        }
+      } catch (e) {
+        console.error('MOB_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { mw.destroy(); } catch (_) { } app.quit(); }, 400);
+    });
+    mw.loadFile(path.join(__dirname, 'apps', 'mobile', 'www', 'index.html'));
+    return;
   }
 
   // 开发探针：--probe <file.js> 在渲染进程执行一段脚本并打印返回值（排查布局/状态用）

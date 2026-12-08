@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+/* InkBoard - scripts/build-mobile.js
+ * 把「桌面端同一份核心」拷进手机端 www/，保证笔迹格式、渲染、文档结构只有一份实现。
+ *
+ *   node scripts/build-mobile.js
+ *
+ * 核心（从 src/js 拷）：util / ink / text / render / doc / storage
+ * 外壳（apps/mobile/web）：index.html / css / js（idb、mtools、msync、mapp）
+ */
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const CORE = ['util.js', 'ink.js', 'text.js', 'render.js', 'doc.js', 'storage.js'];
+const SRC = path.join(ROOT, 'src', 'js');
+const WEB = path.join(ROOT, 'apps', 'mobile', 'web');
+const OUT = path.join(ROOT, 'apps', 'mobile', 'www');
+
+function rmrf(p) {
+  if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
+}
+
+function copyDir(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const name of fs.readdirSync(from)) {
+    const a = path.join(from, name);
+    const b = path.join(to, name);
+    const st = fs.statSync(a);
+    if (st.isDirectory()) copyDir(a, b);
+    else fs.copyFileSync(a, b);
+  }
+}
+
+rmrf(OUT);
+fs.mkdirSync(path.join(OUT, 'js'), { recursive: true });
+fs.mkdirSync(path.join(OUT, 'css'), { recursive: true });
+
+for (const f of CORE) {
+  const from = path.join(SRC, f);
+  if (!fs.existsSync(from)) throw new Error('缺核心文件: ' + from);
+  fs.copyFileSync(from, path.join(OUT, 'js', f));
+}
+copyDir(path.join(WEB, 'js'), path.join(OUT, 'js'));
+copyDir(path.join(WEB, 'css'), path.join(OUT, 'css'));
+fs.copyFileSync(path.join(WEB, 'index.html'), path.join(OUT, 'index.html'));
+
+// Capacitor 需要一个 index.html + 静态资源；顺手把图标/清单也放进去
+const icon = path.join(ROOT, 'build', 'icon.png');
+if (fs.existsSync(icon)) {
+  copyDir(path.join(ROOT, 'build'), path.join(OUT, 'res'));
+}
+
+const files = fs.readdirSync(path.join(OUT, 'js')).sort();
+const total = files.reduce((n, f) => n + fs.statSync(path.join(OUT, 'js', f)).size, 0);
+console.log('[build-mobile] www/ 就绪');
+console.log('  js: ' + files.join(' '));
+console.log('  体积: ' + (total / 1024).toFixed(1) + ' KB');

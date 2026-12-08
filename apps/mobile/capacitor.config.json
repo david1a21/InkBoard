@@ -1,0 +1,24 @@
+{
+  "appId": "app.inkboard.notes",
+  "appName": "InkBoard",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#11141A"
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#11141A",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 400,
+      "backgroundColor": "#11141A"
+    }
+  }
+}

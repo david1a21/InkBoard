@@ -1,0 +1,22 @@
+{
+  "name": "inkboard-mobile",
+  "private": true,
+  "version": "1.4.0",
+  "description": "InkBoard 手机端外壳（Capacitor）。web 目录由 scripts/build-mobile.js 从桌面同一份核心生成。",
+  "scripts": {
+    "build": "cd ../.. && node scripts/build-mobile.js",
+    "sync": "cd ../.. && node scripts/build-mobile.js && npx cap sync",
+    "add:android": "npx cap add android",
+    "add:ios": "npx cap add ios",
+    "open:android": "npx cap open android",
+    "open:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/ios": "^7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  }
+}

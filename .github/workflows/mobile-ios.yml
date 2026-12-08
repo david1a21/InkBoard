@@ -1,0 +1,91 @@
+name: mobile-ios
+
+# 手机端（iOS）构建：不需要 Apple 开发者账号、不签名，产出的是“未签名 ipa”。
+# 想装到真机需要你自己用 Sideloadly / AltStore / TrollStore 之类工具签一次（免费 Apple ID 就行）。
+# 产物体积小、结构标准，塞进这些工具就能识别。
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install mobile deps
+        working-directory: apps/mobile
+        run: npm install --no-audit --no-fund
+
+      - name: Build web assets (shared core + shell)
+        run: node scripts/build-mobile.js
+
+      - name: Sync Capacitor
+        working-directory: apps/mobile
+        run: npx cap sync ios
+
+      - name: CocoaPods install
+        working-directory: apps/mobile/ios/App
+        run: pod install --repo-update
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned app
+        working-directory: apps/mobile/ios/App
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_ENTITLEMENTS="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            build
+
+      - name: Package unsigned ipa
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          # 未签名的 app 里可能留着空的 _CodeSignature，删掉更干净
+          rm -rf out/Payload/App.app/_CodeSignature || true
+          cd out && zip -qry "InkBoard-$V-ios-unsigned.ipa" Payload
+          rm -rf Payload
+          ls -lh
+          unzip -l "InkBoard-$V-ios-unsigned.ipa" | head -20
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InkBoard-ios
+          path: out/*.ipa
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.ipa

@@ -67,6 +67,7 @@ window.IB = window.IB || {};
     setInterval(UI.tickHud, 260);
   };
 
+
   /* ---------------- 颜色 ---------------- */
   function buildSwatches() {
     const box = $('#swatches');
@@ -232,6 +233,8 @@ window.IB = window.IB || {};
     $('#sizeSlider2').addEventListener('input', function (e) {
       setBrushSize(parseFloat(e.target.value));
     });
+    const sm = $('#sizeSliderM');
+    if (sm) sm.addEventListener('input', function (e) { setBrushSize(parseFloat(e.target.value)); });
     document.addEventListener('click', function (e) {
       if (e.target.closest('.popover') || e.target.closest('#btnBrush') || e.target.closest('#btnColor') || e.target.closest('#btnZoom')) return;
       closePops();
@@ -275,14 +278,15 @@ window.IB = window.IB || {};
 
     const range = TOOL_SIZE_RANGE[tool] || TOOL_SIZE_RANGE.pen;
     const val = s.sizes[tool] != null ? s.sizes[tool] : 4;
-    [$('#sizeSlider'), $('#sizeSlider2')].forEach(function (el) {
+    [$('#sizeSlider'), $('#sizeSlider2'), $('#sizeSliderM')].forEach(function (el) {
       if (!el) return;
       el.min = range[0]; el.max = range[1]; el.step = range[2];
       el.value = val;
     });
-    const sv1 = $('#sizeVal'), sv2 = $('#sizeVal2');
+    const sv1 = $('#sizeVal'), sv2 = $('#sizeVal2'), sv3 = $('#sizeValM');
     if (sv1) sv1.textContent = Number(val).toFixed(1);
     if (sv2) sv2.textContent = Number(val).toFixed(1);
+    if (sv3) sv3.textContent = Number(val).toFixed(1);
 
     const color = paletteFor(tool);
     const ci = $('#colorInput');
@@ -335,7 +339,8 @@ window.IB = window.IB || {};
     });
     $('#btnBookClose').addEventListener('click', function () { $('#bookDrawer').classList.remove('open'); });
     $('#btnNewBook').addEventListener('click', function () { IB.app.newNotebook(); });
-    $('#btnAddPage2').addEventListener('click', function () { addPageAfterCurrent(); });
+    const addPageBtn = $('#btnAddPage2');
+    if (addPageBtn) addPageBtn.addEventListener('click', function () { addPageAfterCurrent(); });
     $('#zenExit').addEventListener('click', function () { UI.toggleFullscreen(false); });
     $('#docTitle').addEventListener('change', function (e) {
       IB.doc.doc.title = e.target.value.trim() || '未命名笔记';
