@@ -8,6 +8,12 @@ InkBoard 不是"把画布截图存下来"的笔记本。它把每一笔都拆成
 Electron 31 + 原生 Pointer Events（真实压感）+ Canvas 2D 分层渲染 + pdf.js
 ```
 
+![InkBoard 主界面](docs/media/editor.png)
+
+4 倍放大后的笔迹轮廓（这条折线是刻意画的急促转折，用来验证拐角不出现缺口）：
+
+![4 倍放大](docs/media/zoom-4x.png)
+
 ---
 
 ## 为什么是矢量
@@ -94,9 +100,12 @@ Electron 31 + 原生 Pointer Events（真实压感）+ Canvas 2D 分层渲染 + 
 npm install
 npm start          # 运行
 npm test           # 笔迹引擎自检（32 项断言 + 生成 4× 放大样张）
-npm run dist:mac   # .dmg + .zip（arm64 / x64）
+npm run dist:mac   # .dmg + .zip（arm64 / x64，需 macOS）
 npm run dist:win   # .exe 安装包 + 便携版（x64）
+npm run dist:linux # AppImage（顺手的桌面 Linux 版，非主目标）
 ```
+
+没有 macOS 机器、又不想等 CI 时，`bash scripts/make-mac-zip.sh arm64|x64` 可以在 Linux 上直接组装出可运行的 `InkBoard.app`（复用 Electron 官方 darwin 包，只替换 `app.asar` 与 `Info.plist`，再生成 `icon.icns`）。
 
 `npm test` 会启动一个隐藏窗口，往画布上合成 2048 级压感笔划，逐项校验矢量点、压感映射、形状规整、撤销栈深度、套索、图层、模板、序列化往返、帧率，并把结果与两张截图（整窗 + 4× 矢量放大）写到系统临时目录。CI 里用 `xvfb-run` 跑同一套。
 
