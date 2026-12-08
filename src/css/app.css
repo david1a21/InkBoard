@@ -643,8 +643,10 @@ html, body {
   display: grid; place-items: center; cursor: pointer; transition: 0.15s;
 }
 .color-dot span {
-  width: 18px; height: 18px; border-radius: 50%;
-  background: #22252C; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  width: 19px; height: 19px; border-radius: 50%;
+  background: #22252C;
+  /* 深墨色也要能在深色栏上看出「这是个色块」：外面一圈亮边，里面一圈暗边兜底亮色 */
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.28);
 }
 .color-dot:hover { background: rgba(255, 255, 255, 0.1); }
 

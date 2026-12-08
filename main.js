@@ -86,6 +86,46 @@ function createWindow() {
   win.on('leave-full-screen', () => { try { win.webContents.send('ui:fullscreen', false); } catch (_) { } });
   win.webContents.on('context-menu', (e) => e.preventDefault());
 
+  // 开发探针：--probe <file.js> 在渲染进程执行一段脚本并打印返回值（排查布局/状态用）
+  if (process.argv.includes('--probe')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      const idx = process.argv.indexOf('--probe');
+      const file = process.argv[idx + 1];
+      try {
+        const code = fs.readFileSync(file, 'utf8');
+        const out = await win.webContents.executeJavaScript(code, true);
+        console.log('PROBE_RESULT ' + JSON.stringify(out, null, 2));
+      } catch (e) {
+        console.error('PROBE_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 300);
+    });
+  }
+
+  // 截图：--uishot <out.png> <setup.js> 在渲染进程跑一段布置脚本后整窗截图（写文档用）
+  if (process.argv.includes('--uishot')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      const i = process.argv.indexOf('--uishot');
+      const out = process.argv[i + 1] || path.join(os.tmpdir(), 'ink-shot.png');
+      const setup = process.argv[i + 2];
+      try {
+        if (setup) {
+          const code = fs.readFileSync(setup, 'utf8');
+          await win.webContents.executeJavaScript(code, true);
+        }
+        await new Promise((r) => setTimeout(r, 700));
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(out, img.toPNG());
+        console.log('PROBE_SHOT ' + out);
+      } catch (e) {
+        console.error('PROBE_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 300);
+    });
+  }
+
   // PDF 导入链路验证：--pdftest [file.pdf]（仅开发用）
   if (process.argv.includes('--pdftest')) {
     win.webContents.once('did-finish-load', async () => {
@@ -159,7 +199,8 @@ function createWindow() {
         const code = fs.readFileSync(path.join(__dirname, 'scripts', 'featuretest.js'), 'utf8');
         await win.webContents.executeJavaScript(code + '\nIB.__ft.stepBrush()', true);
         await win.webContents.executeJavaScript(
-          'IB.tools.setTool("pen");document.getElementById("btnBrush").click();true', true);
+          'IB.tools.setTool("pen");document.getElementById("btnBrush").click();' +
+          'document.getElementById("toast").classList.remove("show");true', true);
         await new Promise((r) => setTimeout(r, 320));
         await grab('ink-ft-brush.png');
         await win.webContents.executeJavaScript('IB.ui.closePops();true', true);
