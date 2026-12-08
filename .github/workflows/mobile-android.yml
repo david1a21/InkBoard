@@ -37,8 +37,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # runner 自带 Android SDK；这里只补 license 与缺失的 platform/build-tools。
+      # （android-actions/setup-android@v3 的 license 步骤在无 tty 时会 exit 1）
+      - name: Prepare Android SDK
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SM="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          echo "sdkmanager: $SM"
+          yes | "$SM" --licenses > /dev/null 2>&1 || true
+          "$SM" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          ls "$SDK/platforms"
 
       - name: Cache Gradle
         uses: actions/cache@v4
