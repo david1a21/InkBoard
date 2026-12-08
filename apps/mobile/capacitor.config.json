@@ -19,6 +19,9 @@
     "SplashScreen": {
       "launchShowDuration": 400,
       "backgroundColor": "#11141A"
+    },
+    "CapacitorHttp": {
+      "enabled": true
     }
   }
 }
