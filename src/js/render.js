@@ -1,0 +1,519 @@
+/* InkBoard - render.js
+ * 视图（无限缩放/平移）、纸张模板、PDF 底图、图层合成、双层画布渲染循环。
+ *
+ * 为什么两层画布：base 只在视图变化或笔迹提交时重绘，live 每帧只画「正在写的这一笔」。
+ * 这样即便一页有几千条笔迹，落笔响应仍然只受一帧时间限制。
+ */
+window.IB = window.IB || {};
+(function (IB) {
+  'use strict';
+  const U = IB.util;
+  const ink = IB.ink;
+
+  const R = (IB.render = {
+    view: { scale: 1, x: 0, y: 0 },
+    dpr: 1,
+    cssW: 0,
+    cssH: 0,
+    pageRects: [],
+    gap: 48,
+    minScale: 0.08,
+    maxScale: 12,
+    fps: 60,
+    frameMs: 0
+  });
+
+  let base, bctx, live, lctx;
+  let dirtyBase = true, dirtyLive = true;
+  const imgCache = new Map();
+  let lastFrame = 0, frames = 0, fpsAcc = 0;
+
+  R.init = function (baseCanvas, liveCanvas) {
+    base = baseCanvas; bctx = base.getContext('2d');
+    live = liveCanvas; lctx = live.getContext('2d');
+    R.resize();
+    window.addEventListener('resize', R.resize);
+    requestAnimationFrame(loop);
+  };
+
+  R.resize = function () {
+    const stage = base.parentElement;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    R.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    R.cssW = w; R.cssH = h;
+    [base, live].forEach(function (c) {
+      c.width = Math.round(w * R.dpr);
+      c.height = Math.round(h * R.dpr);
+      c.style.width = w + 'px';
+      c.style.height = h + 'px';
+    });
+    R.invalidate();
+  };
+
+  /* ---------------- 坐标换算 ---------------- */
+  R.screenToDoc = function (px, py) {
+    const v = R.view;
+    return { x: (px - v.x) / v.scale, y: (py - v.y) / v.scale };
+  };
+  R.docToScreen = function (x, y) {
+    const v = R.view;
+    return { x: x * v.scale + v.x, y: y * v.scale + v.y };
+  };
+  R.visibleDocRect = function () {
+    const a = R.screenToDoc(0, 0);
+    const b = R.screenToDoc(R.cssW, R.cssH);
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  };
+
+  /* ---------------- 页面排版：纵向排列 ---------------- */
+  R.layout = function () {
+    const doc = IB.doc.doc;
+    const out = [];
+    let y = 0;
+    for (let i = 0; i < doc.pages.length; i++) {
+      const p = doc.pages[i];
+      out.push({ page: p, x: 0, y: y, w: p.w, h: p.h, index: i });
+      y += p.h + R.gap;
+    }
+    R.pageRects = out;
+    return out;
+  };
+
+  R.pageRectAt = function (docY) {
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (docY >= r.y && docY <= r.y + r.h) return r;
+    }
+    return null;
+  };
+
+  /* ---------------- 视图操作 ---------------- */
+  function applyView() {
+    R.view.scale = U.clamp(R.view.scale, R.minScale, R.maxScale);
+  }
+
+  R.setView = function (scale, x, y) {
+    R.view.scale = scale; R.view.x = x; R.view.y = y;
+    applyView();
+    R.invalidate();
+    R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  R.zoomAt = function (px, py, factor) {
+    const v = R.view;
+    const before = R.screenToDoc(px, py);
+    const next = U.clamp(v.scale * factor, R.minScale, R.maxScale);
+    if (next === v.scale) return;
+    v.scale = next;
+    v.x = px - before.x * next;
+    v.y = py - before.y * next;
+    R.invalidate(); R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  R.setZoom = function (scale, center) {
+    const cx = center ? center.x : R.cssW / 2;
+    const cy = center ? center.y : R.cssH / 2;
+    const before = R.screenToDoc(cx, cy);
+    R.view.scale = U.clamp(scale, R.minScale, R.maxScale);
+    R.view.x = cx - before.x * R.view.scale;
+    R.view.y = cy - before.y * R.view.scale;
+    R.invalidate(); R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  R.panBy = function (dx, dy) {
+    R.view.x += dx; R.view.y += dy;
+    R.invalidate(); R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  R.fitPage = function (idx, margin) {
+    const rects = R.layout();
+    const r = rects[idx == null ? IB.doc.pageIndex : idx];
+    if (!r) return;
+    const m = margin == null ? 0.9 : margin;
+    const s = U.clamp(Math.min((R.cssW * m) / r.w, (R.cssH * m) / r.h), R.minScale, R.maxScale);
+    R.view.scale = s;
+    R.view.x = (R.cssW - r.w * s) / 2;
+    R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
+    R.invalidate(); R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  R.centerOnPage = function (idx) {
+    const rects = R.layout();
+    const r = rects[idx];
+    if (!r) return;
+    const s = R.view.scale;
+    R.view.x = (R.cssW - r.w * s) / 2;
+    R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
+    R.invalidate(); R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  /* ---------------- 图片缓存（PDF 页 / 导入图片） ---------------- */
+  function getImage(src, onReady) {
+    if (imgCache.has(src)) return imgCache.get(src);
+    const img = new Image();
+    img.onload = function () { onReady && onReady(); };
+    img.src = src;
+    imgCache.set(src, img);
+    return img;
+  }
+  R.getImage = getImage;
+
+  /* ---------------- 纸张与模板 ---------------- */
+  function drawTemplate(ctx, page, rect) {
+    const p = IB.doc.doc.paper;
+    const spacing = p.spacing || 46;
+    const color = p.lineColor || '#D8D2C4';
+    const tpl = page.template || 'blank';
+    if (tpl === 'blank') return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.clip();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.1;
+
+    if (tpl === 'line' || tpl === 'grid') {
+      ctx.beginPath();
+      for (let y = rect.y + spacing; y < rect.y + rect.h - 1; y += spacing) {
+        ctx.moveTo(rect.x + 1, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w - 1, Math.round(y) + 0.5);
+      }
+      if (tpl === 'grid') {
+        for (let x = rect.x + spacing; x < rect.x + rect.w - 1; x += spacing) {
+          ctx.moveTo(Math.round(x) + 0.5, rect.y + 1);
+          ctx.lineTo(Math.round(x) + 0.5, rect.y + rect.h - 1);
+        }
+      }
+      ctx.stroke();
+    } else if (tpl === 'dot') {
+      const r = Math.max(0.9, spacing * 0.045);
+      for (let y = rect.y + spacing; y < rect.y + rect.h; y += spacing) {
+        for (let x = rect.x + spacing; x < rect.x + rect.w; x += spacing) {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (tpl === 'axis') {
+      ctx.strokeStyle = 'rgba(120,130,150,0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = rect.x + spacing; x < rect.x + rect.w; x += spacing) {
+        ctx.moveTo(Math.round(x) + 0.5, rect.y);
+        ctx.lineTo(Math.round(x) + 0.5, rect.y + rect.h);
+      }
+      for (let y = rect.y + spacing; y < rect.y + rect.h; y += spacing) {
+        ctx.moveTo(rect.x, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      // 主轴
+      const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+      ctx.strokeStyle = 'rgba(70,90,130,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(rect.x + 4, cy); ctx.lineTo(rect.x + rect.w - 4, cy);
+      ctx.moveTo(cx, rect.y + 4); ctx.lineTo(cx, rect.y + rect.h - 4);
+      ctx.stroke();
+      // 箭头
+      const arrow = Math.max(6, spacing * 0.32);
+      ctx.fillStyle = 'rgba(70,90,130,0.75)';
+      ctx.beginPath();
+      ctx.moveTo(rect.x + rect.w - 4, cy);
+      ctx.lineTo(rect.x + rect.w - 4 - arrow, cy - arrow * 0.45);
+      ctx.lineTo(rect.x + rect.w - 4 - arrow, cy + arrow * 0.45);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx, rect.y + 4);
+      ctx.lineTo(cx - arrow * 0.45, rect.y + 4 + arrow);
+      ctx.lineTo(cx + arrow * 0.45, rect.y + 4 + arrow);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawPaper(ctx, rect) {
+    const s = R.view.scale;
+    ctx.save();
+    ctx.shadowColor = 'rgba(15,20,30,0.22)';
+    ctx.shadowBlur = 22 / s;
+    ctx.shadowOffsetY = 7 / s;
+    ctx.fillStyle = IB.doc.doc.paper.color || '#FFFDF7';
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.restore();
+
+    if (rect.page.bg && rect.page.bg.src) {
+      const img = getImage(rect.page.bg.src, function () { R.invalidate(); });
+      if (img.complete && img.naturalWidth) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+        ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+        ctx.restore();
+      }
+    }
+    drawTemplate(ctx, rect.page, rect);
+
+    // 细边框
+    ctx.save();
+    ctx.strokeStyle = 'rgba(20,26,38,0.10)';
+    ctx.lineWidth = 1 / s;
+    ctx.strokeRect(rect.x + 0.5 / s, rect.y + 0.5 / s, rect.w - 1 / s, rect.h - 1 / s);
+    ctx.restore();
+  }
+
+  function layerNeedsIsolation(page, layer) {
+    if (layer.opacity != null && layer.opacity < 1) return true;
+    const arr = page.ink[layer.id];
+    if (!arr) return false;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i].brush === 'eraser') return true;
+      const a = arr[i].alpha != null ? arr[i].alpha : 1;
+      if (a < 1) return true;
+    }
+    return false;
+  }
+
+  let scratch = null, sctx = null;
+  function ensureScratch() {
+    if (!scratch) {
+      scratch = document.createElement('canvas');
+      sctx = scratch.getContext('2d');
+    }
+    if (scratch.width !== base.width || scratch.height !== base.height) {
+      scratch.width = base.width;
+      scratch.height = base.height;
+    }
+    return sctx;
+  }
+
+  function drawStrokesOfPage(ctx, rect, layer, viewRect) {
+    const arr = rect.page.ink[layer.id];
+    if (!arr || !arr.length) return;
+    const pad = 6;
+    const cull = { x: viewRect.x - pad, y: viewRect.y - pad, w: viewRect.w + pad * 2, h: viewRect.h + pad * 2 };
+    for (let i = 0; i < arr.length; i++) {
+      const st = arr[i];
+      const bb = st.bbox;
+      if (bb) {
+        const moved = { x: bb.x, y: bb.y + rect.y, w: bb.w, h: bb.h };
+        if (!U.bboxIntersects(cull, moved)) continue;
+      }
+      ctx.save();
+      ctx.translate(0, rect.y);
+      ink.draw(ctx, st);
+      ctx.restore();
+    }
+  }
+
+  /* ---------------- base 渲染 ---------------- */
+  R.renderBaseNow = function () {
+    if (!IB.doc.doc) return;
+    const t0 = U.now();
+    const s = R.view.scale;
+    const doc = IB.doc.doc;
+    const rects = R.layout();
+    const viewRect = R.visibleDocRect();
+
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.clearRect(0, 0, base.width, base.height);
+    bctx.fillStyle = '#12141A';
+    bctx.fillRect(0, 0, base.width, base.height);
+
+    // 纸下柔和光晕
+    const grad = bctx.createRadialGradient(base.width / 2, base.height * 0.45, 0, base.width / 2, base.height * 0.45, Math.max(base.width, base.height) * 0.75);
+    grad.addColorStop(0, 'rgba(80,110,180,0.10)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    bctx.fillStyle = grad;
+    bctx.fillRect(0, 0, base.width, base.height);
+
+    bctx.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
+
+    for (let i = 0; i < rects.length; i++) {
+      const rect = rects[i];
+      if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
+      drawPaper(bctx, rect);
+    }
+
+    // 图层合成
+    for (let li = 0; li < doc.layers.length; li++) {
+      const layer = doc.layers[li];
+      if (!layer.visible) continue;
+      const iso = false;
+      let any = false;
+      for (let i = 0; i < rects.length; i++) {
+        const rect = rects[i];
+        if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
+        const arr = rect.page.ink[layer.id];
+        if (arr && arr.length) { any = true; break; }
+      }
+      if (!any) continue;
+      const needsIso = rects.some(function (r) { return layerNeedsIsolation(r.page, layer); });
+      if (!needsIso) {
+        bctx.save();
+        if (layer.opacity != null && layer.opacity < 1) bctx.globalAlpha = layer.opacity;
+        for (let i = 0; i < rects.length; i++) {
+          const rect = rects[i];
+          if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
+          drawStrokesOfPage(bctx, rect, layer, viewRect);
+        }
+        bctx.restore();
+      } else {
+        const sc = ensureScratch();
+        sc.setTransform(1, 0, 0, 1, 0, 0);
+        sc.clearRect(0, 0, scratch.width, scratch.height);
+        sc.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
+        for (let i = 0; i < rects.length; i++) {
+          const rect = rects[i];
+          if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
+          drawStrokesOfPage(sc, rect, layer, viewRect);
+        }
+        bctx.save();
+        bctx.setTransform(1, 0, 0, 1, 0, 0);
+        bctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+        bctx.drawImage(scratch, 0, 0);
+        bctx.restore();
+      }
+    }
+
+    R.frameMs = U.now() - t0;
+    dirtyBase = false;
+  };
+
+  /* ---------------- live 渲染 ---------------- */
+  let liveBox = null; // 上一帧 overlay 占用区域（设备像素）
+
+  function toDevice(b) {
+    const s = R.view.scale, dpr = R.dpr;
+    return {
+      x: Math.floor((b.x * s + R.view.x) * dpr) - 4,
+      y: Math.floor((b.y * s + R.view.y) * dpr) - 4,
+      w: Math.ceil(b.w * s * dpr) + 8,
+      h: Math.ceil(b.h * s * dpr) + 8
+    };
+  }
+
+  R.renderLiveNow = function () {
+    if (!lctx) return;
+    const s = R.view.scale;
+    const info = (IB.tools && IB.tools.overlayInfo) ? IB.tools.overlayInfo() : { full: true };
+    const dpr = R.dpr;
+
+    if (!info.full && info.box) {
+      // 局部重绘：只清掉「上一帧 + 这一帧」笔划所占的矩形，避免整屏清屏
+      let box = toDevice(info.box);
+      if (liveBox) {
+        const x1 = Math.min(box.x, liveBox.x), y1 = Math.min(box.y, liveBox.y);
+        const x2 = Math.max(box.x + box.w, liveBox.x + liveBox.w);
+        const y2 = Math.max(box.y + box.h, liveBox.y + liveBox.h);
+        box = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      }
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.clearRect(box.x, box.y, box.w, box.h);
+      lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+      lctx.save();
+      lctx.beginPath();
+      lctx.rect((box.x / dpr - R.view.x) / s, (box.y / dpr - R.view.y) / s,
+        box.w / dpr / s, box.h / dpr / s);
+      lctx.clip();
+      IB.tools.drawOverlay(lctx, s);
+      lctx.restore();
+      liveBox = box;
+      dirtyLive = false;
+      return;
+    }
+
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.clearRect(0, 0, live.width, live.height);
+    lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+    if (IB.tools && IB.tools.drawOverlay) IB.tools.drawOverlay(lctx, s);
+    liveBox = null;
+    dirtyLive = false;
+  };
+
+  R.invalidate = function () { dirtyBase = true; };
+  R.invalidateLive = function () { dirtyLive = true; };
+
+  function loop(ts) {
+    if (lastFrame) {
+      const dt = ts - lastFrame;
+      fpsAcc += dt; frames++;
+      if (fpsAcc >= 500) {
+        R.fps = Math.round((frames * 1000) / fpsAcc);
+        fpsAcc = 0; frames = 0;
+        IB.doc.emit('fps', R.fps);
+      }
+    }
+    lastFrame = ts;
+    if (dirtyBase) R.renderBaseNow();
+    if (dirtyLive) R.renderLiveNow();
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------------- 提交笔划后的增量绘制 ---------------- */
+  /* 若该图层无需隔离合成，直接把新笔划画到 base 上，省掉整页重绘 */
+  R.afterStrokeCommit = function (pageIdx, layerId, strokes) {
+    const doc = IB.doc.doc;
+    const page = doc.pages[pageIdx];
+    const layer = IB.doc.layer(layerId);
+    const rect = (R.pageRects.length ? R.pageRects : R.layout())[pageIdx];
+    const s = R.view.scale;
+    const viewRect = R.visibleDocRect();
+    const iso = !layer || layerNeedsIsolation(page, layer) || (layer.opacity != null && layer.opacity < 1);
+    if (iso || !rect || !strokes.length) { R.invalidate(); R.invalidateLive(); return; }
+    const cull = { x: viewRect.x, y: viewRect.y, w: viewRect.w, h: viewRect.h };
+    bctx.save();
+    bctx.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
+    for (let i = 0; i < strokes.length; i++) {
+      const st = strokes[i];
+      const moved = { x: st.bbox.x, y: st.bbox.y + rect.y, w: st.bbox.w, h: st.bbox.h };
+      if (!U.bboxIntersects(cull, moved)) continue;
+      bctx.save();
+      bctx.translate(0, rect.y);
+      ink.draw(bctx, st);
+      bctx.restore();
+    }
+    bctx.restore();
+    R.invalidateLive();
+  };
+
+  /* 导出当前页为 PNG dataURL（给定缩放） */
+  R.exportPagePNG = function (idx, scale) {
+    const page = IB.doc.doc.pages[idx];
+    const doc = IB.doc.doc;
+    const s = scale || 2;
+    const c = document.createElement('canvas');
+    c.width = Math.round(page.w * s);
+    c.height = Math.round(page.h * s);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = doc.paper.color || '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    if (page.bg && page.bg.src) {
+      const img = getImage(page.bg.src);
+      if (img.complete) ctx.drawImage(img, 0, 0, page.w, page.h);
+    }
+    drawTemplate(ctx, page, { x: 0, y: 0, w: page.w, h: page.h, page: page });
+    for (let li = 0; li < doc.layers.length; li++) {
+      const layer = doc.layers[li];
+      if (!layer.visible) continue;
+      const sc = document.createElement('canvas');
+      sc.width = c.width; sc.height = c.height;
+      const sx = sc.getContext('2d');
+      sx.setTransform(s, 0, 0, s, 0, 0);
+      const arr = page.ink[layer.id] || [];
+      for (let i = 0; i < arr.length; i++) ink.draw(sx, arr[i]);
+      ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+      ctx.drawImage(sc, 0, 0, page.w, page.h);
+      ctx.globalAlpha = 1;
+    }
+    return c.toDataURL('image/png');
+  };
+})(window.IB);

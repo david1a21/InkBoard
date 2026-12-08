@@ -1,0 +1,26 @@
+/* InkBoard - preload.js
+ * 只暴露必要的 IPC 能力，渲染进程无 Node 权限。
+ */
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('inkboard', {
+  info: () => ipcRenderer.invoke('app:info'),
+  save: (data) => ipcRenderer.invoke('storage:save', { data }),
+  list: () => ipcRenderer.invoke('storage:list'),
+  load: (id) => ipcRenderer.invoke('storage:load', id),
+  remove: (id) => ipcRenderer.invoke('storage:delete', id),
+  backups: (id) => ipcRenderer.invoke('storage:backups', id),
+  restore: (file) => ipcRenderer.invoke('storage:restore', file),
+  reveal: (id) => ipcRenderer.invoke('storage:reveal', id),
+  exportFile: (payload) => ipcRenderer.invoke('file:export', payload),
+  openFile: (opts) => ipcRenderer.invoke('file:open', opts),
+  saveImage: (payload) => ipcRenderer.invoke('file:saveImage', payload),
+  setTitle: (t) => ipcRenderer.invoke('app:setTitle', t),
+  close: () => ipcRenderer.send('window:close'),
+  minimize: () => ipcRenderer.send('window:minimize'),
+  maximize: () => ipcRenderer.send('window:maximize'),
+  onMenu: (cb) => ipcRenderer.on('menu', (_e, action) => cb(action)),
+  onFlush: (cb) => ipcRenderer.on('app:flush', () => cb()),
+  flushDone: () => ipcRenderer.send('app:flush-done')
+});

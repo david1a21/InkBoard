@@ -1,0 +1,330 @@
+/* InkBoard - main.js
+ * Electron 主进程：窗口、自定义 app:// 协议、文档存储、历史备份、关闭前强制保存。
+ */
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const { pathToFileURL } = require('node:url');
+const os = require('node:os');
+
+const isMac = process.platform === 'darwin';
+const MAX_BACKUPS = 40;
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: true }
+  }
+]);
+
+let win = null;
+let flushResolve = null;
+
+/* ---------------- 存储路径 ---------------- */
+function dataRoot() {
+  return path.join(app.getPath('userData'), 'InkBoard');
+}
+function docsDir() { return path.join(dataRoot(), 'documents'); }
+function backupsDir() { return path.join(dataRoot(), 'backups'); }
+
+async function ensureDirs() {
+  await fsp.mkdir(docsDir(), { recursive: true });
+  await fsp.mkdir(backupsDir(), { recursive: true });
+}
+
+function safeId(id) {
+  return String(id || 'doc').replace(/[^\w\-.]/g, '_').slice(0, 80);
+}
+
+/* ---------------- 创建窗口 ---------------- */
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    minWidth: 980,
+    minHeight: 640,
+    backgroundColor: '#12141A',
+    title: 'InkBoard',
+    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    trafficLightPosition: isMac ? { x: 18, y: 20 } : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+      // 数位板：保持高精度指针事件
+      enableBlinkFeatures: 'PointerEventV1'
+    }
+  });
+
+  win.loadURL('app://bundle/src/index.html');
+  if (process.argv.includes('--dev')) win.webContents.openDevTools({ mode: 'detach' });
+
+  // 关闭前强制保存
+  let closing = false;
+  win.on('close', (e) => {
+    if (closing) return;
+    e.preventDefault();
+    closing = true;
+    const done = () => { try { win.destroy(); } catch (_) { } };
+    const timer = setTimeout(done, 4000);
+    flushResolve = () => { clearTimeout(timer); done(); };
+    try { win.webContents.send('app:flush'); } catch (_) { clearTimeout(timer); done(); }
+  });
+
+  win.on('closed', () => { win = null; });
+  win.webContents.on('context-menu', (e) => e.preventDefault());
+
+  // 自检模式：注入脚本跑通引擎，截图后退出（仅开发用）
+  if (process.argv.includes('--selftest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'selftest.js'), 'utf8');
+        const res = await win.webContents.executeJavaScript(code, true);
+        console.log('SELFTEST_RESULT ' + JSON.stringify(res, null, 2));
+        if (res && res.zoomPng) {
+          const b64 = String(res.zoomPng).split(',')[1];
+          const zoomPath = path.join(os.tmpdir(), 'ink-zoom.png');
+          fs.writeFileSync(zoomPath, Buffer.from(b64, 'base64'));
+          delete res.zoomPng;
+        }
+        const img = await win.webContents.capturePage();
+        const shotPath = path.join(os.tmpdir(), 'ink-selftest.png');
+        fs.writeFileSync(shotPath, img.toPNG());
+        console.log('SELFTEST_SHOT ' + shotPath);
+      } catch (e) {
+        console.error('SELFTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 600);
+    });
+  }
+}
+
+/* ---------------- 协议处理 ---------------- */
+function registerProtocol() {
+  protocol.handle('app', async (req) => {
+    const url = new URL(req.url);
+    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    const target = path.join(__dirname, rel);
+    if (!target.startsWith(__dirname)) return new Response('forbidden', { status: 403 });
+    try {
+      return await net.fetch(pathToFileURL(target).toString());
+    } catch (e) {
+      return new Response('not found: ' + rel, { status: 404 });
+    }
+  });
+}
+
+/* ---------------- IPC：存储 ---------------- */
+ipcMain.handle('app:info', () => ({
+  platform: process.platform,
+  version: app.getVersion(),
+  dataDir: dataRoot()
+}));
+
+ipcMain.handle('storage:save', async (_e, payload) => {
+  await ensureDirs();
+  const data = payload.data;
+  const id = safeId(data.id);
+  const file = path.join(docsDir(), id + '.json');
+  const json = JSON.stringify(data);
+  const tmp = file + '.tmp';
+  await fsp.writeFile(tmp, json, 'utf8');
+  await fsp.rename(tmp, file);          // 原子替换，避免写一半损坏
+  const backup = await writeBackup(id, json);
+  return { path: file, size: Buffer.byteLength(json), backup, at: Date.now() };
+});
+
+async function writeBackup(id, json) {
+  try {
+    const dir = path.join(backupsDir(), safeId(id));
+    await fsp.mkdir(dir, { recursive: true });
+    const ts = new Date();
+    const p2 = (n) => (n < 10 ? '0' + n : '' + n);
+    const name = ts.getFullYear() + p2(ts.getMonth() + 1) + p2(ts.getDate()) + '-' +
+      p2(ts.getHours()) + p2(ts.getMinutes()) + p2(ts.getSeconds()) + '-' + String(ts.getMilliseconds()).padStart(3, '0') + '.json';
+    const file = path.join(dir, name);
+    await fsp.writeFile(file, json, 'utf8');
+    // 只保留最近 N 份
+    const list = (await fsp.readdir(dir)).filter((f) => f.endsWith('.json')).sort();
+    while (list.length > MAX_BACKUPS) {
+      const old = list.shift();
+      try { await fsp.unlink(path.join(dir, old)); } catch (_) { }
+    }
+    return file;
+  } catch (e) {
+    return null;
+  }
+}
+
+ipcMain.handle('storage:list', async () => {
+  await ensureDirs();
+  const files = (await fsp.readdir(docsDir())).filter((f) => f.endsWith('.json'));
+  const out = [];
+  for (const f of files) {
+    try {
+      const txt = await fsp.readFile(path.join(docsDir(), f), 'utf8');
+      const d = JSON.parse(txt);
+      const st = await fsp.stat(path.join(docsDir(), f));
+      out.push({ id: d.id, title: d.title, updatedAt: d.updatedAt, size: st.size, pages: (d.pages || []).length });
+    } catch (_) { }
+  }
+  out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  return out;
+});
+
+ipcMain.handle('storage:load', async (_e, id) => {
+  const file = path.join(docsDir(), safeId(id) + '.json');
+  const txt = await fsp.readFile(file, 'utf8');
+  return JSON.parse(txt);
+});
+
+ipcMain.handle('storage:delete', async (_e, id) => {
+  try { await fsp.unlink(path.join(docsDir(), safeId(id) + '.json')); } catch (_) { }
+  return true;
+});
+
+ipcMain.handle('storage:backups', async (_e, id) => {
+  const dir = path.join(backupsDir(), safeId(id));
+  try {
+    const files = (await fsp.readdir(dir)).filter((f) => f.endsWith('.json')).sort().reverse();
+    const out = [];
+    for (const f of files.slice(0, 60)) {
+      const st = await fsp.stat(path.join(dir, f));
+      out.push({ name: f, size: st.size, at: st.mtimeMs, path: path.join(dir, f) });
+    }
+    return out;
+  } catch (_) { return []; }
+});
+
+ipcMain.handle('storage:restore', async (_e, file) => {
+  const txt = await fsp.readFile(file, 'utf8');
+  return JSON.parse(txt);
+});
+
+ipcMain.handle('storage:reveal', async (_e, id) => {
+  shell.showItemInFolder(path.join(docsDir(), safeId(id) + '.json'));
+  return true;
+});
+
+/* ---------------- IPC：文件导入导出 ---------------- */
+ipcMain.handle('file:export', async (_e, payload) => {
+  const { data, suggestedName, filters } = payload;
+  const res = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(app.getPath('documents'), suggestedName || 'InkBoard导出'),
+    filters: filters || [{ name: 'InkBoard 文档', extensions: ['inkboard'] }]
+  });
+  if (res.canceled || !res.filePath) return { canceled: true };
+  await fsp.writeFile(res.filePath, data, typeof data === 'string' ? 'utf8' : undefined);
+  return { canceled: false, path: res.filePath };
+});
+
+ipcMain.handle('file:open', async (_e, opts) => {
+  const res = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: (opts && opts.filters) || [{ name: 'InkBoard 文档', extensions: ['inkboard', 'json'] }]
+  });
+  if (res.canceled || !res.filePaths.length) return { canceled: true };
+  const p = res.filePaths[0];
+  const buf = await fsp.readFile(p);
+  return { canceled: false, path: p, name: path.basename(p), data: buf.toString('base64') };
+});
+
+ipcMain.handle('file:saveImage', async (_e, payload) => {
+  const res = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(app.getPath('pictures'), payload.name || 'InkBoard-page.png'),
+    filters: [{ name: 'PNG 图片', extensions: ['png'] }]
+  });
+  if (res.canceled || !res.filePath) return { canceled: true };
+  const b64 = String(payload.dataUrl).split(',')[1] || '';
+  await fsp.writeFile(res.filePath, Buffer.from(b64, 'base64'));
+  return { canceled: false, path: res.filePath };
+});
+
+/* ---------------- IPC：退出握手 ---------------- */
+ipcMain.on('app:flush-done', () => {
+  if (flushResolve) { flushResolve(); flushResolve = null; }
+});
+ipcMain.on('window:close', () => { if (win) win.close(); });
+ipcMain.on('window:minimize', () => { if (win) win.minimize(); });
+ipcMain.on('window:maximize', () => { if (win) { win.isMaximized() ? win.unmaximize() : win.maximize(); } });
+
+ipcMain.handle('app:setTitle', (_e, title) => {
+  if (win) win.setTitle(title || 'InkBoard');
+  return true;
+});
+
+/* ---------------- 菜单 ---------------- */
+function buildMenu() {
+  const send = (ch, payload) => win && win.webContents.send(ch, payload);
+  const template = [
+    ...(isMac ? [{
+      label: app.name,
+      submenu: [
+        { role: 'about' }, { type: 'separator' },
+        { label: '设置…', accelerator: 'Cmd+,', click: () => send('menu', 'settings') },
+        { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { type: 'separator' }, { role: 'quit' }
+      ]
+    }] : []),
+    {
+      label: '文件',
+      submenu: [
+        { label: '新建笔记', accelerator: 'CmdOrCtrl+N', click: () => send('menu', 'new') },
+        { label: '打开…', accelerator: 'CmdOrCtrl+O', click: () => send('menu', 'open') },
+        { label: '保存', accelerator: 'CmdOrCtrl+S', click: () => send('menu', 'save') },
+        { type: 'separator' },
+        { label: '导入 PDF…', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('menu', 'import-pdf') },
+        { label: '导出当前页 PNG…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('menu', 'export-png') },
+        { type: 'separator' },
+        { label: '历史备份…', click: () => send('menu', 'backups') },
+        ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: '退出' }])
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { label: '撤销', accelerator: 'CmdOrCtrl+Z', click: () => send('menu', 'undo') },
+        { label: '重做', accelerator: 'CmdOrCtrl+Shift+Z', click: () => send('menu', 'redo') },
+        { type: 'separator' },
+        { label: '删除所选', accelerator: 'Delete', click: () => send('menu', 'delete') }
+      ]
+    },
+    {
+      label: '视图',
+      submenu: [
+        { label: '放大', accelerator: 'CmdOrCtrl+=', click: () => send('menu', 'zoom-in') },
+        { label: '缩小', accelerator: 'CmdOrCtrl+-', click: () => send('menu', 'zoom-out') },
+        { label: '适应页面', accelerator: 'CmdOrCtrl+0', click: () => send('menu', 'zoom-fit') },
+        { type: 'separator' },
+        { label: '上一页', accelerator: 'PageUp', click: () => send('menu', 'prev-page') },
+        { label: '下一页', accelerator: 'PageDown', click: () => send('menu', 'next-page') },
+        { type: 'separator' },
+        { role: 'toggleDevTools', label: '开发者工具' },
+        { role: 'reload', label: '重新载入' }
+      ]
+    },
+    { role: 'windowMenu' }
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/* ---------------- 生命周期 ---------------- */
+app.whenReady().then(async () => {
+  await ensureDirs();
+  registerProtocol();
+  buildMenu();
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+app.on('window-all-closed', () => { if (!isMac) app.quit(); });
+
+// 第二实例聚焦已有窗口
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+else app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });

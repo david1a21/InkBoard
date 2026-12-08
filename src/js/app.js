@@ -1,0 +1,76 @@
+/* InkBoard - app.js
+ * 启动装配：载入文档 → 初始化渲染/输入/界面 → 自动保存与强制保存握手。
+ */
+(function (IB) {
+  'use strict';
+  const App = (IB.app = {});
+
+  App.init = async function () {
+    // 1. 恢复上次文档
+    let data = null;
+    try {
+      const lastId = localStorage.getItem('inkboard.lastId');
+      if (lastId) data = await IB.storage.load(lastId);
+      if (!data) {
+        const list = await IB.storage.list();
+        if (list && list.length) data = await IB.storage.load(list[0].id);
+      }
+    } catch (e) {
+      console.warn('恢复文档失败，将新建', e);
+    }
+    if (data && data.pages && data.pages.length) IB.doc.hydrate(data);
+    else IB.doc.create({ title: '未命名笔记' });
+
+    // 2. 渲染 + 输入 + 界面
+    IB.render.init(document.getElementById('base'), document.getElementById('live'));
+    IB.tools.init(document.getElementById('stage'));
+    IB.ui.init();
+    IB.render.fitPage(0);
+    IB.ui.refreshAll();
+
+    // 3. 自动保存：任何变更后 1.5 秒落盘
+    IB.doc.on('change', function () { IB.doc.scheduleSave(1500); });
+    IB.doc.on('saved', function () {
+      try { localStorage.setItem('inkboard.lastId', IB.doc.doc.id); } catch (_) { }
+    });
+
+    // 4. 关闭前强制保存（主进程会等这一步完成）
+    if (window.inkboard) {
+      window.inkboard.onFlush(function () {
+        IB.doc.saveNow('exit').then(function () {
+          window.inkboard.flushDone();
+        }).catch(function () {
+          window.inkboard.flushDone();
+        });
+      });
+      window.inkboard.onMenu(function (action) { IB.ui.handleMenu(action); });
+    }
+    window.addEventListener('beforeunload', function () {
+      if (IB.doc.dirty) { try { IB.doc.saveNow('unload'); } catch (_) { } }
+    });
+
+    // 5. 出错兜底提示
+    window.addEventListener('error', function (e) {
+      console.error(e.error || e.message);
+    });
+
+    // 6. 首次使用的轻提示
+    setTimeout(function () {
+      IB.ui.toast('B 钢笔 · E 橡皮 · L 套索 · 空格拖动画布 · ⌘Z 撤销', 4200);
+    }, 700);
+  };
+
+  App.newDoc = function () {
+    IB.doc.create({ title: '未命名笔记' });
+    IB.render.fitPage(0);
+    IB.ui.refreshAll();
+    IB.ui.toast('已新建文档');
+  };
+
+  window.addEventListener('DOMContentLoaded', function () {
+    App.init().catch(function (e) {
+      console.error(e);
+      document.body.innerHTML = '<pre style="color:#f88;padding:24px;font:12px/1.6 monospace">启动失败：' + (e && e.stack || e) + '</pre>';
+    });
+  });
+})(window.IB);

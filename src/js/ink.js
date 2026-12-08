@@ -1,0 +1,297 @@
+/* InkBoard - ink.js
+ * 笔迹核心：压力→宽度、带状轮廓 Path2D 构建、绘制、命中测试、几何变换。
+ *
+ * 关键设计：一条笔划 = 四条平行轮廓围成的多边形（ribbon），用 fill 绘制。
+ * 因此缩放时是矢量重采样，不会出现位图放大发虚；也便于整体平移/缩放。
+ */
+window.IB = window.IB || {};
+(function (IB) {
+  'use strict';
+  const U = IB.util;
+  const ink = (IB.ink = {});
+
+  const BRUSH = {
+    pen: { minRatio: 0.16, alpha: 1, composite: 'source-over', gamma: 1.25 },
+    marker: { minRatio: 1, alpha: 0.96, composite: 'source-over', gamma: 1 },
+    highlighter: { minRatio: 1, alpha: 0.34, composite: 'multiply', gamma: 1 },
+    eraser: { minRatio: 1, alpha: 1, composite: 'destination-out', gamma: 1 }
+  };
+  ink.BRUSH = BRUSH;
+
+  ink.widthAt = function (stroke, p) {
+    const cfg = BRUSH[stroke.brush] || BRUSH.pen;
+    const base = stroke.size;
+    if (stroke.brush !== 'pen') return base;
+    const q = U.pressureCurve(p == null ? 0.5 : p, cfg.gamma);
+    return Math.max(0.35, base * (cfg.minRatio + (1 - cfg.minRatio) * q));
+  };
+
+  /* 圆心点（单点笔划） */
+  function dotPath(x, y, r) {
+    const p = new Path2D();
+    p.moveTo(x + r, y);
+    p.arc(x, y, r, 0, Math.PI * 2);
+    return p;
+  }
+
+  /* 由中心线 + 宽度函数生成带状轮廓。
+     做法：逐段生成左右侧偏移点，在顶点用「尖角接头（miter）」把两侧接起来，
+     再在每个顶点补一个圆接头兜底。这样快速转折（写"√""7""十"）不会出现缺口，
+     而且整条笔划始终是**一条 Path2D、一次 fill**，半透明笔刷不会自叠加变深。 */
+  function ribbonPath(pts, wf) {
+    const n = pts.length;
+    const p = new Path2D();
+    if (n === 1) return dotPath(pts[0].x, pts[0].y, Math.max(0.4, wf(0) / 2));
+
+    const DX = [], DY = [], NX = [], NY = [], H = [];
+    for (let i = 0; i < n; i++) H.push(Math.max(0.16, wf(i) / 2));
+    for (let i = 0; i < n - 1; i++) {
+      const dx = pts[i + 1].x - pts[i].x, dy = pts[i + 1].y - pts[i].y;
+      const len = Math.hypot(dx, dy) || 1;
+      DX.push(dx / len); DY.push(dy / len);
+      NX.push(-dy / len); NY.push(dx / len);
+    }
+
+    const L0 = [], L1 = [], R0 = [], R1 = [];
+    for (let i = 0; i < n - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      L0.push({ x: a.x + NX[i] * H[i], y: a.y + NY[i] * H[i] });
+      L1.push({ x: b.x + NX[i] * H[i + 1], y: b.y + NY[i] * H[i + 1] });
+      R0.push({ x: a.x - NX[i] * H[i], y: a.y - NY[i] * H[i] });
+      R1.push({ x: b.x - NX[i] * H[i + 1], y: b.y - NY[i] * H[i + 1] });
+    }
+
+    /* 两条偏移线的交点；近共线时返回 null 走斜面接头 */
+    function miter(P, di, Q, dj, ref, hw) {
+      const den = DX[di] * DY[dj] - DY[di] * DX[dj];
+      if (Math.abs(den) < 1e-6) return null;
+      const t = ((Q.x - P.x) * DY[dj] - (Q.y - P.y) * DX[dj]) / den;
+      const m = { x: P.x + DX[di] * t, y: P.y + DY[di] * t };
+      if (Math.hypot(m.x - ref.x, m.y - ref.y) > hw * 5) return null; // 尖角过长，退化为斜面
+      return m;
+    }
+
+    const poly = [L0[0]];
+    for (let i = 0; i < n - 1; i++) {
+      poly.push(L1[i]);
+      if (i < n - 2) {
+        const ref = pts[i + 1];
+        const hw = Math.max(H[i + 1], H[i + 2]);
+        const m = miter(L1[i], i, L0[i + 1], i + 1, ref, hw);
+        poly.push(m || L0[i + 1]);
+      }
+    }
+    poly.push(R1[n - 2]);
+    for (let i = n - 2; i >= 0; i--) {
+      poly.push(R0[i]);
+      if (i > 0) {
+        const ref = pts[i];
+        const hw = Math.max(H[i], H[i + 1]);
+        const m = miter(R0[i], i, R1[i - 1], i - 1, ref, hw);
+        if (m) poly.push(m);
+      }
+    }
+
+    /* 统一环绕方向：多边形与圆接头必须同向，否则 nonzero 填充会在重叠处互相抵消出小洞 */
+    let area = 0;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      area += poly[j].x * poly[i].y - poly[i].x * poly[j].y;
+    }
+    if (area < 0) poly.reverse();
+
+    p.moveTo(poly[0].x, poly[0].y);
+    for (let i = 1; i < poly.length; i++) p.lineTo(poly[i].x, poly[i].y);
+    p.closePath();
+
+    // 圆接头兜底（也顺便让起笔/收笔是圆头）
+    for (let i = 0; i < n; i++) {
+      p.moveTo(pts[i].x + H[i], pts[i].y);
+      p.arc(pts[i].x, pts[i].y, H[i], 0, Math.PI * 2);
+    }
+    return p;
+  }
+
+  /* 标准图形路径（描边模式，用 lineWidth 控制粗细） */
+  function shapePath(stroke) {
+    const p = new Path2D();
+    const pts = stroke.points;
+    const type = stroke.shape;
+    if (type === 'line') {
+      p.moveTo(pts[0].x, pts[0].y);
+      p.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    } else if (type === 'rect') {
+      const bb = U.bboxOfPoints(pts);
+      p.rect(bb.x, bb.y, bb.w, bb.h);
+    } else if (type === 'ellipse') {
+      const bb = U.bboxOfPoints(pts);
+      p.ellipse(bb.x + bb.w / 2, bb.y + bb.h / 2, Math.max(0.5, bb.w / 2), Math.max(0.5, bb.h / 2), 0, 0, Math.PI * 2);
+    }
+    return p;
+  }
+
+  /* 取（并缓存）笔划的 Path2D —— 文档坐标系 */
+  ink.getPath = function (stroke) {
+    if (stroke._path && !stroke._pathDirty) return stroke._path;
+    let path;
+    if (stroke.shape && stroke.mode !== 'fill') {
+      path = shapePath(stroke);
+    } else {
+      const pts = stroke.points;
+      path = ribbonPath(pts, function (i) { return ink.widthAt(stroke, pts[i].p); });
+    }
+    stroke._path = path;
+    stroke._pathDirty = false;
+    return path;
+  };
+
+  ink.invalidate = function (stroke) { stroke._pathDirty = true; stroke._path = null; };
+
+  /* 绘制一条笔划。ctx 需已设置好文档坐标系变换。 */
+  ink.draw = function (ctx, stroke) {
+    if (!stroke.points || !stroke.points.length) return;
+    const cfg = BRUSH[stroke.brush] || BRUSH.pen;
+    ctx.save();
+    if (cfg.composite !== 'source-over') ctx.globalCompositeOperation = cfg.composite;
+    const alpha = stroke.alpha != null ? stroke.alpha : cfg.alpha;
+    if (alpha !== 1) ctx.globalAlpha = alpha;
+    const path = ink.getPath(stroke);
+    if (stroke.shape && stroke.mode !== 'fill') {
+      ctx.strokeStyle = stroke.color;
+      ctx.lineWidth = stroke.size;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke(path);
+    } else {
+      ctx.fillStyle = stroke.color;
+      ctx.fill(path);
+    }
+    ctx.restore();
+  };
+
+  /* 半透明橡皮预览（像素擦除时的实时提示） */
+  ink.drawEraserPreview = function (ctx, stroke) {
+    const cfg = BRUSH[stroke.brush] || BRUSH.eraser;
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.strokeStyle = '#8A8F99';
+    ctx.lineWidth = Math.max(1, stroke.size * 0.9);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const pts = stroke.points;
+    if (pts.length === 1) {
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, Math.max(0.7, stroke.size / 2), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(140,145,155,.35)';
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        const mid = { x: (pts[i - 1].x + pts[i].x) / 2, y: (pts[i - 1].y + pts[i].y) / 2 };
+        ctx.quadraticCurveTo(pts[i - 1].x, pts[i - 1].y, mid.x, mid.y);
+      }
+      ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  /* 新建笔划对象 */
+  ink.create = function (o) {
+    const stroke = {
+      id: U.uid('s'),
+      brush: o.brush || 'pen',
+      color: o.color || '#20242C',
+      size: o.size || 3,
+      alpha: o.alpha,
+      shape: o.shape || null,
+      mode: o.mode || (o.shape ? 'stroke' : 'fill'),
+      points: o.points || [],
+      t0: o.t0 != null ? o.t0 : Date.now()
+    };
+    ink.recalcBBox(stroke);
+    return stroke;
+  };
+
+  ink.recalcBBox = function (stroke) {
+    const bb = U.bboxOfPoints(stroke.points);
+    const pad = (stroke.size || 2) / 2 + 1;
+    stroke.bbox = { x: bb.x - pad, y: bb.y - pad, w: bb.w + pad * 2, h: bb.h + pad * 2 };
+    return stroke.bbox;
+  };
+
+  /* 命中测试：点到中心线距离 < 半宽 + 容差 */
+  ink.hit = function (stroke, x, y, tol) {
+    const pts = stroke.points;
+    if (!pts || !pts.length) return false;
+    const r = Math.max(1.5, ink.widthAt(stroke, 0.6) / 2) + (tol || 0);
+    const bb = stroke.bbox;
+    if (bb && (x < bb.x - r || x > bb.x + bb.w + r || y < bb.y - r || y > bb.y + bb.h + r)) return false;
+    if (pts.length === 1) return Math.hypot(x - pts[0].x, y - pts[0].y) <= r;
+    for (let i = 1; i < pts.length; i++) {
+      if (U.distToSegment({ x: x, y: y }, pts[i - 1], pts[i]) <= r) return true;
+    }
+    return false;
+  };
+
+  /* 落笔点是否与笔划相交（整笔划擦除用，容差更宽松） */
+  ink.hitEraser = function (stroke, x, y, radius) {
+    const pts = stroke.points;
+    if (!pts || !pts.length) return false;
+    const bb = stroke.bbox;
+    if (bb && (x < bb.x - radius || x > bb.x + bb.w + radius || y < bb.y - radius || y > bb.y + bb.h + radius)) return false;
+    if (pts.length === 1) return Math.hypot(x - pts[0].x, y - pts[0].y) <= radius + 2;
+    for (let i = 1; i < pts.length; i++) {
+      if (U.distToSegment({ x: x, y: y }, pts[i - 1], pts[i]) <= radius) return true;
+    }
+    return false;
+  };
+
+  /* 仿射变换（移动/缩放）：dx,dy 平移；sx,sy 以原点缩放 */
+  ink.transform = function (stroke, m) {
+    const pts = stroke.points;
+    for (let i = 0; i < pts.length; i++) {
+      const x = pts[i].x, y = pts[i].y;
+      pts[i].x = x * m.sx + m.dx;
+      pts[i].y = y * m.sy + m.dy;
+    }
+    stroke.size = stroke.size * ((Math.abs(m.sx) + Math.abs(m.sy)) / 2);
+    ink.recalcBBox(stroke);
+    ink.invalidate(stroke);
+    return stroke;
+  };
+
+  ink.clone = function (stroke) {
+    const s = JSON.parse(JSON.stringify(stroke, function (k, v) { return k.charAt(0) === '_' ? undefined : v; }));
+    s.id = stroke.id;
+    return s;
+  };
+
+  /* 序列化用：去掉运行时缓存字段 */
+  ink.clean = function (stroke) {
+    const o = {
+      id: stroke.id, brush: stroke.brush, color: stroke.color, size: U.round(stroke.size, 2),
+      points: stroke.points.map(function (p) {
+        return [U.round(p.x, 2), U.round(p.y, 2), U.round(p.p == null ? 0.5 : p.p, 3), p.t == null ? 0 : Math.round(p.t)];
+      }),
+      t0: stroke.t0
+    };
+    if (stroke.alpha != null) o.alpha = stroke.alpha;
+    if (stroke.shape) {
+      o.shape = stroke.shape;
+      o.mode = stroke.mode || 'stroke';
+    }
+    return o;
+  };
+
+  ink.fromClean = function (o) {
+    const s = {
+      id: o.id, brush: o.brush, color: o.color, size: o.size,
+      alpha: o.alpha, shape: o.shape || null, mode: o.mode || (o.shape ? 'stroke' : 'fill'),
+      t0: o.t0,
+      points: o.points.map(function (a) { return { x: a[0], y: a[1], p: a[2], t: a[3] }; })
+    };
+    ink.recalcBBox(s);
+    return s;
+  };
+})(window.IB);

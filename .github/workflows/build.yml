@@ -1,0 +1,97 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # 1) 笔迹引擎自检：无显示器环境用 Xvfb 跑 --selftest，32 项断言 + 截图
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Run ink engine self-test
+        run: xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --selftest --no-sandbox
+      - name: Upload self-test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-screenshots
+          path: |
+            /tmp/ink-selftest.png
+            /tmp/ink-zoom.png
+          if-no-files-found: warn
+
+  # 2) macOS：同一台 arm64 runner 上双架构出包（dmg + zip，未签名）
+  build-mac:
+    needs: verify
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build macOS (arm64 + x64)
+        run: npx electron-builder --mac --arm64 --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InkBoard-macos
+          path: |
+            release/*.dmg
+            release/*.zip
+          if-no-files-found: error
+
+  # 3) Windows：nsis 安装包 + 绿色版便携 exe
+  build-win:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build Windows (x64)
+        run: npx electron-builder --win --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InkBoard-windows
+          path: |
+            release/*.exe
+          if-no-files-found: error
+
+  # 4) 打 tag 时把安装包挂到 Release
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-mac, build-win]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/InkBoard-macos/*
+            artifacts/InkBoard-windows/*
+          generate_release_notes: true
+          draft: false

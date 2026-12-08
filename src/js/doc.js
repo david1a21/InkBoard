@@ -1,0 +1,490 @@
+/* InkBoard - doc.js
+ * 文档模型 + 图层 + 页面 + 撤销栈 + 自动保存调度。
+ * 所有会改变文档的操作都走这里，保证「撤销 / 自动保存」只有一个入口。
+ */
+window.IB = window.IB || {};
+(function (IB) {
+  'use strict';
+  const U = IB.util;
+  const ink = IB.ink;
+
+  const MAX_HISTORY = 120; // 需求 ≥80，这里留余量
+
+  const listeners = {};
+  function on(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); return fn; }
+  function emit(ev, payload) {
+    const arr = listeners[ev];
+    if (arr) for (let i = 0; i < arr.length; i++) { try { arr[i](payload); } catch (e) { console.error('[emit]', ev, e); } }
+    const all = listeners['*'];
+    if (all) for (let i = 0; i < all.length; i++) { try { all[i](ev, payload); } catch (e) { } }
+  }
+
+  const DEFAULT_SETTINGS = {
+    pressureCurve: 1.15,
+    smoothing: 0.5,
+    shapeRecognize: true,
+    touchGestures: false,      // 默认关闭触控手势，防止手掌误触
+    eraserMode: 'stroke',      // stroke | pixel
+    sideKeyPrimary: 'eraser',  // eraser | undo | pan | none
+    sideKeySecondary: 'undo',
+    sizes: { pen: 4.2, marker: 16, highlighter: 28, eraser: 24 },
+    color: '#22252C',
+    markerColor: 'rgba(63,133,255,0.96)',
+    highlighterColor: '#FFD84D',
+    showHud: true
+  };
+
+  const D = (IB.doc = {
+    doc: null,
+    view: { scale: 1, x: 0, y: 0 },
+    pageIndex: 0,
+    activeLayerId: null,
+    dirty: false,
+    lastSaved: 0,
+    filePath: null,
+    on: on,
+    emit: emit,
+    MAX_HISTORY: MAX_HISTORY
+  });
+
+  /* ---------------- 页面 / 图层 ---------------- */
+  D.page = function (i) {
+    const idx = i == null ? D.pageIndex : i;
+    return D.doc.pages[idx];
+  };
+  D.layer = function (id) {
+    const lid = id || D.activeLayerId;
+    for (let i = 0; i < D.doc.layers.length; i++) if (D.doc.layers[i].id === lid) return D.doc.layers[i];
+    return null;
+  };
+  D.layerIndex = function (id) {
+    for (let i = 0; i < D.doc.layers.length; i++) if (D.doc.layers[i].id === id) return i;
+    return -1;
+  };
+  D.activeLayer = function () { return D.layer(D.activeLayerId); };
+  D.isWritable = function (layerId) {
+    const l = D.layer(layerId);
+    return !!l && l.visible && !l.locked;
+  };
+
+  D.ink = function (page, layerId) {
+    if (!page.ink) page.ink = {};
+    if (!page.ink[layerId]) page.ink[layerId] = [];
+    return page.ink[layerId];
+  };
+
+  D.eachStroke = function (page, cb) {
+    const layers = D.doc.layers;
+    for (let i = 0; i < layers.length; i++) {
+      const arr = page.ink[layers[i].id];
+      if (!arr) continue;
+      for (let j = 0; j < arr.length; j++) cb(arr[j], layers[i], j);
+    }
+  };
+
+  D.findStroke = function (page, strokeId) {
+    for (let i = 0; i < D.doc.layers.length; i++) {
+      const arr = page.ink[D.doc.layers[i].id];
+      if (!arr) continue;
+      for (let j = 0; j < arr.length; j++) if (arr[j].id === strokeId) return { stroke: arr[j], arr: arr, index: j, layerId: D.doc.layers[i].id };
+    }
+    return null;
+  };
+
+  /* ---------------- 撤销栈 ---------------- */
+  const hist = { undo: [], redo: [] };
+  D.history = {
+    push: function (entry) {
+      entry.at = Date.now();
+      hist.undo.push(entry);
+      if (hist.undo.length > MAX_HISTORY) hist.undo.shift();
+      hist.redo.length = 0;
+      emit('history');
+    },
+    undo: function () {
+      const e = hist.undo.pop();
+      if (!e) return false;
+      try { e.undo(); } catch (err) { console.error('[undo]', err); }
+      hist.redo.push(e);
+      D.touch();
+      emit('history');
+      emit('invalidate');
+      emit('change', { reason: 'undo' });
+      return true;
+    },
+    redo: function () {
+      const e = hist.redo.pop();
+      if (!e) return false;
+      try { e.redo(); } catch (err) { console.error('[redo]', err); }
+      hist.undo.push(e);
+      D.touch();
+      emit('history');
+      emit('invalidate');
+      emit('change', { reason: 'redo' });
+      return true;
+    },
+    canUndo: function () { return hist.undo.length > 0; },
+    canRedo: function () { return hist.redo.length > 0; },
+    size: function () { return hist.undo.length; },
+    clear: function () { hist.undo.length = 0; hist.redo.length = 0; emit('history'); }
+  };
+
+  /* ---------------- 变更 / 保存 ---------------- */
+  let saveTimer = null;
+  D.touch = function () {
+    D.doc.updatedAt = Date.now();
+    D.dirty = true;
+    emit('dirty', true);
+  };
+  D.scheduleSave = function (delay) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { D.saveNow('auto'); }, delay == null ? 1500 : delay);
+  };
+  D.saveNow = function (reason) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!D.doc) return Promise.resolve(false);
+    const data = D.serialize();
+    emit('saving', reason);
+    return IB.storage.save(data, reason).then(function (res) {
+      D.dirty = false;
+      D.lastSaved = Date.now();
+      emit('saved', res);
+      emit('dirty', false);
+      return res;
+    }).catch(function (e) {
+      console.error('[save]', e);
+      emit('save-error', e);
+      return false;
+    });
+  };
+  D.flushSync = function () { return D.saveNow('exit'); };
+
+  /* ---------------- 序列化 ---------------- */
+  D.serialize = function () {
+    const d = D.doc;
+    const pages = d.pages.map(function (p) {
+      const inkOut = {};
+      Object.keys(p.ink || {}).forEach(function (lid) {
+        if (!p.ink[lid] || !p.ink[lid].length) return;
+        inkOut[lid] = p.ink[lid].map(ink.clean);
+      });
+      return { id: p.id, w: p.w, h: p.h, template: p.template, bg: p.bg || null, ink: inkOut };
+    });
+    return {
+      v: 1,
+      app: 'InkBoard',
+      id: d.id,
+      title: d.title,
+      createdAt: d.createdAt,
+      updatedAt: d.updatedAt,
+      paper: d.paper,
+      layers: d.layers.map(function (l) { return { id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity }; }),
+      pages: pages,
+      settings: d.settings
+    };
+  };
+
+  D.hydrate = function (data) {
+    const d = {
+      v: data.v || 1,
+      id: data.id || U.uid('doc'),
+      title: data.title || '未命名笔记',
+      createdAt: data.createdAt || Date.now(),
+      updatedAt: data.updatedAt || Date.now(),
+      paper: Object.assign({ w: 1240, h: 1754, color: '#FFFDF7', template: 'blank', spacing: 46, lineColor: '#D8D2C4' }, data.paper || {}),
+      layers: (data.layers || []).map(function (l) {
+        return { id: l.id, name: l.name || '图层', visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity == null ? 1 : l.opacity };
+      }),
+      pages: [],
+      settings: Object.assign({}, DEFAULT_SETTINGS, data.settings || {})
+    };
+    d.settings.sizes = Object.assign({}, DEFAULT_SETTINGS.sizes, (data.settings && data.settings.sizes) || {});
+    if (!d.layers.length) d.layers = defaultLayers();
+    d.pages = (data.pages || []).map(function (p) {
+      const page = {
+        id: p.id || U.uid('pg'),
+        w: p.w || d.paper.w,
+        h: p.h || d.paper.h,
+        template: p.template || d.paper.template || 'blank',
+        bg: p.bg || null,
+        ink: {}
+      };
+      Object.keys(p.ink || {}).forEach(function (lid) {
+        page.ink[lid] = (p.ink[lid] || []).map(ink.fromClean);
+      });
+      d.layers.forEach(function (l) { if (!page.ink[l.id]) page.ink[l.id] = []; });
+      return page;
+    });
+    if (!d.pages.length) d.pages.push(newPage(d));
+    D.doc = d;
+    D.pageIndex = 0;
+    D.activeLayerId = d.layers[Math.min(1, d.layers.length - 1)].id;
+    D.history.clear();
+    D.dirty = false;
+    emit('loaded');
+    emit('invalidate');
+    emit('change', { reason: 'load' });
+    return d;
+  };
+
+  function defaultLayers() {
+    // 数组顺序 = 绘制顺序（底 → 顶）
+    return [
+      { id: U.uid('ly'), name: '草稿', visible: true, locked: false, opacity: 1 },
+      { id: U.uid('ly'), name: '答案层', visible: true, locked: false, opacity: 1 },
+      { id: U.uid('ly'), name: '原文批注', visible: true, locked: false, opacity: 1 }
+    ];
+  }
+
+  function newPage(d) {
+    const page = { id: U.uid('pg'), w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {} };
+    d.layers.forEach(function (l) { page.ink[l.id] = []; });
+    return page;
+  }
+  D.newPage = newPage;
+
+  D.create = function (opts) {
+    opts = opts || {};
+    const d = {
+      v: 1,
+      id: U.uid('doc'),
+      title: opts.title || '未命名笔记',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      paper: Object.assign({ w: 1240, h: 1754, color: '#FFFDF7', template: 'blank', spacing: 46, lineColor: '#D8D2C4' }, opts.paper || {}),
+      layers: defaultLayers(),
+      pages: [],
+      settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS))
+    };
+    d.pages.push(newPage(d));
+    D.doc = d;
+    D.pageIndex = 0;
+    D.activeLayerId = d.layers[0].id;
+    D.history.clear();
+    D.dirty = false;
+    emit('loaded');
+    emit('invalidate');
+    emit('change', { reason: 'new' });
+    return d;
+  };
+
+  /* ---------------- 常用写操作（带撤销） ---------------- */
+  D.addStrokes = function (pageIdx, layerId, strokes) {
+    const page = D.page(pageIdx);
+    const arr = D.ink(page, layerId);
+    const ids = strokes.map(function (s) { return s.id; });
+    const apply = function () {
+      const target = D.ink(D.page(pageIdx), layerId);
+      for (let i = 0; i < strokes.length; i++) target.push(strokes[i]);
+    };
+    const revert = function () {
+      const target = D.ink(D.page(pageIdx), layerId);
+      for (let i = target.length - 1; i >= 0; i--) if (ids.indexOf(target[i].id) >= 0) target.splice(i, 1);
+    };
+    apply();
+    D.history.push({ label: '书写', undo: revert, redo: apply });
+    D.touch();
+    emit('invalidate');
+    emit('change', { reason: 'add', pageIdx: pageIdx, layerId: layerId, count: strokes.length });
+  };
+
+  D.removeStrokes = function (pageIdx, layerId, strokes, label) {
+    const page = D.page(pageIdx);
+    const arr = D.ink(page, layerId);
+    const removed = [];
+    strokes.forEach(function (s) {
+      const i = arr.indexOf(s);
+      if (i >= 0) { arr.splice(i, 1); removed.push({ s: s, i: i }); }
+    });
+    if (!removed.length) return;
+    const apply = function () {
+      const target = D.ink(D.page(pageIdx), layerId);
+      removed.forEach(function (r) {
+        const i = target.indexOf(r.s);
+        if (i >= 0) target.splice(i, 1);
+      });
+    };
+    const revert = function () {
+      const target = D.ink(D.page(pageIdx), layerId);
+      removed.slice().sort(function (a, b) { return a.i - b.i; }).forEach(function (r) {
+        target.splice(Math.min(r.i, target.length), 0, r.s);
+      });
+    };
+    D.history.push({ label: label || '擦除', undo: revert, redo: apply });
+    D.touch();
+    emit('invalidate');
+    emit('change', { reason: 'remove', pageIdx: pageIdx, layerId: layerId });
+  };
+
+  /* 原子替换一组笔划（形状规整、套索缩放走这里） */
+  D.replaceStrokes = function (pageIdx, layerId, removeList, addList, label) {
+    const page = D.page(pageIdx);
+    const arr = D.ink(page, layerId);
+    const snapshot = arr.slice();
+    const removeIds = removeList.map(function (s) { return s.id; });
+    const next = snapshot.filter(function (s) { return removeIds.indexOf(s.id) < 0; }).concat(addList);
+    const apply = function () { page.ink[layerId] = next.slice(); emit('invalidate'); };
+    const revert = function () { page.ink[layerId] = snapshot.slice(); emit('invalidate'); };
+    page.ink[layerId] = next;
+    D.history.push({ label: label || '编辑笔划', undo: revert, redo: apply });
+    D.touch();
+    emit('invalidate');
+    emit('change', { reason: 'replace', pageIdx: pageIdx });
+  };
+
+  /* ---------------- 图层操作 ---------------- */
+  D.addLayer = function (name) {
+    const l = { id: U.uid('ly'), name: name || ('图层 ' + (D.doc.layers.length + 1)), visible: true, locked: false, opacity: 1 };
+    const snapshot = D.doc.layers.map(function (x) { return x.id; });
+    const pageSnapshots = D.doc.pages.map(function (p) { return Object.keys(p.ink || {}); });
+    const apply = function () {
+      D.doc.layers.push(l);
+      D.doc.pages.forEach(function (p) { if (!p.ink[l.id]) p.ink[l.id] = []; });
+      D.activeLayerId = l.id;
+      emit('layers'); emit('invalidate');
+    };
+    const revert = function () {
+      const i = D.doc.layers.indexOf(l);
+      if (i >= 0) D.doc.layers.splice(i, 1);
+      D.doc.pages.forEach(function (p) { delete p.ink[l.id]; });
+      if (D.activeLayerId === l.id) D.activeLayerId = D.doc.layers[0] ? D.doc.layers[0].id : null;
+      emit('layers'); emit('invalidate');
+    };
+    apply();
+    D.history.push({ label: '新建图层', undo: revert, redo: apply });
+    D.touch();
+    emit('change', { reason: 'layer-add' });
+    return l;
+  };
+
+  D.removeLayer = function (id) {
+    if (D.doc.layers.length <= 1) return false;
+    const idx = D.layerIndex(id);
+    if (idx < 0) return false;
+    const l = D.doc.layers[idx];
+    const inkSnapshot = {};
+    D.doc.pages.forEach(function (p) { inkSnapshot[p.id] = p.ink[l.id] || []; });
+    const apply = function () {
+      D.doc.layers.splice(D.layerIndex(id), 1);
+      D.doc.pages.forEach(function (p) { delete p.ink[l.id]; });
+      if (D.activeLayerId === id) D.activeLayerId = D.doc.layers[0].id;
+      emit('layers'); emit('invalidate');
+    };
+    const revert = function () {
+      D.doc.layers.splice(idx, 0, l);
+      D.doc.pages.forEach(function (p) { p.ink[l.id] = inkSnapshot[p.id] || []; });
+      emit('layers'); emit('invalidate');
+    };
+    apply();
+    D.history.push({ label: '删除图层', undo: revert, redo: apply });
+    D.touch();
+    emit('change', { reason: 'layer-remove' });
+    return true;
+  };
+
+  D.updateLayer = function (id, patch, label) {
+    const l = D.layer(id);
+    if (!l) return;
+    const before = { visible: l.visible, locked: l.locked, name: l.name, opacity: l.opacity };
+    Object.assign(l, patch);
+    const after = { visible: l.visible, locked: l.locked, name: l.name, opacity: l.opacity };
+    D.history.push({
+      label: label || '修改图层',
+      undo: function () { Object.assign(l, before); emit('layers'); emit('invalidate'); },
+      redo: function () { Object.assign(l, after); emit('layers'); emit('invalidate'); }
+    });
+    D.touch();
+    emit('layers');
+    emit('invalidate');
+    emit('change', { reason: 'layer-update' });
+  };
+
+  D.moveLayer = function (id, dir) {
+    const idx = D.layerIndex(id);
+    const to = idx + dir;
+    if (idx < 0 || to < 0 || to >= D.doc.layers.length) return;
+    const l = D.doc.layers.splice(idx, 1)[0];
+    D.doc.layers.splice(to, 0, l);
+    emit('layers');
+    emit('invalidate');
+    D.touch();
+    D.history.push({
+      label: '调整图层顺序',
+      undo: function () { const i = D.layerIndex(id); const x = D.doc.layers.splice(i, 1)[0]; D.doc.layers.splice(idx, 0, x); emit('layers'); emit('invalidate'); },
+      redo: function () { const i = D.layerIndex(id); const x = D.doc.layers.splice(i, 1)[0]; D.doc.layers.splice(to, 0, x); emit('layers'); emit('invalidate'); }
+    });
+  };
+
+  /* ---------------- 页面操作 ---------------- */
+  D.addPage = function (after) {
+    const d = D.doc;
+    const idx = after == null ? d.pages.length : after + 1;
+    const p = newPage(d);
+    p.template = d.pages[Math.min(idx - 1, d.pages.length - 1)] ? d.pages[Math.min(idx - 1, d.pages.length - 1)].template : 'blank';
+    const apply = function () { D.doc.pages.splice(idx, 0, p); emit('pages'); emit('invalidate'); };
+    const revert = function () {
+      const i = D.doc.pages.indexOf(p);
+      if (i >= 0) D.doc.pages.splice(i, 1);
+      D.pageIndex = Math.min(D.pageIndex, D.doc.pages.length - 1);
+      emit('pages'); emit('invalidate');
+    };
+    apply();
+    D.history.push({ label: '新建页面', undo: revert, redo: apply });
+    D.touch();
+    emit('change', { reason: 'page-add' });
+    return p;
+  };
+
+  D.removePage = function (idx) {
+    if (D.doc.pages.length <= 1) return false;
+    const p = D.doc.pages[idx];
+    const apply = function () {
+      const i = D.doc.pages.indexOf(p);
+      if (i >= 0) D.doc.pages.splice(i, 1);
+      D.pageIndex = Math.min(D.pageIndex, D.doc.pages.length - 1);
+      emit('pages'); emit('invalidate');
+    };
+    const revert = function () { D.doc.pages.splice(idx, 0, p); emit('pages'); emit('invalidate'); };
+    apply();
+    D.history.push({ label: '删除页面', undo: revert, redo: apply });
+    D.touch();
+    emit('change', { reason: 'page-remove' });
+    return true;
+  };
+
+  D.setPageTemplate = function (idx, template) {
+    const p = D.doc.pages[idx];
+    if (!p) return;
+    const before = p.template;
+    p.template = template;
+    emit('invalidate');
+    D.touch();
+    D.history.push({
+      label: '切换模板',
+      undo: function () { p.template = before; emit('invalidate'); },
+      redo: function () { p.template = template; emit('invalidate'); }
+    });
+    emit('change', { reason: 'template' });
+  };
+
+  /* ---------------- 设置 ---------------- */
+  D.setSetting = function (key, value) {
+    if (!D.doc) return;
+    D.doc.settings[key] = value;
+    D.touch();
+    D.scheduleSave();
+    emit('settings', { key: key, value: value });
+  };
+
+  D.stats = function () {
+    let strokes = 0, points = 0;
+    D.doc.pages.forEach(function (p) {
+      D.eachStroke(p, function (s) {
+        strokes++;
+        points += s.points.length;
+      });
+    });
+    return { pages: D.doc.pages.length, layers: D.doc.layers.length, strokes: strokes, points: points };
+  };
+})(window.IB);
