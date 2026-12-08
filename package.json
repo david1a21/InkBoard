@@ -64,13 +64,14 @@
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
       "darkModeSupport": true,
-      "hardenedRuntime": true,
+      "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "identity": null,
       "extendInfo": {
         "NSHighResolutionCapable": true,
         "NSSupportsAutomaticGraphicsSwitching": true,
-        "NSHumanReadableCopyright": "MIT Licensed"
+        "NSHumanReadableCopyright": "MIT Licensed",
+        "LSMinimumSystemVersion": "10.15.0"
       }
     },
     "dmg": {

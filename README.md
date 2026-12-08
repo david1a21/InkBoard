@@ -136,11 +136,19 @@ scripts/selftest.js 自动化验收
 
 ---
 
+## 系统要求
+
+| 平台 | 最低版本 |
+| --- | --- |
+| macOS | **10.15 Catalina** 及以上（10.15 / 11 Big Sur / 12 Monterey / 13 / 14 / 15 全部支持），Apple Silicon 与 Intel 双架构 |
+| Windows | Windows 10 64 位及以上 |
+
 ## 构建与签名说明
 
 GitHub Actions 同时产出 macOS（arm64 + x64，dmg/zip）与 Windows（x64，nsis/portable）。安装包**未做代码签名**（无开发者证书），因此：
 
-- macOS 首次打开若提示"已损坏/无法验证"，执行 `xattr -dr com.apple.quarantine /Applications/InkBoard.app`。
+- macOS 首次打开若提示"已损坏/无法验证"，执行：`xattr -dr com.apple.quarantine /Applications/InkBoard.app`。
+- Apple Silicon 上若双击图标"闪一下就退出"，说明包没带签名（arm64 强制要求至少 ad-hoc 签名），执行：`codesign --force --deep --sign - /Applications/InkBoard.app`。CI 现在会自动做这一步，正常下载的包不需要手动处理。
 - Windows SmartScreen 提示时选"更多信息 → 仍要运行"。
 
 若要签名，在仓库 Secrets 里放 `CSC_LINK` / `CSC_KEY_PASSWORD`（macOS）与 `WIN_CSC_LINK`（Windows），工作流会自动识别。

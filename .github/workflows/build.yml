@@ -59,6 +59,26 @@ jobs:
         run: npx electron-builder --mac --arm64 --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # arm64 二进制若无签名会被内核直接拒绝启动（用户看到的就是"打不开/不支持"），
+      # 未签名的包在 CI 里补一遍 ad-hoc 签名，并重新封包，保证下载即可运行
+      - name: Ad-hoc sign & repack
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          find release -maxdepth 3 -name "InkBoard.app" -type d | while read -r APP; do
+            case "$APP" in
+              *arm64*) ARCH=arm64 ;;
+              *) ARCH=x64 ;;
+            esac
+            echo "== ad-hoc sign ($ARCH): $APP"
+            codesign --force --deep --sign - "$APP"
+            codesign -dv "$APP" 2>&1 | sed -n '1,4p' || true
+            rm -f "release/InkBoard-$V-mac-$ARCH.zip" "release/InkBoard-$V-mac-$ARCH.dmg"
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "release/InkBoard-$V-mac-$ARCH.zip"
+            hdiutil create -quiet -volname InkBoard -srcfolder "$APP" -ov -format UDZO \
+              "release/InkBoard-$V-mac-$ARCH.dmg"
+          done
+          ls -lh release/InkBoard-*-mac-*
       - uses: actions/upload-artifact@v4
         with:
           name: InkBoard-macos
