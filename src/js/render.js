@@ -79,6 +79,13 @@ window.IB = window.IB || {};
     return out;
   };
 
+  /* 某一页在文档里的 y 原点（页面局部坐标 ↔ 文档坐标的偏移） */
+  R.pageOriginY = function (idx) {
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    const r = rects[idx == null ? IB.doc.pageIndex : idx];
+    return r ? r.y : 0;
+  };
+
   R.pageRectAt = function (docY) {
     const rects = R.pageRects.length ? R.pageRects : R.layout();
     for (let i = 0; i < rects.length; i++) {

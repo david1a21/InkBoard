@@ -264,12 +264,9 @@ window.IB = window.IB || {};
   };
 
   function defaultLayers() {
-    // 数组顺序 = 绘制顺序（底 → 顶）
-    return [
-      { id: U.uid('ly'), name: '草稿', visible: true, locked: false, opacity: 1 },
-      { id: U.uid('ly'), name: '答案层', visible: true, locked: false, opacity: 1 },
-      { id: U.uid('ly'), name: '原文批注', visible: true, locked: false, opacity: 1 }
-    ];
+    // 新文档只有一层：写字不需要先想"我该写在哪层"。
+    // 图层模型本身保留（PDF 隔离合成、进阶里手动加层都还用它）。
+    return [{ id: U.uid('ly'), name: '笔记', visible: true, locked: false, opacity: 1 }];
   }
 
   function newPage(d) {
@@ -305,7 +302,7 @@ window.IB = window.IB || {};
   };
 
   /* ---------------- 常用写操作（带撤销） ---------------- */
-  D.addStrokes = function (pageIdx, layerId, strokes) {
+  D.addStrokes = function (pageIdx, layerId, strokes, opts) {
     const page = D.page(pageIdx);
     const arr = D.ink(page, layerId);
     const ids = strokes.map(function (s) { return s.id; });
@@ -320,7 +317,9 @@ window.IB = window.IB || {};
     apply();
     D.history.push({ label: '书写', undo: revert, redo: apply });
     D.touch();
-    emit('invalidate');
+    // 书写是最高频的操作：调用方（tools）会自己做增量上屏，
+    // 这里再整页重绘一次会让「写得越久越卡」，所以允许跳过。
+    if (!(opts && opts.incremental)) emit('invalidate');
     emit('change', { reason: 'add', pageIdx: pageIdx, layerId: layerId, count: strokes.length });
   };
 

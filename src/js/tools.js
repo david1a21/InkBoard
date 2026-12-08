@@ -30,6 +30,9 @@ window.IB = window.IB || {};
   let smoother = null;
   let lastDoc = null, lastT = 0, strokeStart = 0;
   let lastRawPt = null;      // 最后一个原始采样点：收笔时把笔迹补到真实落点
+  // 笔迹统一存「页面局部坐标」（与 render 的 translate(0, rect.y) 一致）。
+  // gesturePageY = 这一笔落在哪一页（该页在文档里的 y 原点）；overlayPageY = 光标所在页。
+  let gesturePageY = 0, overlayPageY = 0;
   let spaceDown = false, tempTool = null;
   let panState = null;
   let eraseState = null;
@@ -71,10 +74,40 @@ window.IB = window.IB || {};
     return stageRect;
   }
   T.refreshRect = function () { stageRect = null; };
+  /* 翻页 / 切页后让 overlay 立刻对齐到当前页 */
+  T.syncPage = function () {
+    gesturePageY = activePageY();
+    overlayPageY = gesturePageY;
+    T.hover = null;
+    IB.render.invalidateLive();
+  };
 
-  function docPos(e) {
+  /* 指针位置 → 画布内 css 坐标 */
+  function cssPos(e) {
     const r = rect();
-    return IB.render.screenToDoc(e.clientX - r.left, e.clientY - r.top);
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  /* 光标所在页（页面原点的 doc y）；不在任何页上返回 null */
+  function pageYAt(e) {
+    const c = cssPos(e);
+    const d = IB.render.screenToDoc(c.x, c.y);
+    const pr = IB.render.pageRectAt(d.y);
+    return pr ? pr : null;
+  }
+
+  function activePageY() {
+    const rects = IB.render.pageRects.length ? IB.render.pageRects : IB.render.layout();
+    const r = rects[IB.doc.pageIndex];
+    return r ? r.y : 0;
+  }
+
+  /* 页面局部坐标（笔迹、文字、命中测试全用这一套） */
+  function docPos(e, pageY) {
+    const c = cssPos(e);
+    const d = IB.render.screenToDoc(c.x, c.y);
+    const oy = pageY == null ? gesturePageY : pageY;
+    return { x: d.x, y: d.y - oy };
   }
 
   function pressureOf(e) {
@@ -116,6 +149,17 @@ window.IB = window.IB || {};
     stageRect = null;
 
     if (e.pointerType === 'touch') { handleTouchDown(e); return; }
+
+    // 笔落在哪一页，就把当前页跟到那一页：否则笔迹会被存到「原来那页」，
+    // 抬笔后又要按新页的原点重画，看起来就是"写在上面、跑到下面去了"。
+    const hp = pageYAt(e);
+    if (hp && hp.index !== IB.doc.pageIndex) {
+      IB.doc.pageIndex = hp.index;
+      IB.ui && IB.ui.updatePageInfo && IB.ui.updatePageInfo();
+      IB.doc.emit('change', { reason: 'page' });
+    }
+    gesturePageY = hp ? hp.y : activePageY();
+    overlayPageY = gesturePageY;
 
     const side = sideAction(e);
     if (side === 'pan' || e.button === 1 || spaceDown) {
@@ -205,7 +249,9 @@ window.IB = window.IB || {};
 
   /* ---------------- 悬停光标 ---------------- */
   function updateHover(e) {
-    T.hover = docPos(e);
+    const pr = pageYAt(e);
+    overlayPageY = pr ? pr.y : activePageY();
+    T.hover = pr ? docPos(e, pr.y) : null;
     IB.render.invalidateLive();
   }
 
@@ -276,8 +322,8 @@ window.IB = window.IB || {};
   }
 
   function addPoint(e, now) {
-    const r = rect();
-    const raw = IB.render.screenToDoc(e.clientX - r.left, e.clientY - r.top);
+    // 与 startStroke 用同一套页面局部坐标，否则抬笔后整条笔迹会被按页原点再平移一次
+    const raw = docPos(e, gesturePageY);
     const p = pressureOf(e);
     // 速度（doc px / ms）
     const dt = Math.max(1, now - lastT);
@@ -324,7 +370,11 @@ window.IB = window.IB || {};
     return { seq: strokeSeq, n: live.points.length, appendable: ink.canAppend(live) };
   };
   T.drawLiveSegment = function (ctx, i) {
-    if (live) ink.drawTail(ctx, live, i);
+    if (!live) return;
+    ctx.save();
+    ctx.translate(0, gesturePageY);
+    ink.drawTail(ctx, live, i);
+    ctx.restore();
   };
   T.onLiveFrame = function () {
     if (!lastPtAt) return;
@@ -391,7 +441,7 @@ window.IB = window.IB || {};
   function commitStrokes(strokes) {
     const pageIdx = IB.doc.pageIndex;
     const layerId = IB.doc.activeLayerId;
-    IB.doc.addStrokes(pageIdx, layerId, strokes);
+    IB.doc.addStrokes(pageIdx, layerId, strokes, { incremental: true });
     IB.render.afterStrokeCommit(pageIdx, layerId, strokes);
     IB.render.invalidateLive();
     IB.doc.scheduleSave();
@@ -808,6 +858,9 @@ window.IB = window.IB || {};
   };
 
   T.drawOverlay = function (ctx, scale) {
+    // 笔迹/套索/选择框/光标全部是页面局部坐标，这里统一补上页面原点
+    ctx.save();
+    ctx.translate(0, live ? gesturePageY : overlayPageY);
     // 正在写的笔划
     if (live) {
       if (live.brush === 'eraser') ink.drawEraserPreview(ctx, live);
@@ -868,5 +921,6 @@ window.IB = window.IB || {};
       }
       ctx.restore();
     }
+    ctx.restore();
   };
 })(window.IB);

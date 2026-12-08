@@ -352,3 +352,110 @@ IB.__ft.stepZen = async function () {
   };
   return IB.__ft.r3;
 };
+
+/* ================= 第四段：多页落笔对齐 / 单层默认 / 页面条可隐藏 / 不在每笔整页重绘 ================= */
+IB.__ft.stepPages = async function () {
+  const H = __ftHelpers();
+  const ok = H.ok;
+  try {
+    // 1) 新文档只有一个图层
+    ok('新文档只有一层（不用先选层）', IB.doc.doc.layers.length === 1, IB.doc.doc.layers.length);
+
+    // 2) 造 3 页并翻到第 2 页
+    IB.doc.addPage();
+    await H.wait(150);
+    IB.doc.addPage();
+    await H.wait(250);
+    IB.ui.goPage(1);
+    await H.wait(400);
+    ok('翻到第 2 页', IB.doc.pageIndex === 1);
+
+    // 3) 在第 2 页上真实画一笔，检查存到哪页、存在什么坐标、显示在哪
+    const board = document.getElementById('board');
+    const br = board.getBoundingClientRect();
+    const baseEl = document.getElementById('base');
+    const bx = baseEl.getContext('2d');
+    const grab = function () { return bx.getImageData(0, 0, baseEl.width, baseEl.height).data; };
+    const fire = function (type, x, y, extra) {
+      board.dispatchEvent(new PointerEvent(type, Object.assign({
+        bubbles: true, cancelable: true, pointerId: 21, pointerType: 'pen',
+        pressure: 0.7, buttons: 1, clientX: br.left + x, clientY: br.top + y
+      }, extra || {})));
+    };
+    IB.tools.setTool('pen');
+    IB.doc.doc.settings.sizes.pen = 8;
+    IB.render.invalidate();
+    await H.wait(250);
+    const before = grab();
+    const nBefore = [0, 1, 2].map(function (i) { return ((IB.doc.doc.pages[i].ink[IB.doc.activeLayerId] || []).length); });
+
+    const y0 = 300, x0 = 560, x1 = 800;
+    fire('pointerdown', x0, y0);
+    for (let x = x0 + 20; x <= x1; x += 20) { fire('pointermove', x, y0); await H.raf(); }
+    fire('pointerup', x1, y0, { buttons: 0, pressure: 0.1 });
+    await H.wait(400);
+    const after = grab();
+
+    const lid = IB.doc.activeLayerId;
+    const p1 = IB.doc.doc.pages[1];
+    const cnt = function (i) { return (IB.doc.doc.pages[i].ink[lid] || []).length; };
+    const delta = [0, 1, 2].map(function (i) { return cnt(i) - nBefore[i]; });
+    ok('笔迹只增加在「当前页」（第 2 页）', delta[1] === 1 && delta[0] === 0 && delta[2] === 0, { delta: delta, nBefore: nBefore });
+    const st = (p1.ink[lid] || [])[0];
+    ok('笔迹是页面局部坐标（y 落在页面高度内）', st && st.points[0].y > 0 && st.points[0].y < p1.h,
+      st ? { y: Math.round(st.points[0].y), pageH: p1.h } : null);
+
+    // 屏幕上真的出现在笔去过的地方
+    const dpr = IB.render.dpr;
+    let minY = 1e9, maxY = -1, n = 0;
+    for (let y = 0; y < baseEl.height; y++) {
+      for (let x = 0; x < baseEl.width; x++) {
+        const i = (y * baseEl.width + x) * 4;
+        if (Math.abs(after[i] - before[i]) > 24) { n++; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+      }
+    }
+    const box = n ? { y0: Math.round(minY / dpr), y1: Math.round(maxY / dpr) } : null;
+    ok('第 2 页上笔迹画在笔尖处（不是跑到下面去）',
+      !!box && Math.abs(box.y0 - y0) <= 8 && Math.abs(box.y1 - y0) <= 8, box);
+
+    // 4) 页面条可以藏起来，画布跟着变高
+    const strip = document.getElementById('pageStrip');
+    const hShown = strip.getBoundingClientRect().height;
+    const bhShown = board.getBoundingClientRect().height;
+    IB.ui.toggleStrip(true);
+    await H.wait(260);
+    ok('页面条能隐藏', strip.getBoundingClientRect().height === 0 || getComputedStyle(strip).display === 'none',
+      { before: hShown, after: strip.getBoundingClientRect().height });
+    ok('隐藏后画布变高', board.getBoundingClientRect().height > bhShown + 40,
+      { before: Math.round(bhShown), after: Math.round(board.getBoundingClientRect().height) });
+    IB.ui.toggleStrip(false);
+    await H.wait(200);
+    ok('页面条能再显示回来', strip.getBoundingClientRect().height > 40);
+
+    // 5) 写一笔不再引发整页重绘（否则写久了会越来越卡）
+    let full = 0;
+    const orig = IB.render.renderBaseNow;
+    IB.render.renderBaseNow = function () { full++; return orig.apply(IB.render, arguments); };
+    for (let k = 0; k < 6; k++) {
+      fire('pointerdown', 200 + k * 30, 500);
+      fire('pointermove', 240 + k * 30, 520);
+      fire('pointerup', 240 + k * 30, 520, { buttons: 0, pressure: 0.1 });
+      await H.raf();
+      await H.raf();
+    }
+    await H.wait(200);
+    IB.render.renderBaseNow = orig;
+    ok('连写 6 笔不触发整页重绘', full <= 1, { fullRenders: full });
+
+    IB.ui.goPage(0);
+    await H.wait(200);
+    IB.tools.setTool('pen');
+  } catch (e) {
+    H.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
+  }
+  IB.__ft.r4 = {
+    summary: H.checks.filter(function (c) { return c.pass; }).length + '/' + H.checks.length + ' 通过',
+    checks: H.checks, errors: H.errors
+  };
+  return IB.__ft.r4;
+};

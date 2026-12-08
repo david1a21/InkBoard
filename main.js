@@ -212,14 +212,17 @@ function createWindow() {
         await grab('ink-ft-text.png');
         await win.webContents.executeJavaScript('IB.ui.commitTextEditor();IB.tools.setTool("pen");true', true);
 
+        await win.webContents.executeJavaScript('IB.__ft.stepPages()', true);
+        await win.webContents.executeJavaScript('document.getElementById("toast").classList.remove("show");true', true);
+        await new Promise((r) => setTimeout(r, 200));
         const r3 = await win.webContents.executeJavaScript('IB.__ft.stepZen()', true);
         await win.webContents.executeJavaScript('IB.ui.setZen(true);true', true);
         await new Promise((r) => setTimeout(r, 420));
         await grab('ink-ft-zen.png');
         await win.webContents.executeJavaScript('IB.ui.setZen(false);true', true);
 
-        const res = await win.webContents.executeJavaScript('({ a: IB.__ft.r1, b: IB.__ft.r2, c: IB.__ft.r3 })', true);
-        const all = [].concat(res.a.checks, res.b.checks, res.c.checks);
+        const res = await win.webContents.executeJavaScript('({ a: IB.__ft.r1, b: IB.__ft.r2, c: IB.__ft.r3, d: IB.__ft.r4 })', true);
+        const all = [].concat(res.a.checks, res.b.checks, res.d.checks, res.c.checks);
         const errs = [].concat(res.a.errors, res.b.errors, res.c.errors);
         console.log('FEATURETEST_RESULT ' + JSON.stringify({
           summary: all.filter((c) => c.pass).length + '/' + all.length + ' 通过',
@@ -521,6 +524,7 @@ function buildMenu() {
         { label: '全屏', accelerator: 'Ctrl+Cmd+F', click: () => send('menu', 'fullscreen') },
         { label: '设置面板', accelerator: 'CmdOrCtrl+,', click: () => send('menu', 'settings') },
         { type: 'separator' },
+        { label: '显示底部页面缩略条', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('menu', 'toggle-strip') },
         { label: '笔记本与页面', accelerator: 'CmdOrCtrl+B', click: () => send('menu', 'notebooks') },
         { label: '新建页面', accelerator: 'CmdOrCtrl+Shift+N', click: () => send('menu', 'new-page') },
         { type: 'separator' },

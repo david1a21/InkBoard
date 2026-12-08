@@ -223,9 +223,12 @@
           </section>
 
           <section class="panel-tab" data-tab="page">
-            <h3>图层 <button class="mini-btn" id="btnAddLayer" title="新建图层">+</button></h3>
-            <div class="layer-list" id="layerList"></div>
-            <p class="hint">锁定的图层不可书写；隐藏后不参与渲染。</p>
+            <h3>界面</h3>
+            <label class="switch-row">
+              <input type="checkbox" id="chkStrip" />
+              <span>显示底部页面缩略条</span>
+            </label>
+            <p class="hint">关掉之后画布下面不再有那一排缩略图，翻页用顶栏的页码或 PageUp / PageDown。</p>
 
             <h3 style="margin-top:16px">页面模板</h3>
             <div class="template-grid" id="templateGrid">
@@ -239,6 +242,13 @@
               <button class="ghost-btn sm" id="btnAddPage">新建页面</button>
               <button class="ghost-btn sm" id="btnDelPage">删除本页</button>
             </div>
+
+            <details class="adv">
+              <summary>进阶：图层</summary>
+              <h3>图层 <button class="mini-btn" id="btnAddLayer" title="新建图层">+</button></h3>
+              <div class="layer-list" id="layerList"></div>
+              <p class="hint">平时写字完全不用管它，所有笔迹都在同一层。锁定的图层不可书写，隐藏后不参与渲染。</p>
+            </details>
           </section>
 
           <section class="panel-tab" data-tab="look">

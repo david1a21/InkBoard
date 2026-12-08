@@ -231,7 +231,7 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.2.0</span>
+    <span class="ver">v1.2.1</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
     <a class="link" href="#shots">界面</a>
@@ -322,7 +322,7 @@
       <div class="card">
         <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19V5h10l6 6v8z"/><path d="M14 5v6h6"/></svg></div>
         <h3>PDF 导入与批注</h3>
-        <p>PDF 作为背景层，可替换或追加成新页。原文、草稿、答案分别是独立图层。</p>
+        <p>PDF 作为背景层，可替换或追加成新页，笔迹永远压在上面。图层默认就一层，想分层再开「进阶」，不用先选层才能落笔。</p>
       </div>
       <div class="card">
         <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg></div>
@@ -342,7 +342,7 @@
       <div class="card">
         <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h7v15H4z"/><path d="M13 5h7v15h-7z"/><path d="M7 9h1M16 9h1"/></svg></div>
         <h3>笔记本与页面</h3>
-        <p>左侧抽屉管理多本笔记本，底部页面条显示实时缩略图：新建、切换、双击改名、随手删除。</p>
+        <p>左侧抽屉管理多本笔记本，底部页面条显示实时缩略图：新建、切换、双击改名、随手删除。页面条能一键藏起来（⌃⇧P），藏掉后纸面直接铺到窗口底部，只留字。</p>
       </div>
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v3h16v-3"/></svg></div>
@@ -446,8 +446,8 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.2.0-mac-arm64.dmg</code> · <code>InkBoard-1.2.0-mac-x64.dmg</code> ·
-      <code>InkBoard-1.2.0-win-x64-setup.exe</code> · <code>InkBoard-1.2.0-win-x64-portable.exe</code><br />
+      文件名：<code>InkBoard-1.2.1-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.2.1-mac-x64.zip</code>（Intel）<br />
+      解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
       若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code>

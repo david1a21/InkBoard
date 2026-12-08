@@ -49,6 +49,7 @@ window.IB = window.IB || {};
     bindTextEditor();
     bindKeys();
     bindDocEvents();
+    applyUiPrefs();
     UI.syncToolUI();
     UI.renderLayers();
     UI.syncSettings();
@@ -403,10 +404,20 @@ window.IB = window.IB || {};
     IB.doc.pageIndex = idx;
     IB.tools.clearSelection();
     IB.render.centerOnPage(idx);
+    IB.tools.syncPage && IB.tools.syncPage();
     UI.updatePageInfo();
     IB.doc.emit('change', { reason: 'page' });
   }
   UI.goPage = goPage;
+
+  /* 点一下画布就收起抽屉：不要一直挡着纸面 */
+  document.addEventListener('pointerdown', function (e) {
+    const panel = $('#panel');
+    if (!panel || panel.classList.contains('hidden')) return;
+    if (panel.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('#btnSettings')) return;
+    closePanel();
+  }, true);
 
   /* ---------------- 设置抽屉 ---------------- */
   function openPanel(tab) {
@@ -442,7 +453,43 @@ window.IB = window.IB || {};
     });
   }
 
+  /* ---------------- 底部页面条：可隐藏 ---------------- */
+  const UI_PREF_KEY = 'inkboard.ui';
+  function uiPrefs() {
+    try { return JSON.parse(localStorage.getItem(UI_PREF_KEY) || '{}') || {}; } catch (_) { return {}; }
+  }
+  function setUiPref(k, v) {
+    const p = uiPrefs();
+    p[k] = v;
+    try { localStorage.setItem(UI_PREF_KEY, JSON.stringify(p)); } catch (_) { }
+  }
+
+  UI.toggleStrip = function (force) {
+    const next = force == null ? !document.body.classList.contains('no-strip') : !!force;
+    document.body.classList.toggle('no-strip', next);
+    setUiPref('noStrip', next);
+    const chk = $('#chkStrip');
+    if (chk) chk.checked = !next;
+    // 画布区域变了，重算尺寸与命中矩形
+    IB.render.resize();
+    IB.tools.refreshRect();
+    IB.render.centerOnPage(IB.doc.pageIndex);
+    return next;
+  };
+
+  function applyUiPrefs() {
+    const p = uiPrefs();
+    if (p.noStrip) {
+      document.body.classList.add('no-strip');
+    }
+    const chk = $('#chkStrip');
+    if (chk) chk.checked = !p.noStrip;
+  }
+  UI.applyUiPrefs = applyUiPrefs;
+
   function bindPanel() {
+    const chkStrip = $('#chkStrip');
+    if (chkStrip) chkStrip.addEventListener('change', function () { UI.toggleStrip(!chkStrip.checked); });
     $('#btnAddLayer').addEventListener('click', function () {
       IB.doc.addLayer();
       UI.renderLayers();
@@ -1110,7 +1157,7 @@ window.IB = window.IB || {};
     const ta = $('#textEditor');
     const v = IB.render.view;
     wrap.style.left = (t.x * v.scale + v.x) + 'px';
-    wrap.style.top = (t.y * v.scale + v.y) + 'px';
+    wrap.style.top = ((t.y + IB.render.pageOriginY(IB.doc.pageIndex)) * v.scale + v.y) + 'px';
     wrap.style.transform = 'scale(' + v.scale + ')';
     wrap.style.transformOrigin = '0 0';
     ta.style.width = (t.w || 420) + 'px';
@@ -1430,6 +1477,7 @@ window.IB = window.IB || {};
       case 'export-pdf': runExport('pdf-all'); break;
       case 'notebooks': $('#bookDrawer').classList.toggle('open'); UI.refreshBooks(); break;
       case 'new-page': addPageAfterCurrent(); break;
+      case 'toggle-strip': UI.toggleStrip(); break;
     }
   };
 })(window.IB);

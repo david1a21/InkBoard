@@ -754,3 +754,22 @@ body.zen .pagestrip {
 body.zen .panel { transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none; }
 body.zen .toolbar { left: 12px; }
 body.zen .hud { left: 12px; bottom: 10px; }
+
+
+/* ---------------- v1.2.1：可隐藏的底部页面条 / 折叠的进阶区 ---------------- */
+body.no-strip .pagestrip { display: none !important; }
+.switch-row {
+  display: flex; align-items: center; gap: 9px;
+  font-size: 12.5px; color: #C6CDDB; cursor: pointer; user-select: none;
+  padding: 5px 0;
+}
+.switch-row input { width: 14px; height: 14px; accent-color: #5B8CFF; cursor: pointer; }
+details.adv { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+details.adv > summary {
+  font-size: 12px; color: var(--muted); cursor: pointer; list-style: none;
+  display: flex; align-items: center; gap: 6px;
+}
+details.adv > summary::-webkit-details-marker { display: none; }
+details.adv > summary::before { content: '▸'; font-size: 10px; transition: transform .15s; }
+details.adv[open] > summary::before { transform: rotate(90deg); }
+details.adv > summary:hover { color: var(--text); }
