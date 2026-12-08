@@ -285,9 +285,25 @@ window.IB = window.IB || {};
     ctx.save();
     // 放大到 2.2 倍以上时纸张边缘基本在屏幕外，投影纯属浪费：跳过，滚动缩放更跟手
     if (s <= 2.2) {
-      ctx.shadowColor = 'rgba(15,20,30,0.22)';
-      ctx.shadowBlur = 22 / s;
-      ctx.shadowOffsetY = 7 / s;
+      /* 深色底上「投影」几乎看不见（黑色叠在暖炭底上只差几个色阶），
+         真正让纸浮起来的是光：在纸外围铺一圈被模糊过的暖光，
+         像台灯打在纸上、把光溢到了桌面。用 ctx.filter 一次性模糊，
+         没有矩形层叠的硬边，且只在静态层重建时算一次。 */
+      ctx.save();
+      ctx.filter = 'blur(' + Math.round(26 / s) + 'px)';
+      ctx.fillStyle = 'rgba(255, 226, 180, 0.22)';
+      ctx.beginPath();
+      ctx.roundRect(rect.x - 10 / s, rect.y - 10 / s, rect.w + 20 / s, rect.h + 20 / s, 24 / s);
+      ctx.fill();
+      ctx.restore();
+      /* 底部一层更实的暗影：给纸一点「压在桌面上」的重量 */
+      ctx.save();
+      ctx.filter = 'blur(' + Math.round(22 / s) + 'px)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+      ctx.beginPath();
+      ctx.roundRect(rect.x + 8 / s, rect.y + 14 / s, rect.w - 16 / s, rect.h - 8 / s, 14 / s);
+      ctx.fill();
+      ctx.restore();
     }
     ctx.fillStyle = IB.doc.doc.paper.color || '#FFFDF7';
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
@@ -304,11 +320,14 @@ window.IB = window.IB || {};
     }
     drawTemplate(ctx, rect.page, rect);
 
-    // 细边框
+    /* 纸边：外侧一圈暖灰细线，内侧一道 1px 高光——纸看起来有厚度，
+       而不是一块贴在图上的白色方块。 */
     ctx.save();
-    ctx.strokeStyle = 'rgba(20,26,38,0.10)';
+    ctx.strokeStyle = 'rgba(88, 74, 58, 0.26)';
     ctx.lineWidth = 1 / s;
     ctx.strokeRect(rect.x + 0.5 / s, rect.y + 0.5 / s, rect.w - 1 / s, rect.h - 1 / s);
+    ctx.strokeStyle = 'rgba(255, 252, 244, 0.55)';
+    ctx.strokeRect(rect.x + 2 / s, rect.y + 2 / s, rect.w - 4 / s, rect.h - 4 / s);
     ctx.restore();
   }
 
@@ -385,85 +404,224 @@ window.IB = window.IB || {};
   }
   R.luminance = luminance;
 
-  /* ---------------- base 渲染 ---------------- */
-  R.renderBaseNow = function () {
-    if (!IB.doc.doc) return;
-    const t0 = U.now();
-    const s = R.view.scale;
+  /* ---------------- 静态层：底色 + 光晕 + 纸张 + 模板 ----------------
+     写字时视图一帧都没变，可这一层以前每次重绘都要重铺一遍：清屏、建径向渐变、
+     给每张纸算 shadowBlur、再逐行画横线/格点。Retina 屏上这些加起来就是几十毫秒，
+     抬笔那一下的顿感主要来自这里。现在把它烘成一张离屏位图，重绘只剩一次 drawImage。 */
+  let stCanvas = null, stCtx = null, stKey = '';
+  const dirtyInk = new Set();
+
+  function staticKey() {
+    const d = IB.doc.doc;
+    if (!d) return '';
+    const p = d.paper || {};
+    let pages = '';
+    for (let i = 0; i < d.pages.length; i++) {
+      const pg = d.pages[i];
+      pages += (pg.template || '') + (pg.bg && pg.bg.src ? '1' : '0') + '|';
+    }
+    return [base.width, base.height, R.view.scale, R.view.x, R.view.y,
+      (d.settings && d.settings.bgColor) || '', p.color, p.template,
+      p.spacing, p.lineColor, p.margin, p.showMargin, pages].join('~');
+  }
+
+  /* 噪点贴图：只生成一次，之后作为 pattern 平铺。
+     暗色大面积最容易出现「像塑料」的渐变断带，一点颗粒就能把它救回来。 */
+  let _noisePat = null;
+  function noisePattern() {
+    if (_noisePat !== null) return _noisePat;
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d');
+    const img = g.createImageData(size, size);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = 128 + (Math.random() - 0.5) * 260;
+      d[i] = d[i + 1] = d[i + 2] = v;
+      d[i + 3] = 13;
+    }
+    g.putImageData(img, 0, 0);
+    _noisePat = g.createPattern(c, 'repeat');
+    return _noisePat;
+  }
+
+  function buildStatic() {
+    if (!stCanvas) { stCanvas = document.createElement('canvas'); stCtx = stCanvas.getContext('2d'); }
+    if (stCanvas.width !== base.width || stCanvas.height !== base.height) {
+      stCanvas.width = base.width; stCanvas.height = base.height;
+    }
+    const s = R.view.scale, dpr = R.dpr;
     const doc = IB.doc.doc;
     const rects = R.layout();
     const viewRect = R.visibleDocRect();
-
-    bctx.setTransform(1, 0, 0, 1, 0, 0);
-    bctx.clearRect(0, 0, base.width, base.height);
-    const bg = (doc.settings && doc.settings.bgColor) || '#12141A';
-    bctx.fillStyle = bg;
-    bctx.fillRect(0, 0, base.width, base.height);
-
-    // 深色底才加一层冷色光晕；浅色底加了会发灰
+    stCtx.setTransform(1, 0, 0, 1, 0, 0);
+    stCtx.clearRect(0, 0, stCanvas.width, stCanvas.height);
+    const bg = (doc.settings && doc.settings.bgColor) || '#1B1713';
+    stCtx.fillStyle = bg;
+    stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
     if (luminance(bg) < 0.45) {
-      const grad = bctx.createRadialGradient(base.width / 2, base.height * 0.45, 0, base.width / 2, base.height * 0.45, Math.max(base.width, base.height) * 0.75);
-      grad.addColorStop(0, 'rgba(80,110,180,0.10)');
+      const grad = stCtx.createRadialGradient(stCanvas.width / 2, stCanvas.height * 0.45, 0,
+        stCanvas.width / 2, stCanvas.height * 0.45, Math.max(stCanvas.width, stCanvas.height) * 0.75);
+      grad.addColorStop(0, 'rgba(122, 98, 68, 0.16)');
+      grad.addColorStop(0.55, 'rgba(70, 56, 40, 0.07)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
-      bctx.fillStyle = grad;
-      bctx.fillRect(0, 0, base.width, base.height);
+      stCtx.fillStyle = grad;
+      stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
     }
-    R.bgNow = bg;
-
-    bctx.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
-
+    /* 一层极淡的噪点：暗色大面积最容易出现「像塑料」的渐变断带，
+       铺一点颗粒之后整块底色立刻有了纸面/桌面般的颗粒感。一次性烘进静态层。 */
+    if (luminance(bg) < 0.45) {
+      const pat = noisePattern();
+      if (pat) {
+        stCtx.save();
+        stCtx.globalAlpha = 0.5;
+        stCtx.fillStyle = pat;
+        stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
+        stCtx.restore();
+      }
+    }
+    /* 四周一圈极淡暗角：视线自然收回纸上，画面不至于「白纸浮在一片均匀的黑」 */
+    const vg = stCtx.createRadialGradient(
+      stCanvas.width / 2, stCanvas.height * 0.5, Math.min(stCanvas.width, stCanvas.height) * 0.38,
+      stCanvas.width / 2, stCanvas.height * 0.5, Math.max(stCanvas.width, stCanvas.height) * 0.78);
+    vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vg.addColorStop(1, 'rgba(0, 0, 0, 0.38)');
+    stCtx.fillStyle = vg;
+    stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
+    stCtx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
     for (let i = 0; i < rects.length; i++) {
       const rect = rects[i];
       if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
-      drawPaper(bctx, rect);
+      drawPaper(stCtx, rect);
     }
+    R.bgNow = bg;
+    stKey = staticKey();
+  }
 
-    // 图层合成
+  /* 一页在屏幕上的像素矩形（bctx 是 identity 时用） */
+  function pageScreen(rect) {
+    const s = R.view.scale, d = R.dpr;
+    return {
+      x: Math.floor((rect.x * s + R.view.x) * d) - 1,
+      y: Math.floor((rect.y * s + R.view.y) * d) - 1,
+      w: Math.ceil(rect.w * s * d) + 2,
+      h: Math.ceil(rect.h * s * d) + 2
+    };
+  }
+
+  /* 只画笔迹与文字（纸张已经躺在静态层里） */
+  function paintInk(ctx, rects, viewRect) {
+    const s = R.view.scale, dpr = R.dpr;
+    if (!rects.length) return;
+    const doc = IB.doc.doc;
     for (let li = 0; li < doc.layers.length; li++) {
       const layer = doc.layers[li];
       if (!layer.visible) continue;
-      const iso = false;
-      let any = false;
+      let any = false, needsIso = false;
       for (let i = 0; i < rects.length; i++) {
         const rect = rects[i];
-        if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
         const arr = rect.page.ink[layer.id];
         const tx = (rect.page.texts || {})[layer.id];
-        if ((arr && arr.length) || (tx && tx.length)) { any = true; break; }
+        if ((arr && arr.length) || (tx && tx.length)) {
+          any = true;
+          if (layerNeedsIsolation(rect.page, layer)) needsIso = true;
+        }
       }
       if (!any) continue;
-      const needsIso = rects.some(function (r) { return layerNeedsIsolation(r.page, layer); });
       if (!needsIso) {
-        bctx.save();
-        if (layer.opacity != null && layer.opacity < 1) bctx.globalAlpha = layer.opacity;
+        ctx.save();
+        if (layer.opacity != null && layer.opacity < 1) ctx.globalAlpha = layer.opacity;
         for (let i = 0; i < rects.length; i++) {
-          const rect = rects[i];
-          if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
-          drawStrokesOfPage(bctx, rect, layer, viewRect);
-          drawTextsOfPage(bctx, rect, layer, viewRect);
+          drawStrokesOfPage(ctx, rects[i], layer, viewRect);
+          drawTextsOfPage(ctx, rects[i], layer, viewRect);
         }
-        bctx.restore();
-      } else {
-        const sc = ensureScratch();
+        ctx.restore();
+        continue;
+      }
+      /* 隔离合成（荧光笔叠色 / 图层半透明 / 橡皮）：只在页矩形内做，
+         不再整屏清一遍 scratch——那是原来最贵的一笔开销。 */
+      const sc = ensureScratch();
+      for (let i = 0; i < rects.length; i++) {
+        const rect = rects[i];
+        const arr = rect.page.ink[layer.id];
+        const tx = (rect.page.texts || {})[layer.id];
+        if (!((arr && arr.length) || (tx && tx.length))) continue;
+        const ps = pageScreen(rect);
+        if (ps.w <= 0 || ps.h <= 0) continue;
         sc.setTransform(1, 0, 0, 1, 0, 0);
-        sc.clearRect(0, 0, scratch.width, scratch.height);
-        sc.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
-        for (let i = 0; i < rects.length; i++) {
-          const rect = rects[i];
-          if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
-          drawStrokesOfPage(sc, rect, layer, viewRect);
-          drawTextsOfPage(sc, rect, layer, viewRect);
-        }
-        bctx.save();
-        bctx.setTransform(1, 0, 0, 1, 0, 0);
-        bctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
-        bctx.drawImage(scratch, 0, 0);
-        bctx.restore();
+        sc.clearRect(ps.x, ps.y, ps.w, ps.h);
+        sc.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+        sc.save();
+        sc.beginPath();
+        sc.rect(rect.x, rect.y, rect.w, rect.h);
+        sc.clip();
+        drawStrokesOfPage(sc, rect, layer, viewRect);
+        drawTextsOfPage(sc, rect, layer, viewRect);
+        sc.restore();
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+        ctx.drawImage(scratch, ps.x, ps.y, ps.w, ps.h, ps.x, ps.y, ps.w, ps.h);
+        ctx.restore();
       }
     }
+  }
 
+  function paintAll(rects, viewRect) {
+    bctx.setTransform(R.view.scale * R.dpr, 0, 0, R.view.scale * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
+    paintInk(bctx, rects, viewRect);
+  }
+
+  /* 全量重绘：贴一次静态层 + 画所有可见页的笔迹 */
+  R.renderBaseNow = function () {
+    if (!IB.doc.doc) return;
+    const t0 = U.now();
+    if (!stCanvas || staticKey() !== stKey) buildStatic();
+    const rects = R.layout();
+    const viewRect = R.visibleDocRect();
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.drawImage(stCanvas, 0, 0);
+    paintAll(rects, viewRect);
+    dirtyInk.clear();
     R.frameMs = U.now() - t0;
     dirtyBase = false;
+  };
+
+  R.invalidateInk = function (idx) {
+    if (idx == null) { dirtyBase = true; return; }
+    dirtyInk.add(idx);
+  };
+
+  /* 页级局部重绘：把这页的「纸」从静态层贴回来，再画这页的笔迹。
+     荧光笔 / 橡皮 / 半透明图层提交时走这里，代替整屏重绘。 */
+  R.paintDirtyInk = function () {
+    if (!IB.doc.doc || !dirtyInk.size) return;
+    const t0 = U.now();
+    if (!stCanvas || staticKey() !== stKey) buildStatic();
+    const rects = R.layout();
+    const viewRect = R.visibleDocRect();
+    const list = [];
+    dirtyInk.forEach(function (idx) { if (rects[idx]) list.push(rects[idx]); });
+    dirtyInk.clear();
+    if (!list.length) return;
+    let hit = false;
+    for (let i = 0; i < list.length; i++) {
+      const ps = pageScreen(list[i]);
+      if (ps.w <= 0 || ps.h <= 0) continue;
+      hit = true;
+      bctx.setTransform(1, 0, 0, 1, 0, 0);
+      bctx.drawImage(stCanvas, ps.x, ps.y, ps.w, ps.h, ps.x, ps.y, ps.w, ps.h);
+    }
+    if (!hit) return;
+    bctx.setTransform(R.view.scale * R.dpr, 0, 0, R.view.scale * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
+    bctx.save();
+    bctx.beginPath();
+    for (let i = 0; i < list.length; i++) bctx.rect(list[i].x, list[i].y, list[i].w, list[i].h);
+    bctx.clip();
+    paintInk(bctx, list, viewRect);
+    bctx.restore();
+    R.inkMs = U.now() - t0;
   };
 
   /* ---------------- live 渲染 ---------------- */
@@ -474,6 +632,35 @@ window.IB = window.IB || {};
      抬笔才整条出现，看起来就是「笔画闪一下没了」+「虚线/碎点」。 */
   let liveSeq = -1, liveN = -1, liveVk = '';
   let holdLive = false;   // 这一笔还没画进 base，先别清 live，避免中间出现空帧
+  let liveBox = null;     // 上一帧 live 层实际占用的屏幕像素区域（脏区清除用）
+
+  function clipBox(b, W, H) {
+    if (!b) return null;
+    const x0 = Math.max(0, Math.floor(b.x)), y0 = Math.max(0, Math.floor(b.y));
+    const x1 = Math.min(W, Math.ceil(b.x + b.w)), y1 = Math.min(H, Math.ceil(b.y + b.h));
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  /* tools 报上来的是文档坐标，换成屏幕像素矩形 */
+  function liveScreenBox(t) {
+    const box = t.overlayBox ? t.overlayBox() : null;
+    if (!box) return null;
+    const s = R.view.scale, d = R.dpr, pad = 2;
+    return clipBox({
+      x: (box.x * s + R.view.x) * d - pad,
+      y: (box.y * s + R.view.y) * d - pad,
+      w: box.w * s * d + pad * 2,
+      h: box.h * s * d + pad * 2
+    }, live.width, live.height);
+  }
+
+  function unionBox(a, b) {
+    if (!a) return b; if (!b) return a;
+    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+    const x1 = Math.max(a.x + a.w, b.x + b.w), y1 = Math.max(a.y + a.h, b.y + b.h);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
 
   R.renderLiveNow = function () {
     if (!lctx) return;
@@ -488,6 +675,7 @@ window.IB = window.IB || {};
       lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
       for (let i = liveN + 1; i < snap.n; i++) t.drawLiveSegment(lctx, i);
       liveN = snap.n - 1;
+      liveBox = liveScreenBox(t);
       dirtyLive = false;
       R.liveMs = U.now() - t0;
       if (R.liveMs > (R.liveMaxMs || 0)) R.liveMaxMs = R.liveMs;
@@ -499,10 +687,19 @@ window.IB = window.IB || {};
       dirtyLive = false;
       return;
     }
+    const cur = liveScreenBox(t);
     lctx.setTransform(1, 0, 0, 1, 0, 0);
-    lctx.clearRect(0, 0, live.width, live.height);
+    if (vk === liveVk && liveBox) {
+      /* 视图没变：只清「上一帧画过」∪「这一帧要画」的并集。
+         悬停移动光标、荧光笔整条重画都走这里，不再整屏 clearRect。 */
+      const u = unionBox(liveBox, cur);
+      if (u) lctx.clearRect(u.x, u.y, u.w, u.h);
+    } else {
+      lctx.clearRect(0, 0, live.width, live.height);
+    }
     lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
     if (t.drawOverlay) t.drawOverlay(lctx, s);
+    liveBox = cur;
     liveSeq = snap ? snap.seq : -1;
     liveN = snap ? snap.n - 1 : -1;
     liveVk = vk;
@@ -512,7 +709,7 @@ window.IB = window.IB || {};
     if (t.onLiveFrame) t.onLiveFrame();
   };
 
-  R.invalidate = function () { dirtyBase = true; };
+  R.invalidate = function () { dirtyBase = true; dirtyInk.clear(); };
   R.invalidateLive = function () { dirtyLive = true; };
 
   /* 清空 live 层并把增量状态归零（下一帧会整层重画一次 overlay） */
@@ -521,6 +718,7 @@ window.IB = window.IB || {};
     lctx.setTransform(1, 0, 0, 1, 0, 0);
     lctx.clearRect(0, 0, live.width, live.height);
     liveSeq = -1; liveN = -1; liveVk = '';
+    liveBox = null;
     dirtyLive = true;
   }
   R.clearLiveLayer = clearLiveLayer;
@@ -543,6 +741,11 @@ window.IB = window.IB || {};
     if (dirtyBase) {
       R.renderBaseNow();
       if (holdLive) { holdLive = false; clearLiveLayer(); }
+    } else if (dirtyInk.size) {
+      /* 只有某几页的笔迹变了（荧光笔 / 橡皮这类的隔离合成）：局部贴回 + 局部重画。
+         以前这里走的是整屏重绘，一页笔记写一行荧光笔就要重铺整个窗口。 */
+      R.paintDirtyInk();
+      if (holdLive) { holdLive = false; clearLiveLayer(); }
     } else if (holdLive) {
       holdLive = false; clearLiveLayer();   // 兜底：别让旧笔迹粘在 live 上
     }
@@ -560,7 +763,12 @@ window.IB = window.IB || {};
     const s = R.view.scale;
     const viewRect = R.visibleDocRect();
     const iso = !layer || layerNeedsIsolation(page, layer) || (layer.opacity != null && layer.opacity < 1);
-    if (iso || !rect || !strokes.length) { R.invalidate(); R.invalidateLive(); return false; }
+    if (iso || !rect || !strokes.length) {
+      /* 隔离合成走「只重画这一页」，不再整屏重绘；没有页信息时才退回全量。 */
+      if (rect && strokes.length) R.invalidateInk(pageIdx); else R.invalidate();
+      R.invalidateLive();
+      return false;
+    }
     const cull = { x: viewRect.x, y: viewRect.y, w: viewRect.w, h: viewRect.h };
     bctx.save();
     bctx.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);

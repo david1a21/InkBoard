@@ -36,7 +36,7 @@ window.IB = window.IB || {};
     markerColor: 'rgba(63,133,255,0.96)',
     highlighterColor: '#FFD84D',
     showHud: true,
-    bgColor: '#12141A',       // 画布底色（纸张之外的那圈背景），可自定义
+    bgColor: '#1B1713',       // 画布底色（纸张之外的那圈背景），可自定义
     feelPreset: 'normal',     // precise | normal | smooth —— 一键手感
     touchDrawing: true        // 关掉触控手势时，手指也不落笔（防掌托）
   };

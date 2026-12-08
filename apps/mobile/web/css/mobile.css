@@ -3,17 +3,17 @@
  * 所有安全区（刘海、底部横条）都用 env(safe-area-inset-*) 让出来。
  */
 :root {
-  --bg: #0E1015;
-  --bg-2: #14171E;
-  --surface: rgba(28, 32, 41, 0.86);
-  --surface-solid: #1B1F28;
+  --bg: #12100E;
+  --bg-2: #17140F;
+  --surface: rgba(38, 33, 27, 0.86);
+  --surface-solid: #221E1A;
   --line: rgba(255, 255, 255, 0.09);
-  --text: #EAEDF4;
-  --muted: #8B93A5;
-  --accent: #5B8CFF;
-  --accent-2: #7FA6FF;
-  --ok: #4FD1A5;
-  --danger: #FF6B6B;
+  --text: #EFE8DB;
+  --muted: #A79B88;
+  --accent: #C8925A;
+  --accent-2: #E0B37C;
+  --ok: #7FB79A;
+  --danger: #E0705F;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
 }
@@ -34,7 +34,7 @@ html, body {
   position: fixed; inset: 0 0 auto 0;
   padding: calc(var(--safe-t) + 8px) 12px 8px;
   display: flex; align-items: center; gap: 8px;
-  background: linear-gradient(180deg, rgba(14, 16, 21, 0.96), rgba(14, 16, 21, 0.72) 70%, rgba(14, 16, 21, 0));
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.96), rgba(18, 16, 14, 0.72) 70%, rgba(18, 16, 14, 0));
   z-index: 20;
   transition: transform 0.24s cubic-bezier(0.3, 0.8, 0.3, 1), opacity 0.2s;
 }
@@ -47,7 +47,7 @@ html, body {
   position: relative;
   transition: transform 0.12s ease, background 0.16s ease;
 }
-.tb-btn:active { transform: scale(0.94); background: rgba(91, 140, 255, 0.18); }
+.tb-btn:active { transform: scale(0.94); background: rgba(200, 146, 90, 0.18); }
 .tb-btn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .tb-mid { flex: 1 1 auto; min-width: 0; padding: 0 2px; }
 .tb-title {
@@ -110,15 +110,15 @@ html, body {
 }
 .dk svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .dk i { font-style: normal; }
-.dk.on { background: rgba(91, 140, 255, 0.16); color: #CFDDFF; }
+.dk.on { background: rgba(200, 146, 90, 0.16); color: #F5E3C8; }
 .dk:active { transform: scale(0.95); }
 .pen-dot {
   width: 18px; height: 18px; border-radius: 50%;
   background: #22252C; border: 1.5px solid rgba(255, 255, 255, 0.35);
-  box-shadow: 0 0 0 3px rgba(91, 140, 255, 0);
+  box-shadow: 0 0 0 3px rgba(200, 146, 90, 0);
   transition: box-shadow 0.18s, transform 0.18s;
 }
-.dk.on .pen-dot { box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.24); transform: scale(1.06); }
+.dk.on .pen-dot { box-shadow: 0 0 0 3px rgba(200, 146, 90, 0.24); transform: scale(1.06); }
 
 /* ---------------- 抽屉 ---------------- */
 .sheet {
@@ -144,8 +144,8 @@ html, body {
 .sheet-head b { font-size: 16px; font-weight: 640; flex: 1 1 auto; }
 .mini {
   height: 30px; padding: 0 12px; border-radius: 10px;
-  border: 1px solid rgba(91, 140, 255, 0.4);
-  background: rgba(91, 140, 255, 0.16); color: #CFDDFF;
+  border: 1px solid rgba(200, 146, 90, 0.4);
+  background: rgba(200, 146, 90, 0.16); color: #F5E3C8;
   font-size: 12.5px; font-weight: 550;
 }
 .mini.ghost { border-color: var(--line); background: rgba(255, 255, 255, 0.05); color: #AEB6C6; }
@@ -163,7 +163,7 @@ html, body {
   border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04);
   color: #B9C1D2; font-size: 12.5px;
 }
-.br.on { background: rgba(91, 140, 255, 0.2); border-color: rgba(91, 140, 255, 0.55); color: #D6E2FF; }
+.br.on { background: rgba(200, 146, 90, 0.2); border-color: rgba(200, 146, 90, 0.55); color: #F2DEC4; }
 
 /* 粗细 */
 .sizerow { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; }
@@ -189,7 +189,7 @@ input[type='range']::-webkit-slider-thumb {
   border: 2px solid rgba(255, 255, 255, 0.16);
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.18s;
 }
-.sw.on { transform: scale(1.1); border-color: #fff; box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.3); }
+.sw.on { transform: scale(1.1); border-color: #fff; box-shadow: 0 0 0 3px rgba(200, 146, 90, 0.3); }
 
 /* 模板 */
 .tplrow { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -198,7 +198,7 @@ input[type='range']::-webkit-slider-thumb {
   border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04);
   color: #B9C1D2; font-size: 12.5px;
 }
-.tpl.on { background: rgba(91, 140, 255, 0.2); border-color: rgba(91, 140, 255, 0.55); color: #D6E2FF; }
+.tpl.on { background: rgba(200, 146, 90, 0.2); border-color: rgba(200, 146, 90, 0.55); color: #F2DEC4; }
 .tpl:active { transform: scale(0.96); }
 
 .btnrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
@@ -206,7 +206,7 @@ input[type='range']::-webkit-slider-thumb {
   height: 38px; padding: 0 15px; border-radius: 12px; font-size: 13px;
   border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); color: #C3CAD9;
 }
-.primary { border-color: rgba(91, 140, 255, 0.5); background: rgba(91, 140, 255, 0.2); color: #D6E2FF; font-weight: 560; }
+.primary { border-color: rgba(200, 146, 90, 0.5); background: rgba(200, 146, 90, 0.2); color: #F2DEC4; font-weight: 560; }
 .ghost:active, .primary:active { transform: scale(0.97); }
 
 /* 笔记本列表 */
@@ -217,7 +217,7 @@ input[type='range']::-webkit-slider-thumb {
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid var(--line);
 }
-.bk.on { border-color: rgba(91, 140, 255, 0.5); background: rgba(91, 140, 255, 0.13); }
+.bk.on { border-color: rgba(200, 146, 90, 0.5); background: rgba(200, 146, 90, 0.13); }
 .bk-main { flex: 1 1 auto; min-width: 0; }
 .bk-name { font-size: 14px; font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bk-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
@@ -237,7 +237,7 @@ input[type='range']::-webkit-slider-thumb {
   font-size: 14px; font-family: inherit;
   -webkit-user-select: text; user-select: text;
 }
-.form input:focus { outline: none; border-color: rgba(91, 140, 255, 0.6); box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.14); }
+.form input:focus { outline: none; border-color: rgba(200, 146, 90, 0.6); box-shadow: 0 0 0 3px rgba(200, 146, 90, 0.14); }
 
 /* 文字输入 */
 .textwrap {
@@ -257,7 +257,7 @@ input[type='range']::-webkit-slider-thumb {
   font: 15px/1.5 inherit; resize: none;
   -webkit-user-select: text; user-select: text;
 }
-.textwrap textarea:focus { outline: none; border-color: rgba(91, 140, 255, 0.6); }
+.textwrap textarea:focus { outline: none; border-color: rgba(200, 146, 90, 0.6); }
 .textbtns { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* toast */
@@ -309,5 +309,5 @@ input[type='range']::-webkit-slider-thumb {
 
 /* 笔记本列表行 */
 .bk { transition: background 0.15s, border-color 0.15s, transform 0.12s; }
-.bk:active { transform: scale(0.99); background: rgba(91, 140, 255, 0.12); }
-.bk.on { box-shadow: inset 0 0 0 1px rgba(91, 140, 255, 0.18); }
+.bk:active { transform: scale(0.99); background: rgba(200, 146, 90, 0.12); }
+.bk.on { box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.18); }

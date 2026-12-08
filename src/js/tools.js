@@ -260,6 +260,7 @@ window.IB = window.IB || {};
     else if (mode === 'textmove') finishTextDrag();
     mode = null;
     pointerId = null;
+    document.body.classList.remove('writing');
   }
 
   function onLeave() {
@@ -312,6 +313,9 @@ window.IB = window.IB || {};
     if (!canWrite()) return;
     const d = docPos(e);
     strokeSeq++;
+    // 落笔期间给 body 挂 writing：CSS 会在这段时间关掉所有毛玻璃与过渡，
+    // 免得每次画布刷新都连带着重算一遍高斯模糊（集显 Mac 上这一项很贵）。
+    document.body.classList.add('writing');
     const t = U.now();
     pointerId = e.pointerId;
     mode = 'draw';
@@ -877,6 +881,54 @@ window.IB = window.IB || {};
     const bb = U.bboxOfPoints(live.points);
     const pad = live.size * 1.6 + 6;
     return { full: false, box: { x: bb.x - pad, y: bb.y - pad, w: bb.w + pad * 2, h: bb.h + pad * 2 } };
+  };
+
+  /* 实时层这一帧到底占了多大区域（文档坐标）。
+     render 拿它做「只清脏区」，避免每帧把整张 live 画布 clearRect 一遍——
+     Retina 全屏 clearRect 一次就是几百万像素，悬停移动光标的开销全在这里。 */
+  T.overlayBox = function () {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = function (x, y, w, h) {
+      if (x < x0) x0 = x; if (y < y0) y0 = y;
+      if (x + w > x1) x1 = x + w; if (y + h > y1) y1 = y + h;
+    };
+    const pageY = live ? gesturePageY : overlayPageY;
+    const PAD = 64;
+    if (live) {
+      const pts = live.points;
+      if (!pts.length) return null;
+      let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p.x < a) a = p.x; if (p.x > c) c = p.x;
+        if (p.y < b) b = p.y; if (p.y > d) d = p.y;
+      }
+      const r = (live.size || 3) * 0.9 + PAD;
+      add(a - r, b - r + pageY, (c - a) + r * 2, (d - b) + r * 2);
+    }
+    if (lasso && lasso.points.length > 1) {
+      const pts = lasso.points;
+      let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p.x < a) a = p.x; if (p.x > c) c = p.x;
+        if (p.y < b) b = p.y; if (p.y > d) d = p.y;
+      }
+      add(a - PAD, b - PAD + pageY, (c - a) + PAD * 2, (d - b) + PAD * 2);
+    }
+    if (selection && selection.bbox) {
+      const b = selection.bbox;
+      add(b.x - PAD, b.y - PAD + pageY, b.w + PAD * 2, b.h + PAD * 2);
+    }
+    const tool = T.effectiveTool();
+    if (T.hover && T.isInkTool(tool) && !live) {
+      const s = IB.doc.doc.settings;
+      const size = tool === 'eraser' ? (s.sizes.eraser || 20) : (s.sizes[tool] || 3);
+      const r = size / 2 + PAD;
+      add(T.hover.x - r, T.hover.y - r + pageY, r * 2, r * 2);
+    }
+    if (x0 === Infinity) return { x: 0, y: 0, w: 0, h: 0 };
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   };
 
   T.drawOverlay = function (ctx, scale) {

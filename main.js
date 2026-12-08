@@ -49,7 +49,7 @@ function createWindow() {
     height: winSize ? Number(winSize[2]) : 920,
     minWidth: winSize ? 320 : 980,
     minHeight: winSize ? 400 : 640,
-    backgroundColor: '#12141A',
+    backgroundColor: '#14120F',
     title: 'InkBoard',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: isMac ? { x: 18, y: 20 } : undefined,

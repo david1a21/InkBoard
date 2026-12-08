@@ -128,7 +128,7 @@ window.IB = window.IB || {};
     const custom = document.createElement('label');
     custom.className = 'bg-dot';
     custom.title = '自定义底色';
-    custom.style.background = 'conic-gradient(#FF6B6B,#FFD84D,#4FD1A5,#5B8CFF,#B47CFF,#FF6B6B)';
+    custom.style.background = 'conic-gradient(#FF6B6B,#FFD84D,#4FD1A5,#C8925A,#B47CFF,#FF6B6B)';
     const inp = document.createElement('input');
     inp.type = 'color';
     inp.id = 'bgColorInput';
@@ -147,7 +147,7 @@ window.IB = window.IB || {};
   }
 
   function syncBgRow() {
-    const cur = (IB.doc.doc.settings.bgColor || '#12141A').toLowerCase();
+    const cur = (IB.doc.doc.settings.bgColor || '#1B1713').toLowerCase();
     $$('#bgRow .bg-dot').forEach(function (b) {
       b.classList.toggle('active', (b.dataset.color || '').toLowerCase() === cur);
     });
@@ -769,7 +769,7 @@ window.IB = window.IB || {};
       row.className = 'layer-row' + (l.id === IB.doc.activeLayerId ? ' active' : '') + (l.visible ? '' : ' off');
       row.dataset.id = l.id;
       row.innerHTML =
-        '<span class="dot" style="background:' + (l.id === IB.doc.activeLayerId ? '#5B8CFF' : '#3A4152') + '"></span>' +
+        '<span class="dot" style="background:' + (l.id === IB.doc.activeLayerId ? '#C8925A' : '#3A4152') + '"></span>' +
         '<span class="ly-name">' + escapeHtml(l.name) + '</span>' +
         '<span class="ly-eye" title="显示/隐藏">' + (l.visible ? EYE_ON : EYE_OFF) + '</span>' +
         '<span class="ly-lock" title="锁定/解锁">' + (l.locked ? LOCK_ON : LOCK_OFF) + '</span>';
@@ -1595,7 +1595,7 @@ window.IB = window.IB || {};
       UI.syncSettings();
       syncBgRow();
       const st = document.getElementById('stage');
-      if (st && IB.doc.doc) st.style.background = IB.doc.doc.settings.bgColor || '#12141A';
+      if (st && IB.doc.doc) st.style.background = IB.doc.doc.settings.bgColor || '#1B1713';
       IB.render.invalidate();
     });
     IB.doc.on('history', function () {
@@ -1637,7 +1637,7 @@ window.IB = window.IB || {};
     UI.updateZoom();
     syncBgRow();
     const st = document.getElementById('stage');
-    if (st && IB.doc.doc) st.style.background = IB.doc.doc.settings.bgColor || '#12141A';
+    if (st && IB.doc.doc) st.style.background = IB.doc.doc.settings.bgColor || '#1B1713';
     UI.renderPages();
     UI.refreshBooks();
     $('#btnUndo').disabled = !IB.doc.history.canUndo();
