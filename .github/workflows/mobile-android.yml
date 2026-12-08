@@ -75,7 +75,7 @@ jobs:
         working-directory: apps/mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug assembleRelease
+          ./gradlew --no-daemon assembleDebug
 
       - name: Name artifacts
         run: |
@@ -84,11 +84,8 @@ jobs:
           mkdir -p out
           cp apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk \
              "out/InkBoard-$V-android.apk"
-          # 未签名的 release 包留一份，方便将来配好 keystore 直接替换
-          if [ -f apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk \
-               "out/InkBoard-$V-android-release-unsigned.apk"
-          fi
+          # 只发这一个：debug 签名就能装。未签名的 release 包对使用者毫无意义，
+          # 混在下载列表里只会让人下错（app-release-unsigned.apk 是装不上的）。
           ls -lh out
 
       - uses: actions/upload-artifact@v4
