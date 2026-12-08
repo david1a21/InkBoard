@@ -22,7 +22,7 @@ window.IB = window.IB || {};
   const DEFAULT_SETTINGS = {
     pressureCurve: 1.15,
     smoothing: 0.5,
-    shapeRecognize: true,
+    shapeRecognize: false,   // 默认不自动改直线/圆：写字时被悄悄改正很出戏，想要去面板里开
     touchGestures: false,      // 默认关闭触控手势，防止手掌误触
     eraserMode: 'stroke',      // stroke | pixel
     sideKeyPrimary: 'eraser',  // eraser | undo | pan | none

@@ -215,14 +215,15 @@ function createWindow() {
         await win.webContents.executeJavaScript('IB.__ft.stepPages()', true);
         await win.webContents.executeJavaScript('document.getElementById("toast").classList.remove("show");true', true);
         await new Promise((r) => setTimeout(r, 200));
+        const r5 = await win.webContents.executeJavaScript('IB.__ft.stepLive()', true);
         const r3 = await win.webContents.executeJavaScript('IB.__ft.stepZen()', true);
         await win.webContents.executeJavaScript('IB.ui.setZen(true);true', true);
         await new Promise((r) => setTimeout(r, 420));
         await grab('ink-ft-zen.png');
         await win.webContents.executeJavaScript('IB.ui.setZen(false);true', true);
 
-        const res = await win.webContents.executeJavaScript('({ a: IB.__ft.r1, b: IB.__ft.r2, c: IB.__ft.r3, d: IB.__ft.r4 })', true);
-        const all = [].concat(res.a.checks, res.b.checks, res.d.checks, res.c.checks);
+        const res = await win.webContents.executeJavaScript('({ a: IB.__ft.r1, b: IB.__ft.r2, c: IB.__ft.r3, d: IB.__ft.r4, e: IB.__ft.r5 })', true);
+        const all = [].concat(res.a.checks, res.b.checks, res.d.checks, res.e.checks, res.c.checks);
         const errs = [].concat(res.a.errors, res.b.errors, res.c.errors);
         console.log('FEATURETEST_RESULT ' + JSON.stringify({
           summary: all.filter((c) => c.pass).length + '/' + all.length + ' 通过',

@@ -61,6 +61,7 @@
     check('2048 级压感影响粗细', wHigh > wLow * 2, wLow.toFixed(2) + '→' + wHigh.toFixed(2));
 
     // ---------- 2. 形状识别 ----------
+    IB.doc.setSetting('shapeRecognize', true);   // 默认已改为关闭，这里显式打开再验
     IB.tools.setTool('pen');
     const circle = [];
     for (let i = 0; i <= 40; i++) {

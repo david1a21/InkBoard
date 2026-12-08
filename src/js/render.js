@@ -108,6 +108,25 @@ window.IB = window.IB || {};
     IB.doc.emit('view');
   };
 
+  /* 放大/缩小之后如果视口里连一页都看不到，就把当前页拉回视口中央。
+     否则会「越放大越空」，只剩背景色，看起来像内容全没了。 */
+  function ensurePageVisible() {
+    const rects = R.layout();
+    if (!rects.length) return false;
+    const vr = R.visibleDocRect();
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (U.bboxIntersects(vr, { x: r.x, y: r.y, w: r.w, h: r.h })) return false;
+    }
+    const r = rects[IB.doc.pageIndex] || rects[0];
+    const s = R.view.scale;
+    R.view.x = (R.cssW - r.w * s) / 2;
+    R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
+    R.invalidate(); R.invalidateLive();
+    return true;
+  }
+  R.ensurePageVisible = ensurePageVisible;
+
   R.zoomAt = function (px, py, factor) {
     const v = R.view;
     const before = R.screenToDoc(px, py);
@@ -117,6 +136,7 @@ window.IB = window.IB || {};
     v.x = px - before.x * next;
     v.y = py - before.y * next;
     R.invalidate(); R.invalidateLive();
+    ensurePageVisible();
     IB.doc.emit('view');
   };
 
@@ -128,6 +148,7 @@ window.IB = window.IB || {};
     R.view.x = cx - before.x * R.view.scale;
     R.view.y = cy - before.y * R.view.scale;
     R.invalidate(); R.invalidateLive();
+    ensurePageVisible();
     IB.doc.emit('view');
   };
 
@@ -433,7 +454,11 @@ window.IB = window.IB || {};
   /* ---------------- live 渲染 ---------------- */
   /* 实时层：优先「增量追加」——只把新增的那几段画上去，不清屏、不重建整条笔划。
      只有换笔/换视图/荧光笔/套索/橡皮预览时才整层重绘。 */
-  let liveSeq = -1, liveN = 0, liveVk = '';
+  /* liveN = 已经画到 live.points 的哪个下标（含）。以前错记成点数，
+     导致每帧增量循环 `i = liveN+1 .. n-1` 一次都不执行 —— 写的时候只剩落笔那一下，
+     抬笔才整条出现，看起来就是「笔画闪一下没了」+「虚线/碎点」。 */
+  let liveSeq = -1, liveN = -1, liveVk = '';
+  let holdLive = false;   // 这一笔还没画进 base，先别清 live，避免中间出现空帧
 
   R.renderLiveNow = function () {
     if (!lctx) return;
@@ -447,7 +472,7 @@ window.IB = window.IB || {};
     if (snap && snap.appendable && snap.seq === liveSeq && snap.n > liveN && vk === liveVk) {
       lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
       for (let i = liveN + 1; i < snap.n; i++) t.drawLiveSegment(lctx, i);
-      liveN = snap.n;
+      liveN = snap.n - 1;
       dirtyLive = false;
       R.liveMs = U.now() - t0;
       if (R.liveMs > (R.liveMaxMs || 0)) R.liveMaxMs = R.liveMs;
@@ -455,12 +480,16 @@ window.IB = window.IB || {};
       return;
     }
 
+    if (holdLive) {          // base 还没补上这一笔：先留着旧内容，等 base 画完再清
+      dirtyLive = false;
+      return;
+    }
     lctx.setTransform(1, 0, 0, 1, 0, 0);
     lctx.clearRect(0, 0, live.width, live.height);
     lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
     if (t.drawOverlay) t.drawOverlay(lctx, s);
     liveSeq = snap ? snap.seq : -1;
-    liveN = snap ? snap.n : 0;
+    liveN = snap ? snap.n - 1 : -1;
     liveVk = vk;
     dirtyLive = false;
     R.liveMs = U.now() - t0;
@@ -470,6 +499,20 @@ window.IB = window.IB || {};
 
   R.invalidate = function () { dirtyBase = true; };
   R.invalidateLive = function () { dirtyLive = true; };
+
+  /* 清空 live 层并把增量状态归零（下一帧会整层重画一次 overlay） */
+  function clearLiveLayer() {
+    if (!lctx) return;
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.clearRect(0, 0, live.width, live.height);
+    liveSeq = -1; liveN = -1; liveVk = '';
+    dirtyLive = true;
+  }
+  R.clearLiveLayer = clearLiveLayer;
+
+  /* 提交时若必须整页重绘（隔离合成），先别清 live：
+     等下面这一帧真的把 base 画完了再清，中间不会出现「笔迹消失」的空帧。 */
+  R.holdLiveForBase = function () { holdLive = true; dirtyLive = true; };
 
   function loop(ts) {
     if (lastFrame) {
@@ -482,7 +525,12 @@ window.IB = window.IB || {};
       }
     }
     lastFrame = ts;
-    if (dirtyBase) R.renderBaseNow();
+    if (dirtyBase) {
+      R.renderBaseNow();
+      if (holdLive) { holdLive = false; clearLiveLayer(); }
+    } else if (holdLive) {
+      holdLive = false; clearLiveLayer();   // 兜底：别让旧笔迹粘在 live 上
+    }
     if (dirtyLive) R.renderLiveNow();
     requestAnimationFrame(loop);
   }
@@ -497,7 +545,7 @@ window.IB = window.IB || {};
     const s = R.view.scale;
     const viewRect = R.visibleDocRect();
     const iso = !layer || layerNeedsIsolation(page, layer) || (layer.opacity != null && layer.opacity < 1);
-    if (iso || !rect || !strokes.length) { R.invalidate(); R.invalidateLive(); return; }
+    if (iso || !rect || !strokes.length) { R.invalidate(); R.invalidateLive(); return false; }
     const cull = { x: viewRect.x, y: viewRect.y, w: viewRect.w, h: viewRect.h };
     bctx.save();
     bctx.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
@@ -512,6 +560,7 @@ window.IB = window.IB || {};
     }
     bctx.restore();
     R.invalidateLive();
+    return true;
   };
 
   /* 把某一页画到离屏 canvas（导出 PNG / PDF / 缩略图都走这里） */

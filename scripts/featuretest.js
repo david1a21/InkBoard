@@ -459,3 +459,140 @@ IB.__ft.stepPages = async function () {
   };
   return IB.__ft.r4;
 };
+
+/* ================= 第五段：书写时的实时层（不能只在抬笔后才出现） ================= */
+IB.__ft.stepLive = async function () {
+  const H = __ftHelpers();
+  const ok = H.ok;
+  try {
+    IB.app.newDoc();
+    IB.tools.setTool('pen');
+    IB.doc.doc.settings.sizes.pen = 8;
+    IB.render.invalidate();
+    await H.wait(320);
+
+    const board = document.getElementById('board');
+    const br = board.getBoundingClientRect();
+    const live = document.getElementById('live');
+    const base = document.getElementById('base');
+    const alphaCount = function (cv) {
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
+      return n;
+    };
+    const darkCount = function (cv) {
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 8 && (d[i] + d[i + 1] + d[i + 2]) / 3 < 120) n++;
+      return n;
+    };
+    const fire = function (type, x, y, extra) {
+      board.dispatchEvent(new PointerEvent(type, Object.assign({
+        bubbles: true, cancelable: true, pointerId: 71, pointerType: 'mouse', isPrimary: true,
+        pressure: 0.55, buttons: 1, clientX: br.left + x, clientY: br.top + y
+      }, extra || {})));
+    };
+
+    const baseDark0 = darkCount(base);
+    fire('pointerdown', 420, 330);
+    for (let i = 1; i <= 30; i++) { fire('pointermove', 420 + i * 7, 330 + Math.sin(i / 5) * 26); await H.raf(); }
+    await H.wait(50);
+    const n1 = alphaCount(live);
+    for (let i = 31; i <= 60; i++) { fire('pointermove', 420 + i * 7, 330 + Math.sin(i / 5) * 26); await H.raf(); }
+    await H.wait(50);
+    const n2 = alphaCount(live);
+
+    ok('不抬笔就能在实时层看到笔迹', n1 > 40, { livePx: n1 });
+    ok('继续写时实时层持续增长（不是只画了开头）', n2 > n1 * 1.6, { n1: n1, n2: n2 });
+    ok('书写中 base 还没被改动', darkCount(base) === baseDark0, { before: baseDark0, now: darkCount(base) });
+
+    // 抬笔：不能出现「哪里都看不到这一笔」的空帧
+    const darkBefore = darkCount(base);
+    fire('pointerup', 420 + 60 * 7, 330, { buttons: 0, pressure: 0.05 });
+    const darkRightAfter = darkCount(base);
+    const liveRightAfter = alphaCount(live);
+    ok('抬笔后笔迹立刻在画布上可见（无空帧）', (darkRightAfter - darkBefore) > 100 || liveRightAfter > 40,
+      { delta: darkRightAfter - darkBefore, livePx: liveRightAfter });
+    await H.wait(120);
+    ok('实时层随后清空，只留 base', alphaCount(live) === 0 && darkCount(base) > darkBefore,
+      { livePx: alphaCount(live), baseDark: darkCount(base) });
+
+    // 半透明笔（荧光笔）会让整层走隔离合成，提交时是「整页重绘」路径 ——
+    // 这条路径以前会先清 live 再等下一帧重画 base，中间空一帧（就是「闪一下」）。
+    IB.tools.setTool('highlighter');
+    IB.render.fitPage(0);
+    await H.wait(150);
+    const bctxIso = base.getContext('2d');
+    const snap0 = bctxIso.getImageData(0, 0, base.width, base.height).data;
+    const diffCount = function () {
+      const d = bctxIso.getImageData(0, 0, base.width, base.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (Math.abs(d[i] - snap0[i]) > 10 || Math.abs(d[i + 1] - snap0[i + 1]) > 10 || Math.abs(d[i + 2] - snap0[i + 2]) > 10) n++;
+      }
+      return n;
+    };
+    fire('pointerdown', 500, 600);
+    for (let i = 1; i <= 24; i++) { fire('pointermove', 500 + i * 9, 600); await H.raf(); }
+    fire('pointerup', 500 + 24 * 9, 600, { buttons: 0, pressure: 0.05 });
+    const liveIso = alphaCount(live);
+    const diffIso1 = diffCount();
+    ok('荧光笔这种隔离合成分支抬笔也不空帧', liveIso > 40 || diffIso1 > 100,
+      { livePx: liveIso, baseDiff: diffIso1 });
+    await H.wait(140);
+    const diffIso2 = diffCount();
+    ok('隔离合成分支最终落在 base 上', alphaCount(live) === 0 && diffIso2 > 100,
+      { livePx: alphaCount(live), baseDiff: diffIso2 });
+    IB.tools.setTool('pen');
+
+    // 滚轮一次缩放不能把视图甩飞（触控板惯性 deltaY 会很大）
+    IB.render.fitPage(0);
+    await H.wait(150);
+    const s0 = IB.render.view.scale;
+    board.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, ctrlKey: true, deltaY: -600,
+      clientX: br.left + 600, clientY: br.top + 400
+    }));
+    await H.wait(120);
+    const s1 = IB.render.view.scale;
+    ok('滚轮单次放大不超过 1.75 倍', s1 / s0 <= 1.76, { from: +s0.toFixed(3), to: +s1.toFixed(3) });
+
+    // 放大到空白处会自动把页面拉回视口
+    IB.render.fitPage(0);
+    await H.wait(120);
+    IB.render.view.x = 99999; IB.render.view.y = 99999;
+    IB.render.invalidate();
+    IB.render.setZoom(8, { x: 600, y: 400 });
+    await H.wait(180);
+    const vr = IB.render.visibleDocRect();
+    const pr = IB.render.pageRects[0];
+    const hit = !(vr.y + vr.h < pr.y || vr.y > pr.y + pr.h || vr.x + vr.w < pr.x || vr.x > pr.x + pr.w);
+    ok('放大后视口里一定还有纸（不会只剩背景）', hit,
+      { vr: { x: Math.round(vr.x), y: Math.round(vr.y), w: Math.round(vr.w), h: Math.round(vr.h) } });
+
+    // 形状识别默认关闭，开关能关能开
+    ok('新文档默认不自动规整直线', IB.doc.doc.settings.shapeRecognize === false);
+    IB.render.fitPage(0);
+    await H.wait(200);
+    IB.doc.setSetting('shapeRecognize', true);
+    IB.tools.setTool('pen');
+    fire('pointerdown', 300, 500);
+    for (let i = 1; i <= 26; i++) { fire('pointermove', 300 + i * 10, 500 + Math.sin(i * 1.7) * 2.2); await H.raf(); }
+    fire('pointerup', 560, 500, { buttons: 0, pressure: 0.05 });
+    await H.wait(200);
+    const lid = IB.doc.activeLayerId;
+    const last = (IB.doc.doc.pages[0].ink[lid] || []).slice(-1)[0];
+    ok('打开开关后直线会被规整', !!last && last.shape === 'line', last ? last.shape : null);
+    IB.doc.setSetting('shapeRecognize', false);
+    IB.render.fitPage(0);
+    await H.wait(120);
+  } catch (e) {
+    H.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
+  }
+  IB.__ft.r5 = {
+    summary: H.checks.filter(function (c) { return c.pass; }).length + '/' + H.checks.length + ' 通过',
+    checks: H.checks, errors: H.errors
+  };
+  return IB.__ft.r5;
+};

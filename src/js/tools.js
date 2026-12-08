@@ -442,7 +442,8 @@ window.IB = window.IB || {};
     const pageIdx = IB.doc.pageIndex;
     const layerId = IB.doc.activeLayerId;
     IB.doc.addStrokes(pageIdx, layerId, strokes, { incremental: true });
-    IB.render.afterStrokeCommit(pageIdx, layerId, strokes);
+    const drawn = IB.render.afterStrokeCommit(pageIdx, layerId, strokes);
+    if (drawn === false && IB.render.holdLiveForBase) IB.render.holdLiveForBase();
     IB.render.invalidateLive();
     IB.doc.scheduleSave();
   }
@@ -774,7 +775,9 @@ window.IB = window.IB || {};
     const r = rect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
     if (e.ctrlKey || e.metaKey) {
-      const factor = Math.exp(-e.deltaY * 0.012);
+      // 限幅：触控板惯性 / 鼠标一格 120 都可能让指数爆掉（一次 ×4），
+      // 视图会被甩到空白处，看起来就是「放大到一定程度画面全没了」。
+      const factor = U.clamp(Math.exp(-e.deltaY * 0.012), 0.62, 1.7);
       IB.render.zoomAt(px, py, factor);
     } else if (e.shiftKey) {
       IB.render.panBy(-e.deltaY, 0);
