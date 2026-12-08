@@ -37,7 +37,7 @@ jobs:
   # 2) macOS：同一台 arm64 runner 上双架构出包（dmg + zip，未签名）
   build-mac:
     needs: verify
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
