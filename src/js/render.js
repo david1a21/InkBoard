@@ -313,6 +313,16 @@ window.IB = window.IB || {};
     }
   }
 
+  /* 颜色亮度（0~1），用来决定背景上叠不叠光晕 */
+  function luminance(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return 0.1;
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+  R.luminance = luminance;
+
   /* ---------------- base 渲染 ---------------- */
   R.renderBaseNow = function () {
     if (!IB.doc.doc) return;
@@ -324,15 +334,19 @@ window.IB = window.IB || {};
 
     bctx.setTransform(1, 0, 0, 1, 0, 0);
     bctx.clearRect(0, 0, base.width, base.height);
-    bctx.fillStyle = '#12141A';
+    const bg = (doc.settings && doc.settings.bgColor) || '#12141A';
+    bctx.fillStyle = bg;
     bctx.fillRect(0, 0, base.width, base.height);
 
-    // 纸下柔和光晕
-    const grad = bctx.createRadialGradient(base.width / 2, base.height * 0.45, 0, base.width / 2, base.height * 0.45, Math.max(base.width, base.height) * 0.75);
-    grad.addColorStop(0, 'rgba(80,110,180,0.10)');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    bctx.fillStyle = grad;
-    bctx.fillRect(0, 0, base.width, base.height);
+    // 深色底才加一层冷色光晕；浅色底加了会发灰
+    if (luminance(bg) < 0.45) {
+      const grad = bctx.createRadialGradient(base.width / 2, base.height * 0.45, 0, base.width / 2, base.height * 0.45, Math.max(base.width, base.height) * 0.75);
+      grad.addColorStop(0, 'rgba(80,110,180,0.10)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      bctx.fillStyle = grad;
+      bctx.fillRect(0, 0, base.width, base.height);
+    }
+    R.bgNow = bg;
 
     bctx.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
 
@@ -471,8 +485,8 @@ window.IB = window.IB || {};
     R.invalidateLive();
   };
 
-  /* 导出当前页为 PNG dataURL（给定缩放） */
-  R.exportPagePNG = function (idx, scale) {
+  /* 把某一页画到离屏 canvas（导出 PNG / PDF / 缩略图都走这里） */
+  R.renderPageCanvas = function (idx, scale) {
     const page = IB.doc.doc.pages[idx];
     const doc = IB.doc.doc;
     const s = scale || 2;
@@ -501,6 +515,11 @@ window.IB = window.IB || {};
       ctx.drawImage(sc, 0, 0, page.w, page.h);
       ctx.globalAlpha = 1;
     }
-    return c.toDataURL('image/png');
+    return c;
+  };
+
+  /* 导出当前页为 PNG dataURL（给定缩放） */
+  R.exportPagePNG = function (idx, scale) {
+    return R.renderPageCanvas(idx, scale).toDataURL('image/png');
   };
 })(window.IB);

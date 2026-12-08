@@ -1,0 +1,128 @@
+/* InkBoard - export.js
+ * 导出：单页/整本 → PNG、PDF。
+ * PDF 不依赖任何第三方库：每页先离屏渲染成 JPEG，再按 PDF 规范手写对象表
+ * （Catalog / Pages / Page / Contents / Image(DCTDecode)），最后补 xref。
+ * 好处是矢量笔迹以高分辨率位图进 PDF，任何阅读器都能打开，不会缺字体、不会变形。
+ */
+window.IB = window.IB || {};
+(function (IB) {
+  'use strict';
+  const U = IB.util;
+  const X = (IB.exporter = {});
+
+  /* 文档像素 → PDF 点（pt）。
+     普通页按 150dpi 设计（1240px ≈ A4 595pt），PDF 底图页是 pt × 1.6。 */
+  X.pagePoints = function (page) {
+    const isPdf = page.bg && page.bg.type === 'pdf';
+    const k = isPdf ? 1 / 1.6 : 72 / 150;
+    return { w: Math.round(page.w * k * 100) / 100, h: Math.round(page.h * k * 100) / 100 };
+  };
+
+  /* 一页 → JPEG 字节 */
+  function pageJpeg(idx, scale, quality) {
+    const cv = IB.render.renderPageCanvas(idx, scale || 2);
+    const dataUrl = cv.toDataURL('image/jpeg', quality == null ? 0.92 : quality);
+    return { b64: dataUrl.split(',')[1] || '', w: cv.width, h: cv.height };
+  }
+
+  /* 把若干页打包成 PDF，返回 Uint8Array */
+  X.buildPdf = function (indices, opts) {
+    opts = opts || {};
+    const doc = IB.doc.doc;
+    const enc = function (str) {                    // 结构部分按 latin1 写字节
+      const out = new Uint8Array(str.length);
+      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 0xff;
+      return out;
+    };
+    const chunks = [];
+    let offset = 0;
+    const push = function (part) {
+      const bytes = typeof part === 'string' ? enc(part) : part;
+      chunks.push(bytes);
+      offset += bytes.length;
+    };
+
+    const n = indices.length;
+    const objCount = 2 + n * 3;                     // 1 catalog + 1 pages + 每页 3 个对象
+    const objOffset = new Array(objCount + 1).fill(0);
+    const beginObj = function (num) { objOffset[num] = offset; push(num + ' 0 obj\n'); };
+
+    push('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
+
+    // 1: Catalog
+    beginObj(1);
+    push('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+    // 2: Pages
+    const kids = [];
+    for (let i = 0; i < n; i++) kids.push((3 + i * 3) + ' 0 R');
+    beginObj(2);
+    push('<< /Type /Pages /Count ' + n + ' /Kids [' + kids.join(' ') + '] >>\nendobj\n');
+
+    for (let i = 0; i < n; i++) {
+      const idx = indices[i];
+      const page = doc.pages[idx];
+      const pt = X.pagePoints(page);
+      const jpg = pageJpeg(idx, opts.scale || 2, opts.quality);
+      const imgNum = 3 + i * 3 + 2;
+      const contNum = 3 + i * 3 + 1;
+      const pageNum = 3 + i * 3;
+
+      // Page
+      beginObj(pageNum);
+      push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pt.w + ' ' + pt.h + ']' +
+        ' /Resources << /XObject << /Im0 ' + imgNum + ' 0 R >> /ProcSet [/PDF /ImageC] >>' +
+        ' /Contents ' + contNum + ' 0 R >>\nendobj\n');
+
+      // Contents：把图片铺满整页
+      const content = 'q\n' + pt.w + ' 0 0 ' + pt.h + ' 0 0 cm\n/Im0 Do\nQ\n';
+      beginObj(contNum);
+      push('<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
+
+      // Image（DCTDecode = 直接塞 JPEG）
+      const bytes = IB.storage.b64ToBytes(jpg.b64);
+      beginObj(imgNum);
+      push('<< /Type /XObject /Subtype /Image /Width ' + jpg.w + ' /Height ' + jpg.h +
+        ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + bytes.length + ' >>\nstream\n');
+      push(bytes);
+      push('\nendstream\nendobj\n');
+    }
+
+    // xref
+    const xrefAt = offset;
+    push('xref\n0 ' + (objCount + 1) + '\n0000000000 65535 f \n');
+    for (let i = 1; i <= objCount; i++) {
+      push(String(objOffset[i]).padStart(10, '0') + ' 00000 n \n');
+    }
+    push('trailer\n<< /Size ' + (objCount + 1) + ' /Root 1 0 R >>\nstartxref\n' + xrefAt + '\n%%EOF\n');
+
+    // 合并
+    let total = 0;
+    for (let i = 0; i < chunks.length; i++) total += chunks[i].length;
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (let i = 0; i < chunks.length; i++) { out.set(chunks[i], at); at += chunks[i].length; }
+    return out;
+  };
+
+  X.bytesToB64 = function (bytes) {
+    let bin = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return btoa(bin);
+  };
+
+  /* 页缩略图 dataURL（笔记本页面列表用） */
+  X.thumb = function (idx, width) {
+    const page = IB.doc.doc.pages[idx];
+    if (!page) return '';
+    const scale = Math.max(0.06, Math.min(0.3, (width || 150) / page.w));
+    try {
+      return IB.render.renderPageCanvas(idx, scale).toDataURL('image/jpeg', 0.72);
+    } catch (e) {
+      return '';
+    }
+  };
+})(window.IB);

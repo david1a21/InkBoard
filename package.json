@@ -1,7 +1,7 @@
 {
   "name": "inkboard",
   "productName": "InkBoard",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "InkBoard — 为手眼分离而生的数位板矢量手写笔记 (tablet-first vector ink notes with PDF annotation)",
   "main": "main.js",
   "author": {
@@ -18,7 +18,8 @@
     "dist:win": "electron-builder --win --publish never",
     "dist:linux": "electron-builder --linux --publish never",
     "dist:all": "electron-builder --mac --win --publish never",
-    "test:ink": "electron . --writetest --no-sandbox"
+    "test:ink": "electron . --writetest --no-sandbox",
+    "test:ui": "electron . --uitest --no-sandbox"
   },
   "devDependencies": {
     "electron": "^31.7.7",

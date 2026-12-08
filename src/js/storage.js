@@ -109,6 +109,29 @@ window.IB = window.IB || {};
     return Promise.resolve({ canceled: false });
   };
 
+  /* 保存二进制（PDF 等）：native 走主进程另存为 */
+  S.saveBytes = function (payload) {
+    if (S.native) return window.inkboard.saveBytes(payload);
+    const a = document.createElement('a');
+    a.href = 'data:application/octet-stream;base64,' + payload.b64;
+    a.download = payload.name || 'export.pdf';
+    a.click();
+    return Promise.resolve({ canceled: false, path: a.download });
+  };
+
+  /* 选一个文件夹（批量导出用）；浏览器里不支持 */
+  S.chooseDir = function () {
+    if (S.native) return window.inkboard.chooseDir();
+    return Promise.resolve({ canceled: true, web: true });
+  };
+
+  /* 往指定文件夹写一个文件 */
+  S.writeInto = function (payload) {
+    if (S.native) return window.inkboard.writeInto(payload);
+    S.saveBytes({ b64: payload.b64, name: payload.name });
+    return Promise.resolve({ ok: true });
+  };
+
   S.b64ToBytes = function (b64) {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);

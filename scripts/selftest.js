@@ -1,7 +1,10 @@
 /* scripts/selftest.js —— 在渲染进程里执行的功能自检（仅 --selftest 时注入） */
 (async () => {
   const out = { checks: [], errors: [] };
-  const stage = document.getElementById('stage');
+  const stage = document.getElementById('board') || document.getElementById('stage');
+  if (!stage) {
+    return { checks: [], errors: ['启动失败：' + (document.body.textContent || '').slice(0, 1200)] };
+  }
   const R = stage.getBoundingClientRect();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const raf = () => new Promise((r) => requestAnimationFrame(r));

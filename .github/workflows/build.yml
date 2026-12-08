@@ -39,6 +39,11 @@ jobs:
           xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --writetest /tmp/test.pdf --no-sandbox \
             --user-data-dir=/tmp/ink-writetest | tee /tmp/writetest.log
           grep -q '"summary": "12/12 通过"' /tmp/writetest.log
+      - name: Run UI / export / notebook test
+        run: |
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --uitest --no-sandbox \
+            --user-data-dir=/tmp/ink-uitest | tee /tmp/uitest.log
+          grep -q '"summary": "25/25 通过"' /tmp/uitest.log
       - name: Upload self-test screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -49,6 +54,9 @@ jobs:
             /tmp/ink-zoom.png
             /tmp/ink-pdftest.png
             /tmp/ink-writetest.png
+            /tmp/ink-ui-editor.png
+            /tmp/ink-ui-books.png
+            /tmp/ink-ui-export.png
           if-no-files-found: warn
 
   # 2) macOS：同一台 arm64 runner 上双架构出包（dmg + zip，未签名）

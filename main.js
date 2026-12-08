@@ -76,6 +76,9 @@ function createWindow() {
     try { win.webContents.send('app:flush'); } catch (_) { clearTimeout(timer); done(); }
   });
 
+  if (process.argv.includes('--dev')) {
+    win.webContents.on('console-message', (_e, level, message) => console.log('[renderer]', message));
+  }
   win.on('closed', () => { win = null; });
   win.webContents.on('context-menu', (e) => e.preventDefault());
 
@@ -100,6 +103,39 @@ function createWindow() {
         console.log('PDFTEST_SHOT ' + shot);
       } catch (e) {
         console.error('PDFTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 600);
+    });
+  }
+
+  // 界面 / 导出 / 笔记本链路验证：--uitest（仅开发用，中间过程会截图）
+  if (process.argv.includes('--uitest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      const grab = async (name) => {
+        const img = await win.webContents.capturePage();
+        const p = path.join(os.tmpdir(), name);
+        fs.writeFileSync(p, img.toPNG());
+        console.log('UITEST_SHOT ' + p);
+      };
+      try {
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'uitest.js'), 'utf8');
+        await win.webContents.executeJavaScript(code + '\nIB.__uitest.step1()', true);
+        await grab('ink-ui-editor.png');
+        await win.webContents.executeJavaScript('document.getElementById("bookDrawer").classList.add("open");IB.__uitest.stepBooks()', true);
+        await grab('ink-ui-books.png');
+        await win.webContents.executeJavaScript('document.getElementById("bookDrawer").classList.remove("open");IB.ui.showExport();true', true);
+        await new Promise((r) => setTimeout(r, 350));
+        await grab('ink-ui-export.png');
+        const res = await win.webContents.executeJavaScript('({ step1: IB.__uitest.r1, books: IB.__uitest.r2 })', true);
+        const all = [].concat(res.step1.checks, res.books.checks);
+        const errs = [].concat(res.step1.errors, res.books.errors);
+        console.log('UITEST_RESULT ' + JSON.stringify({
+          summary: all.filter((c) => c.pass).length + '/' + all.length + ' 通过',
+          checks: all, errors: errs
+        }, null, 2));
+      } catch (e) {
+        console.error('UITEST_ERR', e && e.stack || e);
       }
       setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 600);
     });
@@ -289,6 +325,31 @@ ipcMain.handle('file:open', async (_e, opts) => {
   return { canceled: false, path: p, name: path.basename(p), data: buf.toString('base64') };
 });
 
+ipcMain.handle('file:saveBytes', async (_e, payload) => {
+  const res = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(app.getPath('documents'), payload.name || 'InkBoard导出'),
+    filters: payload.filters || [{ name: 'PDF 文档', extensions: ['pdf'] }]
+  });
+  if (res.canceled || !res.filePath) return { canceled: true };
+  await fsp.writeFile(res.filePath, Buffer.from(String(payload.b64 || ''), 'base64'));
+  return { canceled: false, path: res.filePath };
+});
+
+ipcMain.handle('file:chooseDir', async () => {
+  const res = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+  if (res.canceled || !res.filePaths.length) return { canceled: true };
+  return { canceled: false, dir: res.filePaths[0] };
+});
+
+ipcMain.handle('file:writeInto', async (_e, payload) => {
+  const dir = payload.dir;
+  const name = String(payload.name || 'page.png').replace(/[\\/:*?"<>|]/g, '_');
+  await fsp.mkdir(dir, { recursive: true });
+  const file = path.join(dir, name);
+  await fsp.writeFile(file, Buffer.from(String(payload.b64 || ''), 'base64'));
+  return { ok: true, path: file };
+});
+
 ipcMain.handle('file:saveImage', async (_e, payload) => {
   const res = await dialog.showSaveDialog(win, {
     defaultPath: path.join(app.getPath('pictures'), payload.name || 'InkBoard-page.png'),
@@ -333,7 +394,9 @@ function buildMenu() {
         { label: '保存', accelerator: 'CmdOrCtrl+S', click: () => send('menu', 'save') },
         { type: 'separator' },
         { label: '导入 PDF…', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('menu', 'import-pdf') },
-        { label: '导出当前页 PNG…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('menu', 'export-png') },
+        { label: '导出…', accelerator: 'CmdOrCtrl+E', click: () => send('menu', 'export') },
+        { label: '导出全部页 PDF…', click: () => send('menu', 'export-pdf') },
+        { label: '导出当前页 PNG…', click: () => send('menu', 'export-png') },
         { type: 'separator' },
         { label: '历史备份…', click: () => send('menu', 'backups') },
         ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: '退出' }])
@@ -354,6 +417,9 @@ function buildMenu() {
         { label: '放大', accelerator: 'CmdOrCtrl+=', click: () => send('menu', 'zoom-in') },
         { label: '缩小', accelerator: 'CmdOrCtrl+-', click: () => send('menu', 'zoom-out') },
         { label: '适应页面', accelerator: 'CmdOrCtrl+0', click: () => send('menu', 'zoom-fit') },
+        { type: 'separator' },
+        { label: '笔记本与页面', accelerator: 'CmdOrCtrl+B', click: () => send('menu', 'notebooks') },
+        { label: '新建页面', accelerator: 'CmdOrCtrl+Shift+N', click: () => send('menu', 'new-page') },
         { type: 'separator' },
         { label: '上一页', accelerator: 'PageUp', click: () => send('menu', 'prev-page') },
         { label: '下一页', accelerator: 'PageDown', click: () => send('menu', 'next-page') },

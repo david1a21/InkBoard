@@ -31,7 +31,8 @@ window.IB = window.IB || {};
     color: '#22252C',
     markerColor: 'rgba(63,133,255,0.96)',
     highlighterColor: '#FFD84D',
-    showHud: true
+    showHud: true,
+    bgColor: '#12141A'        // 画布底色（纸张之外的那圈背景），可自定义
   };
 
   const D = (IB.doc = {
@@ -206,6 +207,7 @@ window.IB = window.IB || {};
         id: p.id || U.uid('pg'),
         w: p.w || d.paper.w,
         h: p.h || d.paper.h,
+        title: p.title || '',
         template: p.template || d.paper.template || 'blank',
         bg: p.bg || null,
         ink: {}
@@ -238,7 +240,7 @@ window.IB = window.IB || {};
   }
 
   function newPage(d) {
-    const page = { id: U.uid('pg'), w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {} };
+    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {} };
     d.layers.forEach(function (l) { page.ink[l.id] = []; });
     return page;
   }
@@ -451,6 +453,19 @@ window.IB = window.IB || {};
     D.touch();
     emit('change', { reason: 'page-remove' });
     return true;
+  };
+
+  D.renamePage = function (idx, title) {
+    const p = D.doc.pages[idx];
+    if (!p) return;
+    const before = p.title || '';
+    const apply = function () { p.title = title; emit('pages'); };
+    const revert = function () { p.title = before; emit('pages'); };
+    apply();
+    D.history.push({ label: '重命名页面', undo: revert, redo: apply });
+    D.touch();
+    D.scheduleSave();
+    emit('change', { reason: 'page-title' });
   };
 
   D.setPageTemplate = function (idx, template) {

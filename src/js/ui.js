@@ -23,6 +23,7 @@ window.IB = window.IB || {};
 
   UI.init = function () {
     buildSwatches();
+    buildBgRow();
     bindTools();
     bindTopbar();
     bindPanel();
@@ -33,11 +34,13 @@ window.IB = window.IB || {};
     UI.syncSettings();
     UI.updatePageInfo();
     UI.updateZoom();
+    UI.refreshBooks();
+    UI.renderPages();
 
     const flash = document.createElement('div');
     flash.className = 'shape-flash';
     flash.id = 'shapeFlash';
-    document.getElementById('stage').appendChild(flash);
+    (document.getElementById('board') || document.getElementById('stage')).appendChild(flash);
 
     setInterval(UI.tickHud, 260);
   };
@@ -74,6 +77,59 @@ window.IB = window.IB || {};
     IB.doc.touch();
     IB.doc.scheduleSave();
     UI.syncToolUI();
+  }
+
+  /* ---------------- 画布底色 ---------------- */
+  const BG_PRESETS = [
+    { c: '#12141A', n: '深夜' },
+    { c: '#1E2430', n: '石墨' },
+    { c: '#2A2F3A', n: '雾灰' },
+    { c: '#DDE3EC', n: '浅灰' },
+    { c: '#F2EEE3', n: '米白' },
+    { c: '#DFE9DC', n: '护眼' }
+  ];
+
+  function buildBgRow() {
+    const box = $('#bgRow');
+    if (!box) return;
+    box.innerHTML = '';
+    BG_PRESETS.forEach(function (p) {
+      const b = document.createElement('button');
+      b.className = 'bg-dot';
+      b.style.background = p.c;
+      b.dataset.color = p.c;
+      b.title = p.n + ' ' + p.c;
+      b.addEventListener('click', function () { setBgColor(p.c); });
+      box.appendChild(b);
+    });
+    const custom = document.createElement('label');
+    custom.className = 'bg-dot';
+    custom.title = '自定义底色';
+    custom.style.background = 'conic-gradient(#FF6B6B,#FFD84D,#4FD1A5,#5B8CFF,#B47CFF,#FF6B6B)';
+    const inp = document.createElement('input');
+    inp.type = 'color';
+    inp.id = 'bgColorInput';
+    inp.style.cssText = 'position:absolute;inset:0;opacity:0;cursor:pointer;';
+    inp.addEventListener('input', function (e) { setBgColor(e.target.value); });
+    custom.appendChild(inp);
+    box.appendChild(custom);
+  }
+
+  function setBgColor(c) {
+    IB.doc.setSetting('bgColor', c);
+    IB.render.invalidate();
+    syncBgRow();
+    const st = document.getElementById('stage');
+    if (st) st.style.background = c;
+  }
+
+  function syncBgRow() {
+    const cur = (IB.doc.doc.settings.bgColor || '#12141A').toLowerCase();
+    $$('#bgRow .bg-dot').forEach(function (b) {
+      b.classList.toggle('active', (b.dataset.color || '').toLowerCase() === cur);
+    });
+    const inp = $('#bgColorInput');
+    if (inp && /^#[0-9a-f]{6}$/i.test(cur)) inp.value = cur;
   }
 
   /* ---------------- 工具 ---------------- */
@@ -126,6 +182,16 @@ window.IB = window.IB || {};
     $('#btnFit').addEventListener('click', function () { IB.render.fitPage(IB.doc.pageIndex); });
     $('#btnPanel').addEventListener('click', function () { $('#panel').classList.toggle('hidden'); IB.tools.refreshRect(); });
     $('#btnImportPdf').addEventListener('click', importPdf);
+    $('#btnExport').addEventListener('click', showExport);
+    $('#btnExportAll').addEventListener('click', showExport);
+    $('#btnBooks').addEventListener('click', function () {
+      const d = $('#bookDrawer');
+      const open = d.classList.toggle('open');
+      if (open) UI.refreshBooks();
+    });
+    $('#btnBookClose').addEventListener('click', function () { $('#bookDrawer').classList.remove('open'); });
+    $('#btnNewBook').addEventListener('click', function () { IB.app.newNotebook(); });
+    $('#btnAddPage2').addEventListener('click', function () { addPageAfterCurrent(); });
     $('#docTitle').addEventListener('change', function (e) {
       IB.doc.doc.title = e.target.value.trim() || '未命名笔记';
       IB.doc.touch();
@@ -193,10 +259,21 @@ window.IB = window.IB || {};
       $('#hud').classList.toggle('hidden', !e.target.checked);
     });
 
+    const pc = $('#paperColor');
+    if (pc) {
+      pc.addEventListener('input', function (e) {
+        IB.doc.doc.paper.color = e.target.value;
+        IB.doc.touch();
+        IB.doc.scheduleSave();
+        IB.render.invalidate();
+      });
+    }
+
     $('#btnBackups').addEventListener('click', showBackups);
     $('#btnExportDoc').addEventListener('click', exportDoc);
     $('#btnOpenDoc').addEventListener('click', openDoc);
-    $('#btnExportPng').addEventListener('click', exportPng);
+    const pngBtn = $('#btnExportPng');
+    if (pngBtn) pngBtn.addEventListener('click', exportPng);
     $('#modalClose').addEventListener('click', closeModal);
     $('#modalMask').addEventListener('click', function (e) { if (e.target.id === 'modalMask') closeModal(); });
   }
@@ -214,6 +291,8 @@ window.IB = window.IB || {};
     $('#shapeToggle').checked = !!s.shapeRecognize;
     $('#hudToggle').checked = s.showHud !== false;
     $('#hud').classList.toggle('hidden', s.showHud === false);
+    const pc = $('#paperColor');
+    if (pc && IB.doc.doc.paper.color) pc.value = IB.doc.doc.paper.color;
     UI.syncToolUI();
     UI.renderTemplates();
   };
@@ -453,6 +532,247 @@ window.IB = window.IB || {};
     });
   }
 
+  /* ---------------- 笔记本（抽屉） ---------------- */
+  UI.refreshBooks = async function () {
+    const box = $('#bookList');
+    if (!box) return;
+    let list = [];
+    try { list = await IB.storage.list(); } catch (_) { list = []; }
+    const curId = IB.doc.doc ? IB.doc.doc.id : '';
+    box.innerHTML = '';
+    if (!list.length) {
+      box.innerHTML = '<p class="hint" style="padding:10px">还没有笔记本，点右上角的 + 建一个。</p>';
+    }
+    list.forEach(function (b) {
+      const row = document.createElement('div');
+      row.className = 'book-row' + (b.id === curId ? ' active' : '');
+      const when = b.updatedAt ? relTime(b.updatedAt) : '';
+      row.innerHTML = '<span class="bk-ic"></span>' +
+        '<span class="bk-main"><span class="bk-name">' + escapeHtml(b.title || '未命名笔记') + '</span>' +
+        '<span class="bk-meta">' + (b.pages || 0) + ' 页 · ' + when + '</span></span>' +
+        '<span class="bk-act">' +
+        '<button class="mini-btn" data-act="rename" title="重命名">✎</button>' +
+        '<button class="mini-btn" data-act="del" title="删除">🗑</button>' +
+        '</span>';
+      row.addEventListener('click', function (e) {
+        const act = e.target.closest('[data-act]');
+        if (act && act.dataset.act === 'rename') { e.stopPropagation(); renameBook(b); return; }
+        if (act && act.dataset.act === 'del') { e.stopPropagation(); deleteBook(b); return; }
+        if (b.id === curId) { $('#bookDrawer').classList.remove('open'); return; }
+        IB.app.openNotebook(b.id);
+      });
+      box.appendChild(row);
+    });
+  };
+
+  function renameBook(b) {
+    UI.promptModal('重命名笔记本', b.title || '未命名笔记', async function (v) {
+      if (!v) return;
+      if (b.id === IB.doc.doc.id) {
+        IB.doc.doc.title = v;
+        $('#docTitle').value = v;
+        IB.doc.touch();
+        await IB.doc.saveNow('rename');
+      } else {
+        const data = await IB.storage.load(b.id);
+        if (!data) return;
+        data.title = v;
+        data.updatedAt = Date.now();
+        await IB.storage.save(data);
+      }
+      UI.refreshBooks();
+      UI.toast('已重命名为「' + v + '」');
+    });
+  }
+
+  function deleteBook(b) {
+    const cur = b.id === IB.doc.doc.id;
+    openModal('删除笔记本', '<p>确定删除「' + escapeHtml(b.title || '未命名笔记') + '」？</p>' +
+      '<p class="hint">这本笔记本里的所有页面和笔迹会一起删掉，历史备份仍保留在数据目录里。</p>' +
+      '<div class="row-btns"><button class="ghost-btn" data-del="no">取消</button>' +
+      '<button class="ghost-btn danger" data-del="yes">删除</button></div>');
+    $$('#modalBody [data-del]').forEach(function (btn) {
+      btn.onclick = async function () {
+        closeModal();
+        if (btn.dataset.del !== 'yes') return;
+        await IB.storage.remove(b.id);
+        UI.toast('已删除「' + (b.title || '未命名笔记') + '」');
+        if (cur) {
+          const rest = await IB.storage.list();
+          if (rest && rest.length) await IB.app.openNotebook(rest[0].id);
+          else IB.app.newNotebook();
+        } else {
+          UI.refreshBooks();
+        }
+      };
+    });
+  }
+
+  /* ---------------- 页面缩略条 ---------------- */
+  const thumbCache = new Map();
+
+  function inkCount(p) {
+    let n = 0;
+    const keys = Object.keys(p.ink || {});
+    for (let i = 0; i < keys.length; i++) n += (p.ink[keys[i]] || []).length;
+    return n;
+  }
+
+  function relTime(ts) {
+    const d = Date.now() - ts;
+    if (d < 60e3) return '刚刚';
+    if (d < 3600e3) return Math.floor(d / 60e3) + ' 分钟前';
+    if (d < 86400e3) return Math.floor(d / 3600e3) + ' 小时前';
+    const dt = new Date(ts);
+    return (dt.getMonth() + 1) + '月' + dt.getDate() + '日';
+  }
+
+  UI.renderPages = function () {
+    const box = $('#pageList');
+    if (!box) return;
+    const doc = IB.doc.doc;
+    if (!doc) return;
+    box.innerHTML = '';
+    doc.pages.forEach(function (p, i) {
+      const card = document.createElement('button');
+      card.className = 'page-card' + (i === IB.doc.pageIndex ? ' active' : '');
+      card.dataset.idx = i;
+      card.title = (p.title || '第 ' + (i + 1) + ' 页') + '（双击改名）';
+      card.innerHTML = '<img alt="" />' +
+        (p.title ? '<span class="pc-title">' + escapeHtml(p.title) + '</span>' : '') +
+        '<span class="pc-num">' + (i + 1) + '</span>' +
+        (doc.pages.length > 1 ? '<span class="pc-del" title="删除本页">×</span>' : '');
+      card.addEventListener('click', function (e) {
+        if (e.target.closest('.pc-del')) {
+          e.stopPropagation();
+          if (doc.pages.length <= 1) { UI.toast('至少保留一页'); return; }
+          IB.doc.removePage(i);
+          UI.updatePageInfo();
+          UI.renderPages();
+          return;
+        }
+        goPage(i);
+      });
+      card.addEventListener('dblclick', function () {
+        UI.promptModal('页面标题', p.title || ('第 ' + (i + 1) + ' 页'), function (v) {
+          IB.doc.renamePage(i, v || '');
+          UI.renderPages();
+        });
+      });
+      box.appendChild(card);
+    });
+
+    const add = document.createElement('button');
+    add.className = 'page-add';
+    add.textContent = '+';
+    add.title = '新建页面';
+    add.addEventListener('click', addPageAfterCurrent);
+    box.appendChild(add);
+
+    // 缩略图：缓存命中直接塞，否则排队渲染，避免一次卡住主线程
+    let qi = 0;
+    const cards = Array.prototype.slice.call(box.querySelectorAll('.page-card'));
+    function step() {
+      if (qi >= cards.length) return;
+      const card = cards[qi];
+      const idx = Number(card.dataset.idx);
+      const p = doc.pages[idx];
+      if (!p) { qi++; setTimeout(step, 0); return; }
+      const key = p.id + '@' + inkCount(p) + '@' + (p.template || '');
+      const img = card.querySelector('img');
+      const hit = thumbCache.get(key);
+      if (hit) { img.src = hit; qi++; setTimeout(step, 0); return; }
+      try {
+        const url = IB.exporter ? IB.exporter.thumb(idx, 132) : '';
+        if (url) { thumbCache.set(key, url); img.src = url; }
+      } catch (_) { }
+      qi++;
+      setTimeout(step, 16);
+    }
+    setTimeout(step, 0);
+
+    const cur = box.querySelector('.page-card.active');
+    if (cur && cur.scrollIntoView) {
+      try { cur.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) { }
+    }
+  };
+
+  function addPageAfterCurrent() {
+    IB.doc.addPage(IB.doc.pageIndex);
+    goPage(IB.doc.pageIndex + 1);
+    UI.renderPages();
+  }
+  UI.addPageAfterCurrent = addPageAfterCurrent;
+
+  /* ---------------- 导出 ---------------- */
+  function showExport() {
+    const doc = IB.doc.doc;
+    const pageName = doc.pages[IB.doc.pageIndex].title || ('第 ' + (IB.doc.pageIndex + 1) + ' 页');
+    openModal('导出', 
+      '<p class="hint">当前笔记本「' + escapeHtml(doc.title) + '」共 ' + doc.pages.length + ' 页。PDF 会把笔迹按 2 倍分辨率栅格化，任何设备都能打开。</p>' +
+      '<div class="export-grid">' +
+      '<button class="export-card" data-x="png-one"><b>PNG · 当前页</b><small>' + escapeHtml(pageName) + '</small></button>' +
+      '<button class="export-card" data-x="png-all"><b>PNG · 全部页</b><small>选一个文件夹，逐页写出</small></button>' +
+      '<button class="export-card" data-x="pdf-one"><b>PDF · 当前页</b><small>单页 PDF</small></button>' +
+      '<button class="export-card" data-x="pdf-all"><b>PDF · 全部页</b><small>整本合成一个 PDF</small></button>' +
+      '</div>');
+    $$('#modalBody [data-x]').forEach(function (b) {
+      b.addEventListener('click', function () { closeModal(); runExport(b.dataset.x); });
+    });
+  }
+  UI.showExport = showExport;
+
+  async function runExport(kind) {
+    const doc = IB.doc.doc;
+    const all = kind.endsWith('-all');
+    const indices = all ? doc.pages.map(function (_, i) { return i; }) : [IB.doc.pageIndex];
+    const base = (doc.title || 'InkBoard笔记').replace(/[\\/:*?"<>|]/g, '_');
+
+    if (kind.startsWith('png')) {
+      if (!all) {
+        await exportPng();
+        return;
+      }
+      const dir = await IB.storage.chooseDir();
+      if (!dir || dir.canceled) { UI.toast('已取消'); return; }
+      UI.toast('正在导出 ' + indices.length + ' 张 PNG…', 6000);
+      let done = 0;
+      for (let i = 0; i < indices.length; i++) {
+        const idx = indices[i];
+        const cv = IB.render.renderPageCanvas(idx, 2);
+        const b64 = String(cv.toDataURL('image/png')).split(',')[1] || '';
+        const nm = base + '-' + String(idx + 1).padStart(2, '0') + '.png';
+        await IB.storage.writeInto({ dir: dir.dir, name: nm, b64: b64 });
+        done++;
+        if (i % 3 === 0) await new Promise(function (r) { setTimeout(r, 0); });
+      }
+      UI.toast('已导出 ' + done + ' 张 PNG 到所选文件夹', 4000);
+      return;
+    }
+
+    // PDF
+    UI.toast('正在生成 PDF…', 6000);
+    await new Promise(function (r) { setTimeout(r, 30); });
+    let bytes;
+    try {
+      bytes = IB.exporter.buildPdf(indices, { scale: 2, quality: 0.92 });
+    } catch (e) {
+      console.error(e);
+      UI.toast('PDF 生成失败：' + e.message, 4000);
+      return;
+    }
+    const b64 = IB.exporter.bytesToB64(bytes);
+    const res = await IB.storage.saveBytes({
+      b64: b64,
+      name: (all ? base : base + '-' + (IB.doc.pageIndex + 1)) + '.pdf',
+      filters: [{ name: 'PDF 文档', extensions: ['pdf'] }]
+    });
+    if (res && res.canceled) { UI.toast('已取消'); return; }
+    const kb = Math.round(bytes.length / 1024);
+    UI.toast('已导出 PDF（' + indices.length + ' 页 · ' + kb + ' KB）', 4200);
+  }
+  UI.runExport = runExport;
+
   /* ---------------- 快捷键 ---------------- */
   function bindKeys() {
     document.addEventListener('keydown', function (e) {
@@ -468,6 +788,8 @@ window.IB = window.IB || {};
       }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); IB.doc.history.redo(); return; }
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); IB.doc.saveNow('manual').then(function () { UI.toast('已保存'); }); return; }
+      if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); $('#bookDrawer').classList.toggle('open'); UI.refreshBooks(); return; }
+      if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport(); return; }
       if (mod && e.key === '0') { e.preventDefault(); IB.render.fitPage(IB.doc.pageIndex); return; }
       if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25); return; }
       if (mod && e.key === '-') { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8); return; }
@@ -515,8 +837,14 @@ window.IB = window.IB || {};
     IB.doc.on('invalidate', function () { IB.render.invalidate(); });
     IB.doc.on('view', function () { UI.updateZoom(); });
     IB.doc.on('layers', function () { UI.renderLayers(); });
-    IB.doc.on('pages', function () { UI.updatePageInfo(); });
-    IB.doc.on('settings', function () { UI.syncSettings(); });
+    IB.doc.on('pages', function () { UI.updatePageInfo(); UI.renderPages(); });
+    IB.doc.on('settings', function () {
+      UI.syncSettings();
+      syncBgRow();
+      const st = document.getElementById('stage');
+      if (st && IB.doc.doc) st.style.background = IB.doc.doc.settings.bgColor || '#12141A';
+      IB.render.invalidate();
+    });
     IB.doc.on('history', function () {
       $('#btnUndo').disabled = !IB.doc.history.canUndo();
       $('#btnRedo').disabled = !IB.doc.history.canRedo();
@@ -542,7 +870,10 @@ window.IB = window.IB || {};
       el.classList.add('error');
       el.querySelector('span').textContent = '保存失败';
     });
-    IB.doc.on('change', function () { UI.updatePageInfo(); });
+    IB.doc.on('change', function (ev) {
+      UI.updatePageInfo();
+      if (ev && (ev.reason === 'page' || ev.reason === 'page-add' || ev.reason === 'page-remove')) UI.renderPages();
+    });
   }
 
   UI.refreshAll = function () {
@@ -550,6 +881,11 @@ window.IB = window.IB || {};
     UI.syncSettings();
     UI.updatePageInfo();
     UI.updateZoom();
+    syncBgRow();
+    const st = document.getElementById('stage');
+    if (st && IB.doc.doc) st.style.background = IB.doc.doc.settings.bgColor || '#12141A';
+    UI.renderPages();
+    UI.refreshBooks();
     $('#btnUndo').disabled = !IB.doc.history.canUndo();
     $('#btnRedo').disabled = !IB.doc.history.canRedo();
   };
@@ -572,6 +908,10 @@ window.IB = window.IB || {};
       case 'prev-page': goPage(IB.doc.pageIndex - 1); break;
       case 'next-page': goPage(IB.doc.pageIndex + 1); break;
       case 'settings': $('#panel').classList.remove('hidden'); break;
+      case 'export': showExport(); break;
+      case 'export-pdf': runExport('pdf-all'); break;
+      case 'notebooks': $('#bookDrawer').classList.toggle('open'); UI.refreshBooks(); break;
+      case 'new-page': addPageAfterCurrent(); break;
     }
   };
 })(window.IB);

@@ -23,7 +23,7 @@
 
     // 2. 渲染 + 输入 + 界面
     IB.render.init(document.getElementById('base'), document.getElementById('live'));
-    IB.tools.init(document.getElementById('stage'));
+    IB.tools.init(document.getElementById('board') || document.getElementById('stage'));
     IB.ui.init();
     IB.render.fitPage(0);
     IB.ui.refreshAll();
@@ -58,6 +58,45 @@
     setTimeout(function () {
       IB.ui.toast('B 钢笔 · E 橡皮 · L 套索 · 空格拖动画布 · ⌘Z 撤销', 4200);
     }, 700);
+  };
+
+  /* 打开另一个笔记本（就是另一个文档文件） */
+  App.openNotebook = async function (id) {
+    if (!id) return;
+    try {
+      if (IB.doc.dirty) await IB.doc.saveNow('switch');
+      const data = await IB.storage.load(id);
+      if (!data || !data.pages) { IB.ui.toast('这个笔记本读不出来'); return; }
+      IB.doc.hydrate(data);
+      IB.doc.pageIndex = 0;
+      IB.render.layout();
+      IB.render.fitPage(0);
+      IB.ui.refreshAll();
+      IB.doc.emit('invalidate');
+      try { localStorage.setItem('inkboard.lastId', id); } catch (_) { }
+      IB.ui.toast('已打开「' + (data.title || '未命名笔记') + '」');
+    } catch (e) {
+      console.error(e);
+      IB.ui.toast('打开失败：' + e.message, 4000);
+    }
+  };
+
+  /* 新建一个笔记本并切过去 */
+  App.newNotebook = async function (title) {
+    try {
+      if (IB.doc.doc && IB.doc.dirty) await IB.doc.saveNow('new-book');
+      const d = IB.doc.create({ title: title || '未命名笔记本' });
+      await IB.doc.saveNow('create');
+      IB.render.layout();
+      IB.render.fitPage(0);
+      IB.ui.refreshAll();
+      try { localStorage.setItem('inkboard.lastId', d.id); } catch (_) { }
+      IB.ui.toast('已新建笔记本，随时可以开始写');
+      return d;
+    } catch (e) {
+      console.error(e);
+      IB.ui.toast('新建失败：' + e.message, 4000);
+    }
   };
 
   App.newDoc = function () {
