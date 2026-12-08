@@ -388,18 +388,6 @@ window.IB = window.IB || {};
   };
 
   /* ---------------- live 渲染 ---------------- */
-  let liveBox = null; // 上一帧 overlay 占用区域（设备像素）
-
-  function toDevice(b) {
-    const s = R.view.scale, dpr = R.dpr;
-    return {
-      x: Math.floor((b.x * s + R.view.x) * dpr) - 4,
-      y: Math.floor((b.y * s + R.view.y) * dpr) - 4,
-      w: Math.ceil(b.w * s * dpr) + 8,
-      h: Math.ceil(b.h * s * dpr) + 8
-    };
-  }
-
   /* 实时层：优先「增量追加」——只把新增的那几段画上去，不清屏、不重建整条笔划。
      只有换笔/换视图/荧光笔/套索/橡皮预览时才整层重绘。 */
   let liveSeq = -1, liveN = 0, liveVk = '';
@@ -431,7 +419,6 @@ window.IB = window.IB || {};
     liveSeq = snap ? snap.seq : -1;
     liveN = snap ? snap.n : 0;
     liveVk = vk;
-    liveBox = null;
     dirtyLive = false;
     R.liveMs = U.now() - t0;
     if (R.liveMs > (R.liveMaxMs || 0)) R.liveMaxMs = R.liveMs;

@@ -292,10 +292,7 @@ window.IB = window.IB || {};
   }
 
   /* 事件时间戳与 performance.now() 同源，用它算「硬件事件 → 像素上屏」的真实延迟 */
-  function eventStamp(e, fallback) {
-    const ts = e && e.timeStamp;
-    return (typeof ts === 'number' && ts > 0 && ts <= fallback + 1) ? ts : fallback;
-  }
+
 
   function drawLiveSync() {
     if (!live) return;
