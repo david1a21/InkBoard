@@ -209,9 +209,10 @@ window.IB = window.IB || {};
     ctx.lineWidth = 1.1;
 
     if (tpl === 'line' || tpl === 'grid') {
+      const mx = p.showMargin ? Math.max(24, Math.min(p.margin || 96, rect.w * 0.4)) : 0;
       ctx.beginPath();
       for (let y = rect.y + spacing; y < rect.y + rect.h - 1; y += spacing) {
-        ctx.moveTo(rect.x + 1, Math.round(y) + 0.5);
+        ctx.moveTo(rect.x + (mx ? mx : 1), Math.round(y) + 0.5);
         ctx.lineTo(rect.x + rect.w - 1, Math.round(y) + 0.5);
       }
       if (tpl === 'grid') {
@@ -221,6 +222,17 @@ window.IB = window.IB || {};
         }
       }
       ctx.stroke();
+      // 单行本那种左侧页边线：一条淡淡的竖线，把「写的地方」和边栏分开
+      if (p.showMargin && (tpl === 'line' || tpl === 'grid')) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(214,122,122,0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.moveTo(Math.round(rect.x + mx) + 0.5, rect.y);
+        ctx.lineTo(Math.round(rect.x + mx) + 0.5, rect.y + rect.h);
+        ctx.stroke();
+        ctx.restore();
+      }
     } else if (tpl === 'dot') {
       const r = Math.max(0.9, spacing * 0.045);
       for (let y = rect.y + spacing; y < rect.y + rect.h; y += spacing) {
@@ -271,9 +283,12 @@ window.IB = window.IB || {};
   function drawPaper(ctx, rect) {
     const s = R.view.scale;
     ctx.save();
-    ctx.shadowColor = 'rgba(15,20,30,0.22)';
-    ctx.shadowBlur = 22 / s;
-    ctx.shadowOffsetY = 7 / s;
+    // 放大到 2.2 倍以上时纸张边缘基本在屏幕外，投影纯属浪费：跳过，滚动缩放更跟手
+    if (s <= 2.2) {
+      ctx.shadowColor = 'rgba(15,20,30,0.22)';
+      ctx.shadowBlur = 22 / s;
+      ctx.shadowOffsetY = 7 / s;
+    }
     ctx.fillStyle = IB.doc.doc.paper.color || '#FFFDF7';
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
     ctx.restore();

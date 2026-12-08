@@ -144,9 +144,28 @@ window.IB = window.IB || {};
   T.effectiveTool = function () { return tempTool || T.tool; };
 
   /* ---------------- 指针事件 ---------------- */
+  /* 落点是否在「界面控件」上（工具条、面板、页面条、抽屉、弹层…）。
+     这些元素在 #board 里面，事件会冒泡到画布；以前笔尖点按钮会被当成落笔：
+     既画了一个点，又把指针捕获抢走，按钮收不到 pointerup → 点不动。
+     用笔的人尤其吃亏（鼠标偶尔还能蒙对），所以这里必须挡掉。 */
+  const UI_SEL = '.toolbar, .hud, .titlebar, #panel, #pageStrip, .popover, .bookdrawer,' +
+    ' .modal-mask, .shape-flash, .textbar, .zen-exit, .pages, .booklist,' +
+    ' button, input, textarea, select, label, a, .switch, .range, .chip';
+  function onUI(e) {
+    const t = e.target;
+    if (!t || t.nodeType !== 1 || !t.closest) return false;
+    if (t.closest(UI_SEL)) return true;
+    // canvas 之外的任何东西都不该在这里起笔（保险）
+    return t !== stage && t !== baseEl() && t !== liveEl();
+  }
+  function baseEl() { return document.getElementById('base'); }
+  function liveEl() { return document.getElementById('live'); }
+
   function onDown(e) {
     if (e.pointerType === 'pen') T.penSeen = true;
     stageRect = null;
+
+    if (onUI(e)) return;          // 点在界面上：交给按钮/滑块自己处理
 
     if (e.pointerType === 'touch') { handleTouchDown(e); return; }
 

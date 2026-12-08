@@ -46,6 +46,7 @@ window.IB = window.IB || {};
     bindTopbar();
     bindPanel();
     bindPanelTabs();
+    bindSync();
     bindTextEditor();
     bindKeys();
     bindDocEvents();
@@ -487,6 +488,122 @@ window.IB = window.IB || {};
   }
   UI.applyUiPrefs = applyUiPrefs;
 
+  /* ---------------- 云同步 UI ---------------- */
+  function syncFill() {
+    const c = IB.cloud.cfg();
+    const set = function (sel, v) { const el = $(sel); if (el) el.value = v == null ? '' : v; };
+    set('#syncUrl', c.url);
+    set('#syncDir', c.dir || 'InkBoard');
+    set('#syncUser', c.username);
+    set('#syncPass', c.password);
+    const autoEl = $('#syncAuto');
+    if (autoEl) autoEl.checked = c.auto !== false;
+    paintSyncState(c);
+  }
+  UI.syncFill = syncFill;
+
+  function paintSyncState(c) {
+    const dot = $('#syncDot');
+    const btn = $('#btnSync');
+    const st = $('#syncStatus');
+    const on = !!(c.url && c.username);
+    if (dot) {
+      dot.className = 'sync-dot' + (on ? (c.lastMsg ? ' ok' : ' on') : '');
+      dot.title = on ? '云同步已开启' : '云同步未配置';
+    }
+    if (btn) btn.classList.toggle('sync-on', on);
+    if (st) {
+      if (!on) st.textContent = '未配置 · 笔记始终以本机为准，同步只是多一份备份和跨设备带回';
+      else if (c.lastAt) st.textContent = '上次同步：' + new Date(c.lastAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' · ' + (c.lastMsg || '');
+      else st.textContent = '已配置，点「立即同步」跑第一次';
+    }
+  }
+
+  UI.setSyncStatus = function (msg, ok) {
+    const st = $('#syncStatus');
+    if (st) { st.textContent = msg; st.classList.toggle('bad', !ok); }
+    const dot = $('#syncDot');
+    if (dot) dot.className = 'sync-dot ok' + (ok ? '' : ' bad');
+  };
+
+  function syncBusy(on) {
+    ['#btnSyncTest', '#btnSyncNow', '#btnSyncSave'].forEach(function (sel) {
+      const el = $(sel);
+      if (el) el.disabled = !!on;
+    });
+  }
+
+  let syncRunning = false;
+  async function doSync(manual) {
+    if (syncRunning) return;
+    const c = IB.cloud.save({
+      url: ($('#syncUrl') || {}).value || '',
+      dir: ($('#syncDir') || {}).value || 'InkBoard',
+      username: ($('#syncUser') || {}).value || '',
+      password: ($('#syncPass') || {}).value || '',
+      auto: !!($('#syncAuto') || {}).checked
+    });
+    if (!c.url) { UI.toast('先填服务器地址'); IB.selectTab && IB.selectTab('more'); return; }
+    syncRunning = true;
+    syncBusy(true);
+    UI.setSyncStatus('正在同步…', true);
+    const r = await IB.cloud.run(c);
+    syncRunning = false;
+    syncBusy(false);
+    UI.setSyncStatus(r.msg, r.ok);
+    paintSyncState(IB.cloud.cfg());
+    if (r.list && r.list.length) { UI.refreshBooks && UI.refreshBooks(); }
+    if (manual || !r.ok) UI.toast(r.ok ? '同步完成：' + r.msg : '同步没成功：' + r.msg, r.ok ? 3000 : 6000);
+  }
+  UI.doSync = doSync;
+
+  function bindSync() {
+    if (!IB.cloud) return;
+    syncFill();
+    const saveCfg = function () {
+      const c = IB.cloud.save({
+        url: ($('#syncUrl') || {}).value || '',
+        dir: ($('#syncDir') || {}).value || 'InkBoard',
+        username: ($('#syncUser') || {}).value || '',
+        password: ($('#syncPass') || {}).value || '',
+        auto: !!($('#syncAuto') || {}).checked
+      });
+      paintSyncState(c);
+      return c;
+    };
+    ['#syncUrl', '#syncDir', '#syncUser', '#syncPass'].forEach(function (sel) {
+      const el = $(sel);
+      if (el) el.addEventListener('change', saveCfg);
+    });
+    const autoEl = $('#syncAuto');
+    if (autoEl) autoEl.addEventListener('change', function () { saveCfg(); UI.toast(autoEl.checked ? '保存后会自动同步' : '已关闭自动同步'); });
+
+    const t = $('#btnSyncTest');
+    if (t) t.addEventListener('click', async function () {
+      syncBusy(true);
+      UI.setSyncStatus('正在连接…', true);
+      const c = saveCfg();
+      const r = await IB.cloud.test(c);
+      syncBusy(false);
+      UI.setSyncStatus(r.msg, r.ok);
+      UI.toast(r.ok ? r.msg : r.msg, r.ok ? 3000 : 6000);
+    });
+
+    const n = $('#btnSyncNow');
+    if (n) n.addEventListener('click', function () { doSync(true); });
+
+    const sv = $('#btnSyncSave');
+    if (sv) sv.addEventListener('click', function () { const c = saveCfg(); UI.toast(c.enabled ? '设置已保存' : '设置已保存（还差地址或账号）'); });
+
+    const top = $('#btnSync');
+    if (top) top.addEventListener('click', function () {
+      const c = IB.cloud.cfg();
+      if (!c.enabled) { IB.selectTab && IB.selectTab('more'); UI.toast('先在「资料」里填服务器和账号'); return; }
+      doSync(true);
+    });
+  }
+  UI.bindSync = bindSync;
+
   function bindPanel() {
     const chkStrip = $('#chkStrip');
     if (chkStrip) chkStrip.addEventListener('change', function () { UI.toggleStrip(!chkStrip.checked); });
@@ -511,6 +628,21 @@ window.IB = window.IB || {};
       IB.doc.removePage(IB.doc.pageIndex);
       UI.updatePageInfo();
     });
+
+    const spacing = $('#spacingSlider');
+    if (spacing) {
+      spacing.addEventListener('input', function (e) {
+        const v = parseInt(e.target.value, 10);
+        $('#spacingVal').textContent = v;
+        IB.doc.setPaper({ spacing: v }, '行距');
+      });
+    }
+    const margin = $('#marginToggle');
+    if (margin) {
+      margin.addEventListener('change', function (e) {
+        IB.doc.setPaper({ showMargin: e.target.checked }, e.target.checked ? '显示页边线' : '隐藏页边线');
+      });
+    }
 
     $('#curveSlider').addEventListener('input', function (e) {
       IB.doc.doc.settings.pressureCurve = parseFloat(e.target.value);
@@ -589,6 +721,14 @@ window.IB = window.IB || {};
     });
   };
 
+  UI.syncPaper = function () {
+    const p = (IB.doc.doc && IB.doc.doc.paper) || {};
+    const sp = $('#spacingSlider'), sv = $('#spacingVal'), mg = $('#marginToggle');
+    if (sp) sp.value = p.spacing || 46;
+    if (sv) sv.textContent = p.spacing || 46;
+    if (mg) mg.checked = !!p.showMargin;
+  };
+
   UI.syncSettings = function () {
     const s = IB.doc.doc.settings;
     $('#curveSlider').value = s.pressureCurve;
@@ -657,6 +797,7 @@ window.IB = window.IB || {};
   UI.renderTemplates = function () {
     const tpl = IB.doc.page() ? IB.doc.page().template : 'blank';
     $$('#templateGrid .tpl').forEach(function (b) { b.classList.toggle('active', b.dataset.tpl === tpl); });
+    IB.ui.syncPaper();
   };
 
   /* ---------------- 状态显示 ---------------- */
@@ -679,6 +820,8 @@ window.IB = window.IB || {};
   };
 
   UI.tickHud = function () {
+    const hud = $('#hud');
+    if (!hud || hud.classList.contains('hidden')) return;   // 关掉 HUD 就别白刷 DOM
     const t = IB.tools;
     const lat = t.latencyAvg;
     const el = $('#hudLatency');
@@ -982,26 +1125,42 @@ window.IB = window.IB || {};
     box.appendChild(add);
 
     // 缩略图：缓存命中直接塞，否则排队渲染，避免一次卡住主线程
+    // 页面条收起来时整段跳过——省下的这几百毫秒全给书写
+    if (document.body.classList.contains('no-strip')) {
+      const cur0 = box.querySelector('.page-card.active');
+      if (cur0 && cur0.scrollIntoView) { try { cur0.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) { } }
+      return;
+    }
     let qi = 0;
     const cards = Array.prototype.slice.call(box.querySelectorAll('.page-card'));
-    function step() {
-      if (qi >= cards.length) return;
-      const card = cards[qi];
-      const idx = Number(card.dataset.idx);
-      const p = doc.pages[idx];
-      if (!p) { qi++; setTimeout(step, 0); return; }
-      const key = p.id + '@' + inkCount(p) + '@' + (p.template || '');
-      const img = card.querySelector('img');
-      const hit = thumbCache.get(key);
-      if (hit) { img.src = hit; qi++; setTimeout(step, 0); return; }
-      try {
-        const url = IB.exporter ? IB.exporter.thumb(idx, 132) : '';
-        if (url) { thumbCache.set(key, url); img.src = url; }
-      } catch (_) { }
-      qi++;
-      setTimeout(step, 16);
+    const idle = typeof requestIdleCallback === 'function'
+      ? function (fn) { return requestIdleCallback(fn, { timeout: 220 }); }
+      : function (fn) { return setTimeout(fn, 16); };
+    function step(deadline) {
+      // 一次空闲窗口里尽量多画几张，直到快到点
+      while (qi < cards.length) {
+        if (deadline && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() < 4 && qi > 0) {
+          idle(step);
+          return;
+        }
+        const card = cards[qi];
+        const idx = Number(card.dataset.idx);
+        const p = doc.pages[idx];
+        if (!p) { qi++; continue; }
+        const key = p.id + '@' + inkCount(p) + '@' + (p.template || '') + '@' + (p.bg ? 1 : 0);
+        const img = card.querySelector('img');
+        const hit = thumbCache.get(key);
+        if (hit) { img.src = hit; qi++; continue; }
+        try {
+          const url = IB.exporter ? IB.exporter.thumb(idx, 132) : '';
+          if (url) { thumbCache.set(key, url); img.src = url; }
+        } catch (_) { }
+        qi++;
+        break;   // 画完一张就让出一次，保证书写不被顶住
+      }
+      if (qi < cards.length) idle(step);
     }
-    setTimeout(step, 0);
+    idle(step);
 
     const cur = box.querySelector('.page-card.active');
     if (cur && cur.scrollIntoView) {
@@ -1027,6 +1186,8 @@ window.IB = window.IB || {};
       '<button class="export-card" data-x="png-all"><b>PNG · 全部页</b><small>选一个文件夹，逐页写出</small></button>' +
       '<button class="export-card" data-x="pdf-one"><b>PDF · 当前页</b><small>单页 PDF</small></button>' +
       '<button class="export-card" data-x="pdf-all"><b>PDF · 全部页</b><small>整本合成一个 PDF</small></button>' +
+      '<button class="export-card" data-x="pptx-all"><b>PPTX · 全部页</b><small>每页一张幻灯片，按纸张比例铺满</small></button>' +
+      '<button class="export-card" data-x="pptx169-all"><b>PPTX · 16:9 放映</b><small>整本转成宽屏，页面居中不拉伸</small></button>' +
       '</div>');
     $$('#modalBody [data-x]').forEach(function (b) {
       b.addEventListener('click', function () { closeModal(); runExport(b.dataset.x); });
@@ -1059,6 +1220,29 @@ window.IB = window.IB || {};
         if (i % 3 === 0) await new Promise(function (r) { setTimeout(r, 0); });
       }
       UI.toast('已导出 ' + done + ' 张 PNG 到所选文件夹', 4000);
+      return;
+    }
+
+    if (kind.startsWith('pptx')) {
+      UI.toast('正在生成 PPTX…', 8000);
+      await new Promise(function (r) { setTimeout(r, 30); });
+      let out;
+      try {
+        out = await IB.pptx.buildPptx(indices, { scale: 1.6, aspect: kind.indexOf('pptx169') === 0 ? '16:9' : 'fit' });
+      } catch (e) {
+        console.error(e);
+        UI.toast('PPTX 生成失败：' + e.message, 5000);
+        return;
+      }
+      const b64x = IB.exporter.bytesToB64(out.bytes);
+      const resx = await IB.storage.saveBytes({
+        b64: b64x,
+        name: (all ? base : base + '-' + (IB.doc.pageIndex + 1)) + (kind.indexOf('pptx169') === 0 ? '-16x9' : '') + '.pptx',
+        filters: [{ name: 'PowerPoint 演示文稿', extensions: ['pptx'] }]
+      });
+      if (resx && resx.canceled) { UI.toast('已取消'); return; }
+      const mb = (out.bytes.length / 1048576).toFixed(1);
+      UI.toast('已导出 PPTX（' + out.count + ' 张幻灯片 · ' + mb + ' MB）', 4500);
       return;
     }
 
@@ -1428,6 +1612,7 @@ window.IB = window.IB || {};
       el.classList.remove('saving', 'error');
       el.querySelector('span').textContent = '已保存 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       IB.doc.emit('history');
+      if (IB.cloud) IB.cloud.autoKick();
     });
     IB.doc.on('save-error', function () {
       const el = $('#saveState');
@@ -1475,6 +1660,7 @@ window.IB = window.IB || {};
       case 'fullscreen': UI.toggleFullscreen(); break;
       case 'export': showExport(); break;
       case 'export-pdf': runExport('pdf-all'); break;
+      case 'export-pptx': runExport('pptx-all'); break;
       case 'notebooks': $('#bookDrawer').classList.toggle('open'); UI.refreshBooks(); break;
       case 'new-page': addPageAfterCurrent(); break;
       case 'toggle-strip': UI.toggleStrip(); break;

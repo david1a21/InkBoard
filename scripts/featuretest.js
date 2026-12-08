@@ -107,7 +107,7 @@ IB.__ft.stepBrush = async function () {
 
     /* 7. 顶栏与面板瘦身 */
     const tbBtns = document.querySelectorAll('.tb-right > .icon-btn, .tb-right .chip-btn, .tb-right .chip-text').length;
-    ok('顶栏按钮数量精简（≤9）', tbBtns <= 9, { count: tbBtns });
+    ok('顶栏按钮数量精简（≤10，含云同步）', tbBtns <= 10, { count: tbBtns });
     ok('右侧面板默认收起', document.getElementById('panel').classList.contains('hidden'));
     IB.ui.openPanel('look');
     await H.wait(60);
@@ -595,4 +595,123 @@ IB.__ft.stepLive = async function () {
     checks: H.checks, errors: H.errors
   };
   return IB.__ft.r5;
+};
+
+/* ================= v1.3：笔点 UI 不落笔 / 单行本 / PPTX / 云同步配置 ================= */
+IB.__ft.stepV13 = async function () {
+  const H = __ftHelpers();
+  const board = document.getElementById('board');
+  IB.__ft.v13 = { checks: [], errors: [] };
+  const V = IB.__ft.v13;
+  const ok2 = function (name, pass, extra) { V.checks.push({ name: name, pass: !!pass, extra: extra }); };
+  try {
+    IB.doc.doc.pages.length = 1;
+    IB.doc.doc.pages[0].ink = {};
+    IB.doc.pageIndex = 0;
+    IB.doc.setPageTemplate(0, 'blank');
+    IB.render.fitPage(0);
+    await H.wait(160);
+
+    const cnt = function () {
+      let n = 0;
+      const p = IB.doc.doc.pages[0];
+      Object.keys(p.ink || {}).forEach(function (k) { n += (p.ink[k] || []).length; });
+      return n;
+    };
+
+    // ① 用「笔」点工具条按钮：既不该画出笔迹，也不该抢走指针
+    const before = cnt();
+    const btn = document.getElementById('btnBrush');
+    const r = btn.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const penEv = function (type, x, y, extra) {
+      const e = new PointerEvent(type, Object.assign({
+        bubbles: true, cancelable: true, clientX: x, clientY: y,
+        pointerId: 71, pointerType: 'pen', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+        pressure: type === 'pointerup' ? 0 : 0.5
+      }, extra || {}));
+      (document.elementFromPoint(x, y) || board).dispatchEvent(e);
+    };
+    penEv('pointerdown', cx, cy);
+    for (let i = 1; i <= 5; i++) { penEv('pointermove', cx + i * 3, cy); await H.raf(); }
+    penEv('pointerup', cx + 15, cy);
+    await H.wait(140);
+    ok2('笔尖点工具条不会画出笔迹', cnt() === before, { before: before, after: cnt() });
+
+    // ② 单行本：模板 + 行距 + 页边线，且默认无横线
+    IB.doc.setPageTemplate(0, 'blank');
+    await H.wait(120);
+    const linePx = function () {
+      const cv = IB.render.renderPageCanvas(0, 0.6);
+      const g = cv.getContext('2d');
+      // 在页面中部取一列像素，统计「比纸色略深」的横线行数
+      const w = cv.width, h = cv.height;
+      const d = g.getImageData(Math.round(w * 0.6), 0, 1, h).data;
+      let rows = 0, prev = false;
+      for (let y = 0; y < h; y++) {
+        const v = d[y * 4] + d[y * 4 + 1] + d[y * 4 + 2];
+        const dark = v < 735;
+        if (dark && !prev) rows++;
+        prev = dark;
+      }
+      return rows;
+    };
+    const blankRows = linePx();
+    ok2('默认无线（空白模板没有横线）', blankRows === 0, { rows: blankRows });
+
+    IB.doc.setPageTemplate(0, 'line');
+    await H.wait(160);
+    const lineRows = linePx();
+    ok2('切到单行本后有横线', lineRows >= 8, { rows: lineRows });
+
+    IB.doc.setPaper({ spacing: 64 }, '行距');
+    await H.wait(140);
+    const wideRows = linePx();
+    ok2('行距调大后横线变少', wideRows < lineRows && wideRows >= 4, { from: lineRows, to: wideRows });
+
+    IB.doc.setPaper({ showMargin: true, margin: 96 }, '页边线');
+    await H.wait(160);
+    ok2('页边线开关生效', IB.doc.doc.paper.showMargin === true && IB.doc.doc.paper.margin === 96);
+
+    ok2('行距/页边线能撤销', (function () {
+      const before2 = IB.doc.doc.paper.spacing;
+      IB.doc.setPaper({ spacing: 40 }, '行距2');
+      const changed = IB.doc.doc.paper.spacing === 40;
+      IB.doc.history.undo();
+      return changed && IB.doc.doc.paper.spacing === before2;
+    })());
+
+    IB.doc.setPageTemplate(0, 'blank');
+    IB.doc.setPaper({ showMargin: false }, '回到空白');
+    await H.wait(120);
+
+    // ③ PPTX：能生成合法 ZIP 头 + 幻灯片数与页数一致
+    IB.doc.addPage(); IB.doc.addPage();
+    await H.wait(60);
+    const out = await IB.pptx.buildPptx([0, 1, 2], { scale: 0.5 });
+    ok2('PPTX 能生成（>20KB）', out.bytes.length > 20000, { kb: Math.round(out.bytes.length / 1024) });
+    ok2('PPTX 是标准 ZIP（PK\\x03\\x04）', out.bytes[0] === 0x50 && out.bytes[1] === 0x4B && out.bytes[2] === 3 && out.bytes[3] === 4);
+    ok2('PPTX 幻灯片数 = 导出页数', out.count === 3, { count: out.count });
+    ok2('PPTX 画幅按纸张比例', Math.abs(out.slideW / out.slideH - IB.doc.doc.pages[0].w / IB.doc.doc.pages[0].h) < 0.02,
+      { slide: [out.slideW, out.slideH] });
+    const out169 = await IB.pptx.buildPptx([0], { scale: 0.3, aspect: '16:9' });
+    ok2('PPTX 16:9 模式尺寸正确', out169.slideH === Math.round(out169.slideW * 9 / 16), { h: out169.slideH });
+    IB.doc.removePage(2); IB.doc.removePage(1);
+    IB.doc.pageIndex = 0;
+    await H.wait(100);
+
+    // ④ 云同步：配置能存能读，未配置时不发请求
+    const c0 = IB.cloud.save({ url: '', username: '', password: '' });
+    ok2('云同步默认未启用', c0.enabled === false);
+    const c1 = IB.cloud.save({ url: 'https://dav.jianguoyun.com/dav/', dir: 'InkBoard', username: 'a@b.c', password: 'x' });
+    ok2('云同步配置能保存', c1.enabled === true && IB.cloud.cfg().url.indexOf('jianguoyun') > 0);
+    const r0 = await IB.cloud.run(IB.cloud.defaults());
+    ok2('没配置地址时同步直接返回提示（不崩）', r0.ok === false && !!r0.msg);
+    IB.cloud.save({ url: '', username: '', password: '', enabled: false });
+    ok2('清空配置后回到未启用', IB.cloud.cfg().enabled === false);
+  } catch (e) {
+    V.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
+  }
+  V.summary = V.checks.filter(function (c) { return c.pass; }).length + '/' + V.checks.length + ' 通过';
+  return V;
 };

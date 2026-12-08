@@ -773,3 +773,89 @@ details.adv > summary::-webkit-details-marker { display: none; }
 details.adv > summary::before { content: '▸'; font-size: 10px; transition: transform .15s; }
 details.adv[open] > summary::before { transform: rotate(90deg); }
 details.adv > summary:hover { color: var(--text); }
+
+/* ---------------- 云同步（v1.3） ---------------- */
+.sync-btn { position: relative; }
+.sync-btn.sync-on { color: #BFD3FF; }
+.sync-dot {
+  position: absolute; right: 5px; bottom: 5px;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: transparent; border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.sync-dot.on { background: #6E7A90; border-color: transparent; }
+.sync-dot.ok { background: var(--ok); border-color: transparent; box-shadow: 0 0 0 2px rgba(79, 209, 165, 0.16); }
+.sync-dot.bad { background: var(--danger); border-color: transparent; box-shadow: 0 0 0 2px rgba(255, 107, 107, 0.16); }
+
+.sync-box {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 12px 10px;
+}
+.sync-box .field { margin-bottom: 10px; }
+.sync-box .field > span {
+  display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; letter-spacing: 0.2px;
+}
+.sync-box input[type='text'], .sync-box input[type='password'] {
+  width: 100%; height: 30px; padding: 0 9px;
+  background: #0E1116; color: var(--text);
+  border: 1px solid var(--line); border-radius: 9px;
+  font-size: 11.5px; font-family: inherit;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  user-select: text;
+}
+.sync-box input[type='text']:focus, .sync-box input[type='password']:focus {
+  outline: none; border-color: rgba(91, 140, 255, 0.6);
+  box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.12);
+}
+.switch-line { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; font-size: 11px; color: #AEB6C6; cursor: pointer; }
+.switch-line input { accent-color: var(--accent); width: 13px; height: 13px; cursor: pointer; }
+#syncStatus.bad { color: #FF9C9C; }
+.ghost-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* 导出卡片：多了一张 PPTX，网格自适应更好看 */
+.export-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
+/* ================= v1.3：视觉打磨 ================= */
+/* 统一过渡：按住按钮有轻微回弹感，切换更顺 */
+.icon-btn, .chip-btn, .chip-text, .ghost-btn, .mini-btn, .tool, .export-card, .tpl, .bk-ic {
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease,
+              transform 0.12s ease, box-shadow 0.2s ease, opacity 0.16s ease;
+}
+.icon-btn:hover, .chip-btn:hover, .ghost-btn:hover, .mini-btn:hover { transform: translateY(-1px); }
+.icon-btn:active, .chip-btn:active, .chip-text:active, .ghost-btn:active, .mini-btn:active { transform: translateY(0) scale(0.985); }
+.ghost-btn:active, .export-card:active { transform: translateY(0) scale(0.99); }
+
+/* 键盘可见焦点（鼠标点不出现，Tab 走才出现） */
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid rgba(91, 140, 255, 0.75);
+  outline-offset: 2px;
+}
+
+/* 浮层更"玻璃"一点 */
+.popover {
+  background: rgba(26, 30, 39, 0.92);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+}
+.panel {
+  background: rgba(23, 27, 35, 0.86);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+}
+.toolbar {
+  background: rgba(22, 26, 33, 0.82);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+.export-card { border-radius: 14px; }
+.export-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32); }
+
+/* 面板里的标题更轻一点，滚动更顺 */
+.panel-body, .panel { scroll-behavior: smooth; }
+.panel-sec h3 { letter-spacing: 0.7px; }
+
+/* 顶栏分隔线更细腻 */
+.titlebar .sep { opacity: 0.8; }

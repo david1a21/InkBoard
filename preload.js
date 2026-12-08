@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('inkboard', {
   close: () => ipcRenderer.send('window:close'),
   minimize: () => ipcRenderer.send('window:minimize'),
   maximize: () => ipcRenderer.send('window:maximize'),
+  syncTest: (cfg) => ipcRenderer.invoke('sync:test', cfg),
+  syncRun: (cfg) => ipcRenderer.invoke('sync:run', cfg),
   onMenu: (cb) => ipcRenderer.on('menu', (_e, action) => cb(action)),
   onFlush: (cb) => ipcRenderer.on('app:flush', () => cb()),
   flushDone: () => ipcRenderer.send('app:flush-done')

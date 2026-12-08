@@ -160,7 +160,15 @@ window.IB = window.IB || {};
   };
   D.scheduleSave = function (delay) {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () { D.saveNow('auto'); }, delay == null ? 1500 : delay);
+    // 空闲再落盘：书写高峰时先让位给渲染，别抢主线程（大文档下能明显少掉帧）
+    const wait = delay == null ? 1500 : delay;
+    saveTimer = setTimeout(function () {
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(function () { D.saveNow('auto'); }, { timeout: 2500 });
+      } else {
+        D.saveNow('auto');
+      }
+    }, wait);
   };
   D.saveNow = function (reason) {
     clearTimeout(saveTimer);
@@ -219,7 +227,7 @@ window.IB = window.IB || {};
       title: data.title || '未命名笔记',
       createdAt: data.createdAt || Date.now(),
       updatedAt: data.updatedAt || Date.now(),
-      paper: Object.assign({ w: 1240, h: 1754, color: '#FFFDF7', template: 'blank', spacing: 46, lineColor: '#D8D2C4' }, data.paper || {}),
+      paper: Object.assign({ w: 1240, h: 1754, color: '#FFFDF7', template: 'blank', spacing: 46, lineColor: '#D8D2C4', margin: 96, showMargin: false }, data.paper || {}),
       layers: (data.layers || []).map(function (l) {
         return { id: l.id, name: l.name || '图层', visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity == null ? 1 : l.opacity };
       }),
@@ -284,7 +292,7 @@ window.IB = window.IB || {};
       title: opts.title || '未命名笔记',
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      paper: Object.assign({ w: 1240, h: 1754, color: '#FFFDF7', template: 'blank', spacing: 46, lineColor: '#D8D2C4' }, opts.paper || {}),
+      paper: Object.assign({ w: 1240, h: 1754, color: '#FFFDF7', template: 'blank', spacing: 46, lineColor: '#D8D2C4', margin: 96, showMargin: false }, opts.paper || {}),
       layers: defaultLayers(),
       pages: [],
       settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS))
@@ -567,6 +575,21 @@ window.IB = window.IB || {};
     D.touch();
     D.scheduleSave();
     emit('change', { reason: 'page-title' });
+  };
+
+  /* 纸张排版参数（行距 / 页边线 / 页边距）——影响所有页，不是单页模板 */
+  D.setPaper = function (patch, label) {
+    const before = {};
+    Object.keys(patch).forEach(function (k) { before[k] = D.doc.paper[k]; });
+    Object.assign(D.doc.paper, patch);
+    emit('invalidate');
+    D.touch();
+    D.history.push({
+      label: label || '纸张设置',
+      undo: function () { Object.assign(D.doc.paper, before); emit('invalidate'); D.touch(); },
+      redo: function () { Object.assign(D.doc.paper, patch); emit('invalidate'); D.touch(); }
+    });
+    emit('paper');
   };
 
   D.setPageTemplate = function (idx, template) {

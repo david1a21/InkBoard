@@ -48,6 +48,10 @@
         <button class="icon-btn" id="btnExport" title="导出（⌘E）">
           <svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M4 17v3h16v-3"/></svg>
         </button>
+        <button class="icon-btn sync-btn" id="btnSync" title="云同步（点开设置 / 立即同步）">
+          <svg viewBox="0 0 24 24"><path d="M7.5 18.5A4.5 4.5 0 0 1 7 9.6a5.6 5.6 0 0 1 10.7 1.6A3.7 3.7 0 0 1 17.5 18.5Z"/></svg>
+          <i class="sync-dot" id="syncDot"></i>
+        </button>
         <button class="icon-btn" id="btnFull" title="全屏（⌃⌘F）">
           <svg viewBox="0 0 24 24"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
         </button>
@@ -233,11 +237,20 @@
             <h3 style="margin-top:16px">页面模板</h3>
             <div class="template-grid" id="templateGrid">
               <button data-tpl="blank" class="tpl active"><i class="tpl-blank"></i><span>空白</span></button>
-              <button data-tpl="line" class="tpl"><i class="tpl-line"></i><span>横线</span></button>
+              <button data-tpl="line" class="tpl"><i class="tpl-line"></i><span>单行本</span></button>
               <button data-tpl="grid" class="tpl"><i class="tpl-grid"></i><span>方格</span></button>
               <button data-tpl="dot" class="tpl"><i class="tpl-dot"></i><span>点阵</span></button>
               <button data-tpl="axis" class="tpl"><i class="tpl-axis"></i><span>坐标系</span></button>
             </div>
+            <div class="field">
+              <label>行距 <b id="spacingVal">46</b><small>只对「单行本 / 方格 / 坐标系」生效，默认空白页没有线</small></label>
+              <input type="range" id="spacingSlider" min="28" max="80" step="1" value="46" />
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="marginToggle" />
+              <span class="track"></span>
+              <span class="label">左侧页边线<small>像本子那样在左边留一条竖线，写正文不越界</small></span>
+            </label>
             <div class="row-btns">
               <button class="ghost-btn sm" id="btnAddPage">新建页面</button>
               <button class="ghost-btn sm" id="btnDelPage">删除本页</button>
@@ -285,6 +298,29 @@
               <button class="ghost-btn sm" id="btnBackups">历史备份</button>
               <button class="ghost-btn sm" id="btnExportDoc">导出 .inkboard</button>
               <button class="ghost-btn sm" id="btnOpenDoc">打开文件</button>
+            </div>
+            <h3 style="margin-top:18px">云同步</h3>
+            <p class="hint" style="margin:-4px 0 8px">用一个你自己网盘里的 WebDAV 目录当同步盘，不用注册新账号。坚果云、群晖、Nextcloud 都行。</p>
+            <div class="sync-box">
+              <label class="field"><span>服务器地址</span>
+                <input id="syncUrl" type="text" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav/" />
+              </label>
+              <label class="field"><span>远端文件夹</span>
+                <input id="syncDir" type="text" spellcheck="false" placeholder="InkBoard" />
+              </label>
+              <label class="field"><span>账号</span>
+                <input id="syncUser" type="text" spellcheck="false" placeholder="邮箱" />
+              </label>
+              <label class="field"><span>密码</span>
+                <input id="syncPass" type="password" spellcheck="false" placeholder="应用密码" />
+              </label>
+              <label class="switch-line"><input type="checkbox" id="syncAuto" /><span>保存后自动同步（20 秒内只跑一次）</span></label>
+              <div class="row-btns wrap">
+                <button class="ghost-btn sm" id="btnSyncTest">测试连接</button>
+                <button class="ghost-btn sm primary" id="btnSyncNow">立即同步</button>
+                <button class="ghost-btn sm" id="btnSyncSave">保存设置</button>
+              </div>
+              <p class="hint" id="syncStatus">未配置 · 笔记始终以本机为准，同步只是多一份备份和跨设备带回</p>
             </div>
             <p class="hint" id="statLine">—</p>
           </section>
@@ -347,6 +383,8 @@
   <script src="js/tools.js"></script>
   <script src="js/pdf.js"></script>
   <script src="js/export.js"></script>
+  <script src="js/pptx.js"></script>
+  <script src="js/cloud.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/app.js"></script>
 </body>

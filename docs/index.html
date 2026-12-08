@@ -231,7 +231,7 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.2.2</span>
+    <span class="ver">v1.3.0</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
     <a class="link" href="#shots">界面</a>
@@ -346,8 +346,8 @@
       </div>
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v3h16v-3"/></svg></div>
-        <h3>整本导出</h3>
-        <p>当前页或全部页，一键出 PDF / PNG。PDF 由内建写出器生成，不依赖任何外部工具。</p>
+        <h3>整本导出 · 含 PPTX</h3>
+        <p>当前页或全部页，一键出 PDF / PNG / <b>PPTX</b>。PPTX 有两种：按纸张比例铺满，或 16:9 放映版（页面居中不拉伸）。全部由内建写出器生成，不装任何外部工具。</p>
       </div>
       <div class="card">
         <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/></svg></div>
@@ -363,6 +363,21 @@
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h7"/></svg></div>
         <h3>文字工具</h3>
         <p>按 <b>T</b> 在画布任意位置排字：五种字体、字号、加粗斜体、左中右对齐、独立颜色。文字同样进 PDF / PNG 导出。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 18.5A4.5 4.5 0 0 1 7 9.6a5.6 5.6 0 0 1 10.7 1.6A3.7 3.7 0 0 1 17.5 18.5Z"/></svg></div>
+        <h3>云同步（WebDAV）</h3>
+        <p>用你自己网盘里的目录当同步盘：坚果云、群晖、Nextcloud 都行，不注册新账号、不经过第三方服务器。双向合并按时间判胜负，旧的先备份；可以开「保存后自动同步」，20 秒内只跑一次。</p>
+      </div>
+      <div class="card">
+        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></div>
+        <h3>单行本模式</h3>
+        <p>想要本子那种感觉就切「单行本」：行距 28–80 自己调，还能开左侧红色页边线。默认仍是<b>空白无横线</b>——不写字的时候，纸上不该有多余东西。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 20 4"/><path d="M14 4h6v6"/><path d="M4 14v6h6"/></svg></div>
+        <h3>笔能直接点界面</h3>
+        <p>工具条、面板、滑块、弹层不再抢笔尖事件。数位板模式下换笔、调粗细、点按钮都跟手指一样灵，也不会"点一下多出一个小圆点"。</p>
       </div>
       <div class="card">
         <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg></div>
@@ -446,7 +461,7 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.2.2-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.2.2-mac-x64.zip</code>（Intel）<br />
+      文件名：<code>InkBoard-1.3.0-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.3.0-mac-x64.zip</code>（Intel）<br />
       解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />

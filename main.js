@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const os = require('node:os');
+const syncMod = require('./src/sync.js');
 
 const isMac = process.platform === 'darwin';
 const MAX_BACKUPS = 40;
@@ -85,6 +86,32 @@ function createWindow() {
   win.on('enter-full-screen', () => { try { win.webContents.send('ui:fullscreen', true); } catch (_) { } });
   win.on('leave-full-screen', () => { try { win.webContents.send('ui:fullscreen', false); } catch (_) { } });
   win.webContents.on('context-menu', (e) => e.preventDefault());
+
+  // 开发用：--pptxout <out.pptx> [--pptx169] 生成一份 PPTX 到磁盘（校验 OOXML / ZIP 是否合法）
+  if (process.argv.includes('--pptxout')) {
+    const outPptx = process.argv[process.argv.indexOf('--pptxout') + 1] || '/tmp/out.pptx';
+    const aspect = process.argv.includes('--pptx169') ? '16:9' : 'fit';
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1400));
+      try {
+        const code = `(async () => {
+          IB.app.newDoc();
+          const mk = (y) => IB.ink.create({ brush: 'pen', color: '#22252C', size: 8,
+            points: Array.from({length: 60}, (_, i) => ({ x: 160 + i * 14, y: y + Math.sin(i/3)*36, p: 0.6, t: i*8 })) });
+          IB.doc.addStrokes(0, IB.doc.activeLayerId, [mk(300), mk(420)], { incremental: false });
+          const o = await IB.pptx.buildPptx([0], { scale: 1.4, aspect: '${aspect}' });
+          return IB.exporter.bytesToB64(o.bytes) + '|' + o.slideW + 'x' + o.slideH;
+        })()`;
+        const res = await win.webContents.executeJavaScript(code, true);
+        const parts = String(res).split('|');
+        fs.writeFileSync(outPptx, Buffer.from(parts[0], 'base64'));
+        console.log('PPTX_OK ' + outPptx + ' ' + fs.statSync(outPptx).size + ' slide=' + parts[1]);
+      } catch (e) {
+        console.error('PPTX_ERR', (e && e.stack) || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 300);
+    });
+  }
 
   // 开发探针：--probe <file.js> 在渲染进程执行一段脚本并打印返回值（排查布局/状态用）
   if (process.argv.includes('--probe')) {
@@ -216,15 +243,16 @@ function createWindow() {
         await win.webContents.executeJavaScript('document.getElementById("toast").classList.remove("show");true', true);
         await new Promise((r) => setTimeout(r, 200));
         const r5 = await win.webContents.executeJavaScript('IB.__ft.stepLive()', true);
+        const r7 = await win.webContents.executeJavaScript('IB.__ft.stepV13()', true);
         const r3 = await win.webContents.executeJavaScript('IB.__ft.stepZen()', true);
         await win.webContents.executeJavaScript('IB.ui.setZen(true);true', true);
         await new Promise((r) => setTimeout(r, 420));
         await grab('ink-ft-zen.png');
         await win.webContents.executeJavaScript('IB.ui.setZen(false);true', true);
 
-        const res = await win.webContents.executeJavaScript('({ a: IB.__ft.r1, b: IB.__ft.r2, c: IB.__ft.r3, d: IB.__ft.r4, e: IB.__ft.r5 })', true);
-        const all = [].concat(res.a.checks, res.b.checks, res.d.checks, res.e.checks, res.c.checks);
-        const errs = [].concat(res.a.errors, res.b.errors, res.c.errors);
+        const res = await win.webContents.executeJavaScript('({ a: IB.__ft.r1, b: IB.__ft.r2, c: IB.__ft.r3, d: IB.__ft.r4, e: IB.__ft.r5, f: IB.__ft.v13 })', true);
+        const all = [].concat(res.a.checks, res.b.checks, res.d.checks, res.e.checks, res.f.checks, res.c.checks);
+        const errs = [].concat(res.a.errors, res.b.errors, res.c.errors, res.d.errors || [], res.e.errors || [], res.f.errors || []);
         console.log('FEATURETEST_RESULT ' + JSON.stringify({
           summary: all.filter((c) => c.pass).length + '/' + all.length + ' 通过',
           failed: errs,
@@ -399,6 +427,62 @@ ipcMain.handle('storage:reveal', async (_e, id) => {
 });
 
 /* ---------------- IPC：文件导入导出 ---------------- */
+/* ---------------- IPC：云同步（WebDAV） ---------------- */
+function syncCfg(raw) {
+  const cfg = Object.assign({}, raw || {});
+  cfg.url = String(cfg.url || '').trim().replace(/\/+$/, '');
+  cfg.dir = String(cfg.dir || 'InkBoard').replace(/^\/+|\/+$/g, '') || 'InkBoard';
+  if (!/^https?:\/\//i.test(cfg.url)) throw new Error('服务器地址要以 http:// 或 https:// 开头');
+  const segs = cfg.dir.split('/').filter(Boolean).map(encodeURIComponent);
+  cfg.dirUrl = cfg.url + '/' + segs.join('/');
+  return cfg;
+}
+
+ipcMain.handle('sync:test', async (_e, raw) => {
+  const cfg = syncCfg(raw);
+  const res = await syncMod.test(cfg);
+  return res;
+});
+
+ipcMain.handle('sync:run', async (_e, raw) => {
+  const cfg = syncCfg(raw);
+  await ensureDirs();
+  // 直接读本地文档目录，少传一大坨 JSON 过 IPC
+  const files = (await fsp.readdir(docsDir())).filter((f) => f.endsWith('.json'));
+  const localDocs = [];
+  for (const f of files) {
+    try {
+      const txt = await fsp.readFile(path.join(docsDir(), f), 'utf8');
+      const d = JSON.parse(txt);
+      if (!d || !d.id) continue;
+      localDocs.push({ id: String(d.id), title: d.title || '未命名', updatedAt: d.updatedAt || 0, json: txt });
+    } catch (_) { }
+  }
+  const res = await syncMod.run(cfg, localDocs, {
+    docsDir: docsDir(),
+    backupsDir: backupsDir(),
+    writeLocal: async function (name, text) {
+      const target = path.join(docsDir(), name);
+      const tmp = target + '.tmp';
+      await fsp.writeFile(tmp, text, 'utf8');
+      await fsp.rename(tmp, target);
+    }
+  });
+  res.list = await (async () => {
+    const out = [];
+    const names = (await fsp.readdir(docsDir())).filter((f) => f.endsWith('.json'));
+    for (const f of names) {
+      try {
+        const d = JSON.parse(await fsp.readFile(path.join(docsDir(), f), 'utf8'));
+        out.push({ id: d.id, title: d.title, updatedAt: d.updatedAt, pages: (d.pages || []).length });
+      } catch (_) { }
+    }
+    out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return out;
+  })();
+  return res;
+});
+
 ipcMain.handle('file:export', async (_e, payload) => {
   const { data, suggestedName, filters } = payload;
   const res = await dialog.showSaveDialog(win, {
