@@ -48,11 +48,17 @@
       "target": [
         {
           "target": "dmg",
-          "arch": ["arm64", "x64"]
+          "arch": [
+            "arm64",
+            "x64"
+          ]
         },
         {
           "target": "zip",
-          "arch": ["arm64", "x64"]
+          "arch": [
+            "arm64",
+            "x64"
+          ]
         }
       ],
       "category": "public.app-category.productivity",
@@ -68,21 +74,37 @@
       }
     },
     "dmg": {
-      "window": { "width": 560, "height": 380 },
+      "window": {
+        "width": 560,
+        "height": 380
+      },
       "contents": [
-        { "x": 150, "y": 190, "type": "file" },
-        { "x": 410, "y": 190, "type": "link", "path": "/Applications" }
+        {
+          "x": 150,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 410,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
       ]
     },
     "win": {
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.png"
@@ -93,12 +115,18 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "InkBoard"
+      "shortcutName": "InkBoard",
+      "artifactName": "InkBoard-${version}-win-${arch}-setup.${ext}"
     },
     "linux": {
-      "target": ["AppImage"],
+      "target": [
+        "AppImage"
+      ],
       "category": "Office",
       "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "InkBoard-${version}-win-${arch}-portable.${ext}"
     }
   }
 }
