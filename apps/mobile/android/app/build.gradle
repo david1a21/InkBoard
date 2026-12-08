@@ -8,7 +8,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // 版本号统一取桌面端 package.json，避免手机端与电脑端版本漂移
-        def pkg = new groovy.json.JsonSlurper().parseText(file('../../../package.json').text)
+        def pkg = new groovy.json.JsonSlurper().parseText(file('../../../../package.json').text)
         versionCode (pkg.version.tokenize('.').collect { it.padLeft(3, '0') }.join('') as Integer)
         versionName pkg.version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
