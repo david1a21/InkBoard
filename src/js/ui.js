@@ -2835,7 +2835,8 @@ window.IB = window.IB || {};
       return r;
     }
     updSay('有 ' + r.changed.length + ' 个文件可更新，约 ' + fmtSize(r.bytes) +
-      (shellNewer ? '；这一版同时改了主程序，界面可以先更，主程序建议装新包' : ''), shellNewer ? 'bad' : '');
+      (shellNewer ? '。这一版动到了主程序（存盘和笔记本列表的读写），光热更只能拿到界面那部分，' +
+        '想连速度一起变，要去下载 1.9.5 的安装包装一次。' : ''), shellNewer ? 'bad' : '');
     updBadge(true, '有界面更新 · ' + fmtSize(r.bytes));
     if (!updNotified(r.version)) {
       updMarkNotified(r.version);
