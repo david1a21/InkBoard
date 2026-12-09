@@ -48,13 +48,18 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const hashes = {};
 const sizes = {};
+const urls = {};
 let total = 0;
 for (const rel of files) {
   const buf = fs.readFileSync(path.join(ROOT, rel));
   hashes[rel] = sha(buf);
   sizes[rel] = buf.length;
   total += buf.length;
-  const dest = path.join(OUT, rel);
+  /* Cloudflare Pages 会把 .../index.html 当目录索引做 308 跳到 .../，
+     直接取会拿到 0 字节。所以落盘时给它加个 .txt 尾巴，客户端按 urls 映射去拿。 */
+  const wire = /(^|\/)index\.html$/.test(rel) ? rel + '.txt' : rel;
+  if (wire !== rel) urls[rel] = wire;
+  const dest = path.join(OUT, wire);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, buf);
 }
@@ -66,7 +71,8 @@ const manifest = {
   count: files.length,
   bytes: total,
   files: hashes,
-  sizes: sizes
+  sizes: sizes,
+  urls: urls
 };
 fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
 

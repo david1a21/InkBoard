@@ -110,6 +110,7 @@ async function check(opts) {
   try { m = JSON.parse(r.text); } catch (_) { throw new Error('更新清单不是合法 JSON'); }
   if (!m || typeof m.files !== 'object') throw new Error('更新清单格式不对');
 
+  const urls = m.urls || {};
   const changed = [];
   let bytes = 0;
   let skipped = 0;
@@ -120,7 +121,8 @@ async function check(opts) {
     const curBuf = readCurrent(root, appDir, rel);
     const curHash = curBuf ? sha(curBuf) : '';
     if (curHash !== want) {
-      changed.push({ rel: rel, url: base + '/' + rel, size: Number((m.sizes || {})[rel] || 0) });
+      const wire = String(urls[rel] || rel);
+      changed.push({ rel: rel, url: base + '/' + wire, size: Number((m.sizes || {})[rel] || 0) });
       bytes += Number((m.sizes || {})[rel] || 0);
     }
   }

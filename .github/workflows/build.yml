@@ -52,7 +52,7 @@ jobs:
         run: |
           node scripts/make-code-manifest.js | tee /tmp/code.log
           node scripts/updatetest.js | tee /tmp/updatetest.log
-          grep -q '"summary": "22/22 通过"' /tmp/updatetest.log
+          grep -q '"summary": "24/24 通过"' /tmp/updatetest.log
       - name: Run v1.2 feature test (brushes / text / fullscreen)
         run: |
           xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --featuretest --no-sandbox \

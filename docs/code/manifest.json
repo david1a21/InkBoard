@@ -1,7 +1,7 @@
 {
-  "version": "1.9.0",
-  "shell": "1.9.0",
-  "builtAt": "2026-12-09T11:07:36.698Z",
+  "version": "1.9.1",
+  "shell": "1.9.1",
+  "builtAt": "2026-12-09T11:29:35.043Z",
   "count": 18,
   "bytes": 449024,
   "files": {
@@ -43,5 +43,8 @@
     "src/js/ui.js": 98367,
     "src/js/util.js": 10562,
     "src/sync.js": 15279
+  },
+  "urls": {
+    "src/index.html": "src/index.html.txt"
   }
 }

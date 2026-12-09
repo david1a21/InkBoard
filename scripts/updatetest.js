@@ -35,7 +35,9 @@ function makeAppDir() {
 function makeServer(state) {
   return http.createServer((req, res) => {
     const p = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '');
-    const hit = state.files[p];
+    let key = p;
+    for (const k of Object.keys(state.wire || {})) if (state.wire[k] === p) key = k;
+    const hit = state.files[key];
     if (!hit) { res.writeHead(404); res.end('no'); return; }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(hit);
@@ -43,12 +45,14 @@ function makeServer(state) {
 }
 
 function manifestFor(state, version) {
-  const hashes = {}, sizes = {};
+  const hashes = {}, sizes = {}, urls = {};
   for (const k of Object.keys(state.files)) {
     if (k === 'manifest.json') continue;
     const buf = Buffer.from(state.files[k], 'utf8');
     hashes[k] = updater.sha(buf);
     sizes[k] = buf.length;
+    const w = state.wire[k];
+    if (w) urls[k] = w;
   }
   return {
     version: version,
@@ -56,7 +60,8 @@ function manifestFor(state, version) {
     builtAt: new Date().toISOString(),
     count: Object.keys(hashes).length,
     files: hashes,
-    sizes: sizes
+    sizes: sizes,
+    urls: urls
   };
 }
 
@@ -69,7 +74,10 @@ function manifestFor(state, version) {
       'src/index.html': '<html>new</html>',
       'src/js/a.js': 'A2',      // 变了
       'src/js/b.js': 'B1'       // 没变
-    }
+    },
+    /* index.html 在站点上要改名（Pages 会 308 跳目录索引），这里同时提供两份，
+       模拟真实的 manifest.urls 映射 */
+    wire: { 'src/index.html': 'src/index.html.txt' }
   };
   state.files['manifest.json'] = '';
   state.files['manifest.json'] = JSON.stringify(manifestFor(state, '1.9.0'));
@@ -108,6 +116,12 @@ function manifestFor(state, version) {
     const a2 = await updater.apply(opts, p3);
     ok('第二次只下 1 个文件', a2.written === 1 && a2.bytes === 2, JSON.stringify(a2));
 
+    /* 4.5 urls 映射：index.html 在站点上叫 index.html.txt，也要能正确下载 */
+    ok('清单给出了改名后的地址', p1.changed.filter((c) => c.rel === 'src/index.html')[0].url.endsWith('/src/index.html.txt'),
+      p1.changed.filter((c) => c.rel === 'src/index.html')[0].url);
+    ok('改名后的文件内容正确',
+      fs.readFileSync(path.join(updater.codeDir(root), 'src', 'index.html'), 'utf8') === '<html>new</html>');
+
     /* 5. 回滚：覆盖目录清空，读到的又是安装包内容 */
     await updater.reset(root);
     ok('回滚后覆盖目录消失', !fs.existsSync(updater.codeDir(root)));
@@ -137,7 +151,9 @@ function manifestFor(state, version) {
     /* 9. 真实项目的清单能生成且文件数对得上 */
     const realManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'code', 'manifest.json'), 'utf8'));
     ok('仓库里的清单有文件列表', Object.keys(realManifest.files).length > 10, Object.keys(realManifest.files).length);
-    ok('清单里每个文件都真的存在', Object.keys(realManifest.files).every((k) => fs.existsSync(path.join(ROOT, 'docs', 'code', k))));
+    const realUrls = realManifest.urls || {};
+    ok('清单里每个文件都真的存在',
+      Object.keys(realManifest.files).every((k) => fs.existsSync(path.join(ROOT, 'docs', 'code', realUrls[k] || k))));
     ok('清单包含界面主文件', !!realManifest.files['src/index.html'] && !!realManifest.files['src/js/ui.js']);
   } finally {
     server.close();
