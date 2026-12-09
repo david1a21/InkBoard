@@ -834,8 +834,12 @@ IB.__ft.stepV13 = async function () {
     IB.tools.setTool('mind');
     pfire('pointerdown', 700, 760);
     pfire('pointerup', 700, 760);
+    await H.wait(60);
+    ok2('思维导图单击不再凭空建图', pg8.minds.length === 0, pg8.minds.length);
+    pfire('pointerdown', 700, 760);
+    pfire('pointerup', 700, 760);
     await H.wait(80);
-    ok2('思维导图工具点一下就建图', pg8.minds.length === 1 && pg8.minds[0].nodes.length === 1,
+    ok2('思维导图双击才建图', pg8.minds.length === 1 && pg8.minds[0].nodes.length === 1,
       pg8.minds.length ? pg8.minds[0].nodes.length : 0);
     const mind8 = pg8.minds[0];
     const root8 = S2.rootOf(mind8);
@@ -871,6 +875,76 @@ IB.__ft.stepV13 = async function () {
     ok2('图形/导图里的字能被搜到', objHits8.length >= 1, objHits8.length);
     const allHits8 = IB.ui.searchDoc('分支');
     ok2('全文查找结果里包含导图节点', allHits8.length >= 1 && !!allHits8[0].focus);
+
+    /* 笔 / 触摸板拖对象：rawupdate 以前会把 pointermove 吃掉，导致元素怎么拖都不动 */
+    IB.tools.setTool('pen');
+    /* undo 走的是整页快照，上面那个 mind8 可能已经不是文档里的对象了，重新取一次 */
+    const mindA = (IB.doc.doc.pages[0].minds || [])[0];
+    const brdA = document.getElementById('base');
+    const BRA = brdA.getBoundingClientRect();
+    const vv = IB.render.view;
+    const toC = function (d) { return { x: BRA.left + vv.x + d.x * vv.scale, y: BRA.top + vv.y + d.y * vv.scale }; };
+    const rootC = (function () {
+      const LL = S2.layout(mindA); const rr0 = LL.map.get(S2.rootOf(mindA).id);
+      return { x: mindA.x + rr0.x + rr0.w / 2, y: mindA.y + rr0.y + rr0.h / 2 };
+    })();
+    const penFire = function (type, d, extra) {
+      const c = toC(d);
+      brdA.dispatchEvent(new PointerEvent(type, Object.assign({
+        bubbles: true, cancelable: true, clientX: c.x, clientY: c.y,
+        pointerId: 21, pointerType: 'pen', isPrimary: true,
+        button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.5
+      }, extra || {})));
+    };
+    const x0 = mindA.x;
+    penFire('pointerdown', rootC);
+    for (let i = 1; i <= 8; i++) {
+      const pp = { x: rootC.x + i * 8, y: rootC.y + i * 4 };
+      const cc = toC(pp);
+      brdA.dispatchEvent(new PointerEvent('pointerrawupdate', { bubbles: true, clientX: cc.x, clientY: cc.y, pointerId: 21, pointerType: 'pen' }));
+      penFire('pointermove', pp);
+      await H.raf();
+    }
+    penFire('pointerup', { x: rootC.x + 64, y: rootC.y + 32 });
+    await H.wait(70);
+    ok2('笔能拖动思维导图', mindA.x - x0 > 40, Math.round(mindA.x - x0));
+
+    const rc2 = (function () {
+      const LL = S2.layout(mindA); const rr1 = LL.map.get(S2.rootOf(mindA).id);
+      return { x: mindA.x + rr1.x + rr1.w / 2, y: mindA.y + rr1.y + rr1.h / 2 };
+    })();
+    const x1 = mindA.x;
+    const padFire = function (type, d, extra) {
+      const c = toC(d);
+      brdA.dispatchEvent(new PointerEvent(type, Object.assign({
+        bubbles: true, cancelable: true, clientX: c.x, clientY: c.y,
+        pointerId: 22, pointerType: 'mouse', isPrimary: true,
+        button: 0, buttons: type === 'pointerup' ? 0 : 1
+      }, extra || {})));
+    };
+    padFire('pointerdown', rc2);
+    for (let i = 1; i <= 6; i++) {
+      const pp = { x: rc2.x - i * 7, y: rc2.y - i * 3 };
+      const cc = toC(pp);
+      brdA.dispatchEvent(new PointerEvent('pointerrawupdate', { bubbles: true, clientX: cc.x, clientY: cc.y, pointerId: 22, pointerType: 'mouse' }));
+      padFire('pointermove', pp);
+      await H.raf();
+    }
+    padFire('pointerup', { x: rc2.x - 42, y: rc2.y - 18 });
+    await H.wait(70);
+    ok2('触摸板也能拖对象', x1 - mindA.x > 30, Math.round(x1 - mindA.x));
+
+    /* 顶部热区：窗口顶上是标题栏，贴到视口最上沿根本够不着 */
+    IB.ui.setLayout('xo');
+    IB.ui.setEdgeHover(true);
+    await H.wait(220);
+    const tbH = document.querySelector('.titlebar').getBoundingClientRect().height;
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: 700, clientY: tbH + 4 }));
+    await H.wait(260);
+    ok2('鼠标进标题栏就能唤出顶部工具栏', document.getElementById('toolbar').classList.contains('peek'), Math.round(tbH));
+    IB.ui.setEdgeHover(false);
+    IB.ui.setLayout('classic');
+    await H.wait(200);
 
     /* hydrate 会把当前文档整个换掉（D.doc = d），所以存盘往返这一组放到最后测，
        免得后面的断言还拿着旧文档的引用。 */

@@ -507,10 +507,21 @@ window.IB = window.IB || {};
        右边 -> 笔记本抽屉
      默认关闭。这种「自己冒出来」的东西一旦默认开，总在你不想看它的时候挡画面。 */
   const EDGE_HOT = 8;      // 距边缘多少像素算贴边
+  /* 上边这条不能按 8 像素算：窗口顶上先是标题栏（54px），再往上是 macOS 的菜单栏，
+     鼠标根本没法稳稳停在「视口最上沿 8px」里。改成覆盖整条标题栏再加一点余量，
+     全屏（zen）没有标题栏，就直接让顶上 22px 都能唤出。 */
+  const EDGE_TOP_ZEN = 22;
   const EDGE_HOLD = 340;   // 离开后多久收回（毫秒），留出从边缘移到面板的时间
   let edgeCur = null, edgeTimer = 0, edgeRaf = 0, edgePt = null;
 
   function edgeLive() { return document.body.classList.contains('edge-live'); }
+
+  function edgeTopY() {
+    if (document.body.classList.contains('zen')) return EDGE_TOP_ZEN;
+    const tb = document.querySelector('.titlebar');
+    const h = tb ? tb.getBoundingClientRect().height : 0;
+    return h + 10;
+  }
   function edgeMap() {
     const xo = document.body.classList.contains('layout-xo');
     /* 右边不再挂笔记本：笔记本列表已经搬到页面条里，用条头的「笔记本」切过去。
@@ -553,7 +564,7 @@ window.IB = window.IB || {};
     }
 
     let want = null;
-    if (m.top && pt.y <= EDGE_HOT) want = 'top';
+    if (m.top && pt.y <= edgeTopY()) want = 'top';
     else if (m.left && pt.x <= EDGE_HOT) want = 'left';
     else if (m.bottom && pt.y >= H - EDGE_HOT) want = 'bottom';
     else if (m.right && pt.x >= W - EDGE_HOT) want = 'right';

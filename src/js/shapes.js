@@ -874,6 +874,13 @@ window.IB = window.IB || {};
         kind: 'move', start: { x: pt.x, y: pt.y },
         origin: { x: hit.shape.x, y: hit.shape.y }, moved: 0, before: before
       };
+    } else if (hit.node === S.rootOf(hit.mind)) {
+      /* 拖中心节点 = 整张导图搬家（中心节点没有父级，换父级本来也没意义） */
+      drag = {
+        kind: 'movemind', start: { x: pt.x, y: pt.y }, moved: 0,
+        origin: { x: hit.mind.x, y: hit.mind.y }, mind: hit.mind, before: before
+      };
+      hover = null;
     } else {
       drag = { kind: 'node', start: { x: pt.x, y: pt.y }, moved: 0, node: hit.node, mind: hit.mind, before: before };
       hover = null;
@@ -888,6 +895,14 @@ window.IB = window.IB || {};
       drag.moved = Math.max(drag.moved || 0, Math.hypot(dx, dy));
       sel.shape.x = Math.round(drag.origin.x + dx);
       sel.shape.y = Math.round(drag.origin.y + dy);
+      IB.render.invalidateLive();
+      return;
+    }
+    if (drag.kind === 'movemind') {
+      drag.moved = Math.max(drag.moved || 0, Math.hypot(dx, dy));
+      drag.mind.x = Math.round(drag.origin.x + dx);
+      drag.mind.y = Math.round(drag.origin.y + dy);
+      drag.mind._lk = '';       // 位置变了，布局缓存作废
       IB.render.invalidateLive();
       return;
     }
@@ -955,7 +970,8 @@ window.IB = window.IB || {};
       reorderSiblings(drag.mind, drag.node);
     }
     if (drag.before) {
-      const label = drag.kind === 'scale' ? '缩放图形' : (drag.kind === 'node' ? '调整导图' : '移动图形');
+      const label = drag.kind === 'scale' ? '缩放图形'
+        : (drag.kind === 'node' ? '调整导图' : (drag.kind === 'movemind' ? '移动思维导图' : '移动图形'));
       if (S.commitChange(sel.pageIdx, drag.before, label)) {
         IB.doc.touch(); IB.doc.scheduleSave();
       }

@@ -43,6 +43,7 @@ window.IB = window.IB || {};
   let pinch = null;
   let latSamples = [];
   let lastRawAt = 0;
+  let mindTap = null;   // 思维导图「双击」的第一下
 
   /* 指针捕获在合成事件 / 部分环境下会抛异常，这里统一兜底 */
   function capture(e) {
@@ -205,12 +206,25 @@ window.IB = window.IB || {};
       if (IB.shapes.onDown(e, pt, IB.doc.pageIndex, { penMode: penHeld })) {
         pointerId = e.pointerId;
         capture(e);
+        if (e.pointerType === 'mouse') stage.style.cursor = 'grabbing';
         return;
       }
       const effNow = T.effectiveTool();
       if (effNow === 'mind') {
-        IB.shapes.addMind(IB.doc.pageIndex, pt.x, pt.y);
-        IB.render.invalidateLive();
+        /* 双击才建：单击只记一笔位置，顺手提示一句。
+           以前点一下就凭空长出一整个导图，太容易被误触。 */
+        const now = U.now();
+        const near = mindTap &&
+          Math.hypot(pt.x - mindTap.x, pt.y - mindTap.y) < 18 / Math.max(0.05, IB.render.view.scale) &&
+          now - mindTap.t < 380;
+        if (near) {
+          mindTap = null;
+          IB.shapes.addMind(IB.doc.pageIndex, pt.x, pt.y);
+          IB.render.invalidateLive();
+        } else {
+          mindTap = { x: pt.x, y: pt.y, t: now };
+          if (IB.ui && IB.ui.toast) IB.ui.toast('再点一下这里，就在这个位置建思维导图', 1600);
+        }
         return;
       }
       if (effNow === 'shape') {
@@ -230,6 +244,19 @@ window.IB = window.IB || {};
     }
     if (e.button === 2 && T.effectiveTool() !== 'eraser') return; // 右键留给菜单
 
+    /* 按住 Option/Alt 时，不管当前是什么工具，落在文字上就是「挪这段文字」 */
+    if ((e.altKey || e.metaKey) && !(e.buttons & 32)) {
+      const dt = docPos(e);
+      const tt = hitTextAt(dt);
+      if (tt && canWrite()) {
+        pointerId = e.pointerId;
+        capture(e);
+        mode = 'textmove';
+        dragState = { kind: 'text', text: tt, start: dt, ox: tt.x, oy: tt.y, moved: 0 };
+        document.body.style.cursor = 'grabbing';
+        return;
+      }
+    }
     if (T.effectiveTool() === 'text') { startTextTouch(e); return; }
     if (T.effectiveTool() === 'eraser') {
       if (!canWrite()) return;
@@ -258,6 +285,13 @@ window.IB = window.IB || {};
 
   function onRaw(e) {
     lastRawAt = U.now();
+    /* 正在拖图形/导图/控制点：笔的原始事件也得喂给它。
+       以前这里直接 return，而 pointermove 又因为「刚收到过 raw」被跳过，
+       结果就是笔和触摸板怎么拖都拖不动——鼠标反而没事，因为它的 pointermove 来得更准时。 */
+    if (IB.shapes && IB.shapes.busy()) {
+      IB.shapes.onMove(e, docPos(e));
+      return;
+    }
     if (mode === 'hold') {
       if (IB.ui && IB.ui.shapeRingMove) IB.ui.shapeRingMove(e.clientX, e.clientY);
       return;
@@ -315,6 +349,7 @@ window.IB = window.IB || {};
     if (IB.shapes && IB.shapes.busy()) {
       IB.shapes.onUp(e, docPos(e));
       pointerId = null;
+      if (e.pointerType === 'mouse' && stage) { hoverCursor = ''; stage.style.cursor = baseCursor(); }
       return;
     }
     if (mode === 'pan') { mode = null; panState = null; stage.style.cursor = ''; return; }
@@ -334,11 +369,29 @@ window.IB = window.IB || {};
   }
 
   /* ---------------- 悬停光标 ---------------- */
+  let hoverCursor = '';
+  function baseCursor() {
+    const t = T.effectiveTool();
+    if (t === 'text') return 'text';
+    if (t === 'shape' || t === 'mind') return 'crosshair';
+    return '';
+  }
   function updateHover(e) {
     const pr = pageYAt(e);
     overlayPageY = pr ? pr.y : activePageY();
     T.hover = pr ? docPos(e, pr.y) : null;
     IB.render.invalidateLive();
+    /* 鼠标悬停在「能拖的东西」上时换个抓手，省得靠猜：
+       以前拖不动的时候光标一直是箭头，根本不知道是没生效还是没点到。 */
+    if (e.pointerType === 'mouse' && stage && T.hover) {
+      let want = '';
+      const page = IB.doc.page();
+      if (page && ((page.shapes && page.shapes.length) || (page.minds && page.minds.length))) {
+        if (IB.shapes && IB.shapes.hitAt && IB.shapes.hitAt(page, T.hover)) want = 'grab';
+      }
+      if (!want && hitTextAt(T.hover)) want = 'grab';
+      if (want !== hoverCursor) { hoverCursor = want; stage.style.cursor = want || baseCursor(); }
+    }
   }
 
   /* ---------------- 侧键 ---------------- */
@@ -629,6 +682,7 @@ window.IB = window.IB || {};
   }
 
   /* ---------------- 文字 ---------------- */
+  /* 当前图层上的文字（新建文字默认进这一层） */
   function pageTexts() {
     const page = IB.doc.page();
     const layer = IB.doc.activeLayer();
@@ -636,9 +690,26 @@ window.IB = window.IB || {};
     return (page.texts || {})[layer.id] || [];
   }
 
+  /* 页面上所有可见图层的文字：以前只认当前图层，写在别的层上的文字就怎么都点不中，
+     看着像「选中的文字拖不动」。现在从最上面一层往下找，先命中的先算。 */
+  function allPageTexts() {
+    const page = IB.doc.page();
+    if (!page) return [];
+    const layers = (IB.doc.doc && IB.doc.doc.layers) || [];
+    const out = [];
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const L = layers[i];
+      if (L.visible === false) continue;
+      const arr = (page.texts || {})[L.id];
+      if (arr && arr.length) out.push.apply(out, arr);
+    }
+    if (!out.length) out.push.apply(out, pageTexts());
+    return out;
+  }
+
   function hitTextAt(d) {
-    const arr = pageTexts();
-    const tol = 6 / Math.max(0.05, IB.render.view.scale);
+    const arr = allPageTexts();
+    const tol = 9 / Math.max(0.05, IB.render.view.scale);
     for (let i = arr.length - 1; i >= 0; i--) {
       if (arr[i] && arr[i].text && IB.text.hit(arr[i], d.x, d.y, tol)) return arr[i];
     }
