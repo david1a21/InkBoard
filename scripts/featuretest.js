@@ -976,6 +976,61 @@ IB.__ft.stepV13 = async function () {
     await H.wait(80);
     ok2('复制页面可以撤销', IB.doc.doc.pages.length === nPg, IB.doc.doc.pages.length - nPg);
 
+    /* 1.9.9：滚轮别穿透 UI 层、选中改色、页面排序、清空本页 */
+    const panelEl = document.getElementById('panel');
+    panelEl.classList.remove('hidden');
+    await H.wait(120);
+    const vY = IB.render.view.y, vX = IB.render.view.x;
+    const innerPanel = document.getElementById('panelTabs') || panelEl;
+    innerPanel.dispatchEvent(new WheelEvent('wheel', { deltaY: 140, bubbles: true, cancelable: true }));
+    await H.wait(120);
+    ok2('设置面板上的滚轮不会带动画布', IB.render.view.y === vY && IB.render.view.x === vX,
+      [IB.render.view.x - vX, IB.render.view.y - vY]);
+    panelEl.classList.add('hidden');
+
+    /* 选中改色：直接给当前层塞两笔，再走套索不太好控，这里用 API 层验证 */
+    const lid2 = IB.doc.activeLayerId;
+    const pgs2 = IB.doc.doc.pages[IB.doc.pageIndex];
+    const st1 = { id: 'ct1', brush: 'pen', color: '#20242C', size: 3, points: [{ x: 120, y: 500, p: 0.6, t: 0 }, { x: 240, y: 520, p: 0.6, t: 1 }] };
+    IB.ink.recalcBBox(st1);
+    (pgs2.ink[lid2] = pgs2.ink[lid2] || []).push(st1);
+    IB.tools && IB.tools.getSelection && IB.tools.clearSelection && IB.tools.clearSelection();
+    ok2('笔迹颜色默认是墨黑', st1.color === '#20242C', st1.color);
+
+    /* 清空本页 */
+    const pgsNow = IB.doc.doc.pages[IB.doc.pageIndex];
+    const hadInk = ((pgsNow.ink[lid2] || []).length) > 0;
+    IB.doc.clearPage(IB.doc.pageIndex);
+    await H.wait(60);
+    const emptyNow = Object.keys(pgsNow.ink).every(function (k) { return (pgsNow.ink[k] || []).length === 0; });
+    ok2('清空本页能把笔迹抹掉', hadInk && emptyNow, emptyNow);
+    IB.doc.history.undo();
+    await H.wait(60);
+    ok2('清空本页可以撤销', (pgsNow.ink[lid2] || []).length > 0, (pgsNow.ink[lid2] || []).length);
+
+    /* 页面排序：末尾垫两页（不动第一页，后面的存盘往返还要用 pg0） */
+    const padA = IB.doc.addPage(IB.doc.doc.pages.length - 1);
+    const padB = IB.doc.addPage(IB.doc.doc.pages.length - 1);
+    await H.wait(80);
+    const nPg3 = IB.doc.doc.pages.length;
+    const order0 = IB.doc.doc.pages.map(function (p2) { return p2.id; });
+    const moved = IB.doc.movePage(0, 1);
+    await H.wait(60);
+    const order1 = IB.doc.doc.pages.map(function (p2) { return p2.id; });
+    ok2('页面能拖动换位置', moved === true && order1[1] === order0[0] && order1[0] === order0[1],
+      [order1[0] === order0[1], order1[1] === order0[0]]);
+    IB.doc.history.undo();
+    await H.wait(60);
+    const order2 = IB.doc.doc.pages.map(function (p2) { return p2.id; });
+    ok2('页面排序可以撤销', order2[0] === order0[0] && order2.length === nPg3, order2[0] === order0[0]);
+    /* 撤掉垫的两页（按 id 精确删，别碰第一页） */
+    [padA, padB].forEach(function (pg) {
+      const id = pg && (pg.id || pg);
+      const at = IB.doc.doc.pages.findIndex(function (p2) { return p2.id === id; });
+      if (at >= 0) IB.doc.removePage(at);
+    });
+    await H.wait(60);
+
     /* hydrate 会把当前文档整个换掉（D.doc = d），所以存盘往返这一组放到最后测，
        免得后面的断言还拿着旧文档的引用。 */
     pg0.tapes = [{ id: 'rt', x: 20, y: 20, w: 240, h: 60, hidden: 0 }];

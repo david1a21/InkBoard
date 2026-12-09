@@ -61,6 +61,8 @@ window.IB = window.IB || {};
     UI.refreshBooks();
     UI.renderPages();
 
+    initSelectionBar();
+
     const flash = document.createElement('div');
     flash.className = 'shape-flash';
     flash.id = 'shapeFlash';
@@ -69,6 +71,99 @@ window.IB = window.IB || {};
     setInterval(UI.tickHud, 260);
   };
 
+
+  /* ---------------- 选中工具条（1.9.9） ----------------
+     套索圈出几笔之后，最想干的事不是"再点一次工具"，而是就地换个颜色把答案标红。
+     这条小工具条跟着选择框走，改色、改粗细、复制、删除都在手边。 */
+  const SEL_COLORS = ['#20242C', '#D9534F', '#3A6EA5', '#3E8E5A', '#C8925A', '#7A5AA6'];
+  let selBar = null, selRAF = 0;
+
+  function buildSelBar() {
+    if (selBar) return selBar;
+    selBar = document.createElement('div');
+    selBar.className = 'selbar hidden';
+    selBar.innerHTML =
+      '<div class="selbar-colors" id="selColors"></div>' +
+      '<span class="selbar-sep"></span>' +
+      '<button class="selbar-btn" data-act="thin" title="把选中的笔迹调细一点">−</button>' +
+      '<button class="selbar-btn" data-act="thick" title="把选中的笔迹调粗一点">＋</button>' +
+      '<span class="selbar-sep"></span>' +
+      '<button class="selbar-btn" data-act="copy" title="复制一份（⌘C 也行）">复制</button>' +
+      '<button class="selbar-btn danger" data-act="del" title="删掉（Delete 也行）">删除</button>';
+    const box = document.getElementById('board') || document.getElementById('stage');
+    box.appendChild(selBar);
+
+    const colors = selBar.querySelector('#selColors');
+    SEL_COLORS.forEach(function (c) {
+      const b = document.createElement('button');
+      b.className = 'selbar-dot';
+      b.style.background = c;
+      b.dataset.color = c;
+      b.title = '换成这个颜色';
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (IB.tools.recolorSelection && IB.tools.recolorSelection(c)) UI.toast('这几笔换成新颜色了');
+      });
+      colors.appendChild(b);
+    });
+
+    selBar.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    selBar.addEventListener('wheel', function (ev) { ev.stopPropagation(); });
+    selBar.addEventListener('click', function (ev) {
+      const b = ev.target.closest('button[data-act]');
+      if (!b) return;
+      ev.stopPropagation();
+      const act = b.dataset.act;
+      if (act === 'thin') IB.tools.resizeSelection(0.8);
+      else if (act === 'thick') IB.tools.resizeSelection(1.25);
+      else if (act === 'copy') { if (IB.tools.copySelection()) { IB.tools.paste(); UI.toast('复制了一份，拖到想要的位置'); } }
+      else if (act === 'del') { IB.tools.deleteSelection(); }
+    });
+    return selBar;
+  }
+
+  function placeSelBar() {
+    const sel = IB.tools.getSelection && IB.tools.getSelection();
+    if (!sel || !sel.bbox || !selBar) return;
+    const v = IB.render.view;
+    const cx = (sel.bbox.x + sel.bbox.w / 2) * v.scale + v.x;
+    let ty = sel.bbox.y * v.scale + v.y - 46;
+    if (ty < 10) ty = (sel.bbox.y + sel.bbox.h) * v.scale + v.y + 14;
+    selBar.style.left = Math.round(cx) + 'px';
+    selBar.style.top = Math.round(ty) + 'px';
+  }
+
+  function loopSelBar() {
+    if (!selBar || selBar.classList.contains('hidden')) { selRAF = 0; return; }
+    placeSelBar();
+    selRAF = requestAnimationFrame(loopSelBar);
+  }
+
+  function syncSelColors(sel) {
+    const dots = $$('#selColors .selbar-dot');
+    if (!sel || !sel.strokes || !sel.strokes.length) { dots.forEach(function (b) { b.classList.remove('active'); }); return; }
+    const first = String(sel.strokes[0].color || '').toLowerCase();
+    const same = sel.strokes.every(function (s) { return String(s.color || '').toLowerCase() === first; });
+    dots.forEach(function (b) {
+      b.classList.toggle('active', same && b.dataset.color.toLowerCase() === first);
+    });
+  }
+
+  function initSelectionBar() {
+    buildSelBar();
+    IB.tools.onSelection = function (sel) {
+      if (!selBar) buildSelBar();
+      if (!sel || !sel.strokes || !sel.strokes.length) {
+        selBar.classList.add('hidden');
+        return;
+      }
+      selBar.classList.remove('hidden');
+      syncSelColors(sel);
+      placeSelBar();
+      if (!selRAF) selRAF = requestAnimationFrame(loopSelBar);
+    };
+  }
+  UI.initSelectionBar = initSelectionBar;
 
   /* ---------------- 颜色 ---------------- */
   function buildSwatches() {
@@ -1258,10 +1353,12 @@ window.IB = window.IB || {};
         ['放大 / 缩小', M + ' + / −'],
         ['整页塞进视野', M + ' 0'],
         ['上一页 / 下一页', 'PgUp PgDn'],
+        ['这一页往前 / 往后挪', M + ' ⌥ ↑ / ↓'],
         ['换页面模板', '1 – 5'],
         ['长按笔身唤出形状环', '按住 0.4 秒']
       ] },
       { t: '编辑', rows: [
+        ['套索选中后改色 / 改粗细', '上方弹出的小条'],
         ['撤销', M + ' Z'],
         ['重做', M + ' ⇧ Z'],
         ['删除选中', 'Delete'],
@@ -1777,9 +1874,77 @@ window.IB = window.IB || {};
   const paintQueue = [];
   let painting = false;
 
+  /* 拖动排序：往左/往上拖是"插到它前面"，往右/往下拖是"插到它后面"。
+     xo 布局的页面条是竖列，判定方向也跟着换轴。 */
+  function isBeforeDrop(e, card) {
+    const r = card.getBoundingClientRect();
+    const vertical = document.body.classList.contains('layout-xo');
+    return vertical ? (e.clientY < r.top + r.height / 2) : (e.clientX < r.left + r.width / 2);
+  }
+
+  function bindPageDrag(box) {
+    let dragFrom = null;
+    const clearMarks = function () {
+      $$('#pageList .page-card').forEach(function (c) {
+        c.classList.remove('drop-before', 'drop-after');
+      });
+    };
+    box.addEventListener('dragstart', function (e) {
+      const card = e.target.closest && e.target.closest('.page-card');
+      if (!card || card.dataset.book) { e.preventDefault(); return; }
+      dragFrom = Number(card.dataset.idx);
+      card.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', 'page'); } catch (_) { }
+      }
+    });
+    box.addEventListener('dragend', function (e) {
+      const card = e.target.closest && e.target.closest('.page-card');
+      if (card) card.classList.remove('dragging');
+      clearMarks();
+      dragFrom = null;
+    });
+    box.addEventListener('dragover', function (e) {
+      if (dragFrom == null) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      clearMarks();
+      const card = e.target.closest && e.target.closest('.page-card');
+      if (card && !card.dataset.book && Number(card.dataset.idx) !== dragFrom) {
+        card.classList.add(isBeforeDrop(e, card) ? 'drop-before' : 'drop-after');
+      }
+    });
+    box.addEventListener('drop', function (e) {
+      if (dragFrom == null) return;
+      e.preventDefault();
+      const from = dragFrom;
+      dragFrom = null;
+      const card = e.target.closest && e.target.closest('.page-card');
+      const pages = IB.doc.doc.pages;
+      let insertAt;
+      if (!card || card.dataset.book) {
+        insertAt = pages.length;
+      } else {
+        const idx = Number(card.dataset.idx);
+        insertAt = isBeforeDrop(e, card) ? idx : idx + 1;
+        if (from < insertAt) insertAt -= 1;
+      }
+      clearMarks();
+      if (insertAt > pages.length - 1) insertAt = pages.length - 1;
+      if (insertAt === from) return;
+      if (IB.doc.movePage(from, insertAt)) {
+        UI.renderPages();
+        UI.updatePageInfo();
+        UI.toast('第 ' + (from + 1) + ' 页挪到第 ' + (insertAt + 1) + ' 位了');
+      }
+    });
+  }
+
   function bindStripOnce(box) {
     if (stripBound) return;
     stripBound = true;
+    bindPageDrag(box);
     box.addEventListener('click', function (e) {
       const card = e.target.closest('.page-card');
       if (!card) return;
@@ -1856,6 +2021,13 @@ window.IB = window.IB || {};
       UI.renderPages();
     });
     el.appendChild(document.createElement('div')).className = 'sep';
+    mk('清空这一页（保留模板）', function () {
+      IB.doc.clearPage(idx);
+      IB.tools && IB.tools.clearSelection && IB.tools.clearSelection();
+      UI.updatePageInfo();
+      UI.renderPages();
+      UI.toast('这一页清空了，模板和纸张还留着 · ⌘Z 能撤回');
+    });
     mk('删除这一页', function () {
       if (IB.doc.doc.pages.length <= 1) { UI.toast('至少保留一页'); return; }
       IB.doc.removePage(idx);
@@ -1948,6 +2120,7 @@ window.IB = window.IB || {};
     const card = document.createElement('button');
     card.className = 'page-card';
     card.dataset.pid = p.id;
+    card.draggable = true;
     card.innerHTML = '<img alt="">' +
       '<span class="pc-mark" title="这一页有书签"></span>' +
       '<span class="pc-title"></span>' +
@@ -2462,6 +2635,19 @@ window.IB = window.IB || {};
         UI.renderPages();
         if (UI.booksInvalidate) UI.booksInvalidate();
         UI.toast('复制了一份，就在这一页后面', 1500);
+        return;
+      }
+      /* ⌘⌥↑ / ⌘⌥↓：把当前页往前挪一格 / 往后挪一格（拖页面卡的键盘版） */
+      if (mod && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        const from = IB.doc.pageIndex;
+        const to = e.key === 'ArrowUp' ? from - 1 : from + 1;
+        if (to < 0 || to >= IB.doc.doc.pages.length) { UI.toast('到头了'); return; }
+        if (IB.doc.movePage(from, to)) {
+          UI.updatePageInfo();
+          UI.renderPages();
+          UI.toast('这一页挪到第 ' + (to + 1) + ' 位');
+        }
         return;
       }
       if (mod && e.key === '0') { e.preventDefault(); IB.render.fitPage(IB.doc.pageIndex); return; }

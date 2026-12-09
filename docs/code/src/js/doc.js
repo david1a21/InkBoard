@@ -611,6 +611,71 @@ window.IB = window.IB || {};
     return copy;
   };
 
+  /* 拖动排序：把第 from 页搬到"移除后数组"的第 to 个位置。
+     当前页用 id 反查，不跟着下标漂移——拖完还是停在原来的那一页上。 */
+  D.movePage = function (from, to) {
+    const pages = D.doc.pages;
+    const n = pages.length;
+    if (from == null || to == null) return false;
+    if (from < 0 || from >= n) return false;
+    if (to < 0) to = 0;
+    if (to > n - 1) to = n - 1;
+    if (from === to) return false;
+    const curId = pages[D.pageIndex] && pages[D.pageIndex].id;
+    const doMove = function (a, b) {
+      const p = pages.splice(a, 1)[0];
+      if (!p) return;
+      pages.splice(b, 0, p);
+      let at = 0;
+      for (let i = 0; i < pages.length; i++) if (pages[i].id === curId) { at = i; break; }
+      D.pageIndex = at;
+      emit('pages'); emit('invalidate');
+    };
+    doMove(from, to);
+    D.history.push({
+      label: '调整页面顺序',
+      undo: function () { doMove(to, from); },
+      redo: function () { doMove(from, to); }
+    });
+    D.touch();
+    emit('change', { reason: 'page-move' });
+    return true;
+  };
+
+  /* 清空本页：内容全抹掉，模板/纸张/书签留着——草稿页想重新写一遍时最省事 */
+  D.clearPage = function (idx) {
+    const p = D.doc.pages[idx == null ? D.pageIndex : idx];
+    if (!p) return false;
+    const at = idx == null ? D.pageIndex : idx;
+    const before = JSON.parse(JSON.stringify({
+      ink: p.ink || {}, texts: p.texts || {}, tapes: p.tapes || [], shapes: p.shapes || [], minds: p.minds || []
+    }));
+    const applyEmpty = function () {
+      Object.keys(p.ink || {}).forEach(function (k) { p.ink[k] = []; });
+      Object.keys(p.texts || {}).forEach(function (k) { p.texts[k] = []; });
+      p.tapes = []; p.shapes = []; p.minds = [];
+      emit('invalidate'); emit('pages');
+    };
+    const restore = function (snap) {
+      p.ink = JSON.parse(JSON.stringify(snap.ink));
+      p.texts = JSON.parse(JSON.stringify(snap.texts));
+      p.tapes = JSON.parse(JSON.stringify(snap.tapes));
+      p.shapes = JSON.parse(JSON.stringify(snap.shapes));
+      p.minds = JSON.parse(JSON.stringify(snap.minds));
+      emit('invalidate'); emit('pages');
+    };
+    applyEmpty();
+    D.history.push({
+      label: '清空页面',
+      undo: function () { restore(before); },
+      redo: function () { applyEmpty(); }
+    });
+    D.touch();
+    D.scheduleSave();
+    emit('change', { reason: 'page-clear' });
+    return at;
+  };
+
   D.removePage = function (idx) {
     if (D.doc.pages.length <= 1) return false;
     const p = D.doc.pages[idx];

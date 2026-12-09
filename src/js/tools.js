@@ -906,13 +906,20 @@ window.IB = window.IB || {};
       strokes: picked,
       bbox: U.bboxOfStrokes(picked)
     };
-    IB.ui && IB.ui.toast('已选中 ' + picked.length + ' 条笔迹 · 可拖动 / 拖角缩放 / Delete 删除');
+    IB.ui && IB.ui.toast('已选中 ' + picked.length + ' 条笔迹 · 拖动移动 / 拖角缩放 / 上方小条改色');
+    notifySelection();
     IB.render.invalidateLive();
+  }
+
+  /* 选择状态一变就告诉界面（选中工具条要跟着出现/消失/换位） */
+  function notifySelection() {
+    if (typeof T.onSelection === 'function') T.onSelection(selection);
   }
 
   function clearSelection() {
     if (!selection) return;
     selection = null;
+    notifySelection();
     IB.render.invalidateLive();
   }
   T.clearSelection = clearSelection;
@@ -1025,6 +1032,51 @@ window.IB = window.IB || {};
     dragState = null;
   }
 
+  /* 选中后改颜色：套索圈出的那几笔整体换色，标错题标答案最常用的一步 */
+  T.recolorSelection = function (color) {
+    if (!selection || !selection.strokes.length || !color) return false;
+    const strokes = selection.strokes;
+    const before = strokes.map(function (st) { return st.color; });
+    const apply = function (list) {
+      strokes.forEach(function (st, i) { st.color = list[i]; ink.invalidate(st); });
+      IB.render.invalidate();
+      IB.render.invalidateLive();
+    };
+    apply(strokes.map(function () { return color; }));
+    IB.doc.history.push({
+      label: '更换笔迹颜色',
+      undo: function () { apply(before); },
+      redo: function () { apply(strokes.map(function () { return color; })); }
+    });
+    IB.doc.touch();
+    IB.doc.scheduleSave();
+    return true;
+  };
+
+  /* 选中后改粗细：乘上一个系数（1.25 / 0.8），比"重设成 N"更不容易把细笔写飞 */
+  T.resizeSelection = function (factor) {
+    if (!selection || !selection.strokes.length) return false;
+    const f = Number(factor) || 1;
+    if (Math.abs(f - 1) < 0.001) return false;
+    const strokes = selection.strokes;
+    const before = strokes.map(function (st) { return st.size; });
+    const apply = function (list) {
+      strokes.forEach(function (st, i) { st.size = list[i]; ink.invalidate(st); });
+      IB.render.invalidate();
+      IB.render.invalidateLive();
+    };
+    apply(before.map(function (v) { return U.clamp(v * f, 0.5, 60); }));
+    const after = strokes.map(function (st) { return st.size; });
+    IB.doc.history.push({
+      label: '调整笔迹粗细',
+      undo: function () { apply(before); },
+      redo: function () { apply(after); }
+    });
+    IB.doc.touch();
+    IB.doc.scheduleSave();
+    return true;
+  };
+
   T.deleteSelection = function () {
     if (!selection) return false;
     const sel = selection;
@@ -1062,7 +1114,13 @@ window.IB = window.IB || {};
     capture(e);
   }
 
+  /* UI 层自己会滚的东西（设置面板、弹层、页面条、资料抽屉……）不该把滚轮让给画布。
+     以前这里无脑 preventDefault + panBy，结果鼠标在设置面板上滚，面板纹丝不动，
+     背后的笔记页却在上下跑——这正是"触摸板滑不动设置"的根子。 */
+  const WHEEL_UI = '.panel, .popover, .hud, .titlebar, .toolbar, .pagestrip, .bookdrawer, .modal-mask, .page-menu, .textbar, .textedit, .selbar, select, input, textarea';
+
   function onWheel(e) {
+    if (e.target && e.target.closest && e.target.closest(WHEEL_UI)) return;
     e.preventDefault();
     const r = rect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
