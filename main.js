@@ -31,10 +31,12 @@ function dataRoot() {
 }
 function docsDir() { return path.join(dataRoot(), 'documents'); }
 function backupsDir() { return path.join(dataRoot(), 'backups'); }
+function metaDir() { return path.join(dataRoot(), 'meta'); }
 
 async function ensureDirs() {
   await fsp.mkdir(docsDir(), { recursive: true });
   await fsp.mkdir(backupsDir(), { recursive: true });
+  await fsp.mkdir(metaDir(), { recursive: true });
 }
 
 function safeId(id) {
@@ -521,12 +523,51 @@ ipcMain.handle('storage:save', async (_e, payload) => {
   const tmp = file + '.tmp';
   await fsp.writeFile(tmp, json, 'utf8');
   await fsp.rename(tmp, file);          // 原子替换，避免写一半损坏
+  await writeMeta(id, data, json.length);
   const backup = await writeBackup(id, json);
   return { path: file, size: Buffer.byteLength(json), backup, at: Date.now() };
 });
 
+ipcMain.handle('storage:saveJson', async (_e, payload) => {
+  await ensureDirs();
+  const meta = payload.meta || {};
+  const json = payload.json;
+  const id = safeId(meta.id);
+  const file = path.join(docsDir(), id + '.json');
+  const tmp = file + '.tmp';
+  await fsp.writeFile(tmp, json, 'utf8');
+  await fsp.rename(tmp, file);
+  await writeMeta(id, meta, json.length);
+  const backup = await writeBackup(id, json);
+  return { path: file, size: Buffer.byteLength(json), backup, at: Date.now() };
+});
+
+/* 一张小卡片，只存列表要用的字段。
+   以前 storage:list 得把每个笔记本的全文读出来再 JSON.parse，
+   笔记一多（几十本、每本几 MB）打开列表就要几百毫秒，现在读这个就行。 */
+async function writeMeta(id, data, size) {
+  try {
+    const meta = {
+      id: data.id,
+      title: data.title || '',
+      updatedAt: data.updatedAt || Date.now(),
+      pages: data.pages == null ? 0 : (typeof data.pages === 'number' ? data.pages : data.pages.length),
+      size: size || 0
+    };
+    await fsp.writeFile(path.join(metaDir(), id + '.json'), JSON.stringify(meta), 'utf8');
+  } catch (_) { }
+}
+
+/* 备份别每次都写：一份几百 KB 到几 MB，写两遍盘等于保存耗时翻倍。
+   同一本 4 分钟内最多留一份，反而比"每 1.5 秒一份、只留 40 份"能找回更早的版本。 */
+const BACKUP_MIN_MS = 4 * 60 * 1000;
+const lastBackupAt = new Map();
+
 async function writeBackup(id, json) {
   try {
+    const now = Date.now();
+    if (now - (lastBackupAt.get(id) || 0) < BACKUP_MIN_MS) return null;
+    lastBackupAt.set(id, now);
     const dir = path.join(backupsDir(), safeId(id));
     await fsp.mkdir(dir, { recursive: true });
     const ts = new Date();
@@ -552,11 +593,20 @@ ipcMain.handle('storage:list', async () => {
   const files = (await fsp.readdir(docsDir())).filter((f) => f.endsWith('.json'));
   const out = [];
   for (const f of files) {
+    const id = f.replace(/\.json$/, '');
+    let meta = null;
+    try {
+      meta = JSON.parse(await fsp.readFile(path.join(metaDir(), id + '.json'), 'utf8'));
+    } catch (_) { meta = null; }
+    if (meta && meta.id) { out.push(meta); continue; }
+    /* 老数据没有索引卡：读一次全文补上，之后就走索引了 */
     try {
       const txt = await fsp.readFile(path.join(docsDir(), f), 'utf8');
       const d = JSON.parse(txt);
       const st = await fsp.stat(path.join(docsDir(), f));
-      out.push({ id: d.id, title: d.title, updatedAt: d.updatedAt, size: st.size, pages: (d.pages || []).length });
+      const m = { id: d.id, title: d.title || '', updatedAt: d.updatedAt || 0, size: st.size, pages: (d.pages || []).length };
+      out.push(m);
+      writeMeta(id, d, st.size);
     } catch (_) { }
   }
   out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -571,6 +621,8 @@ ipcMain.handle('storage:load', async (_e, id) => {
 
 ipcMain.handle('storage:delete', async (_e, id) => {
   try { await fsp.unlink(path.join(docsDir(), safeId(id) + '.json')); } catch (_) { }
+  try { await fsp.unlink(path.join(metaDir(), safeId(id) + '.json')); } catch (_) { }
+  lastBackupAt.delete(safeId(id));
   return true;
 });
 

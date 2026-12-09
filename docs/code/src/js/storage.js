@@ -14,13 +14,29 @@ window.IB = window.IB || {};
   };
 
   S.save = async function (data) {
-    const json = JSON.stringify(data);
+    /* 主进程那条路不用先在渲染进程里转一遍 JSON：IPC 本来就会把对象结构化克隆过去，
+       之前这里多做的 JSON.parse(JSON.stringify(data)) 在大文档上净亏十几毫秒。 */
     if (S.native) {
-      const res = await window.inkboard.save(JSON.parse(JSON.stringify(data)));
+      let res;
+      if (window.inkboard.saveJson) {
+        /* 自己转一次字符串再交出去：跨进程传字符串比传整棵对象快得多，
+           主进程那边也不用再 stringify 一遍 */
+        const json = JSON.stringify(data);
+        const meta = {
+          id: data.id,
+          title: data.title || '',
+          updatedAt: data.updatedAt || Date.now(),
+          pages: (data.pages || []).length
+        };
+        res = await window.inkboard.saveJson(meta, json);
+      } else {
+        res = await window.inkboard.save(data);
+      }
       S.lastPath = res.path;
       S.lastBackup = res.backup;
       return res;
     }
+    const json = JSON.stringify(data);
     localStorage.setItem(LS_KEY + data.id, json);
     // 浏览器里也留一份历史备份
     try {

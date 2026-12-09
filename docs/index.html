@@ -246,7 +246,7 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.9.4</span>
+    <span class="ver">v1.9.5</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
     <a class="link" href="#shots">界面</a>
@@ -399,7 +399,18 @@
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M3 9h18"/><path d="M9 21V9"/></svg></div>
         <h3>鼠标贴边就滑出来</h3>
-        <p>设置 → 外观里打开<b>边缘悬停</b>：工具条和页面缩略图平时收进屏幕外，画布铺满整块；鼠标贴到上边唤工具条、左边唤选页、右边唤笔记本抽屉，移开自动收回。只认鼠标，笔和手指贴边不会误触发，写字的时候不会被抢。默认是关的。</p>
+        <p>设置 → 外观里打开<b>边缘悬停</b>：工具条和页面缩略图平时收进屏幕外，画布铺满整块；鼠标贴到上边唤工具条、左边唤页面条，移开自动收回（右边不再挂东西，贴过去什么都不会弹）。只认鼠标，笔和手指贴边不会误触发，写字的时候不会被抢。默认是关的。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="18" rx="1.6"/><rect x="14" y="3" width="7" height="8" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg></div>
+        <h3>换笔记本不用去右边缘</h3>
+        <p>页面条顶上多了<b>页面 / 笔记本</b>两个小标签，按一下就把旁边那一列换成全部笔记本的列表，当前这本带着铜色描边，点谁就切谁，最下面还有一个 <b>+</b> 直接新建。以前得从屏幕右边摸一下才冒出来的抽屉，现在收进去了——右边贴着纸边写字，再也不会突然弹出个东西挡着。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"/></svg></div>
+        <h3>页多了也不卡</h3>
+        <p>页面缩略图以前是「有多少页就画多少张」，每张还要给每个图层新建一块画布；现在只画看得见的那几张，滚到哪儿画到哪儿，画布也复用同一块。整条列表能复用 DOM 就不重建。实测 100 页、每页二十多笔的笔记本：打开页面条从将近一秒降到 1.3&nbsp;ms，单张缩略图 12.9&nbsp;ms → 1.7&nbsp;ms，切页最坏 139&nbsp;ms → 2.6&nbsp;ms。</p>
+        <p style="margin-top:8px">存盘那条路也重写了：不再在渲染进程里把整份文档转两遍 JSON，改成转一次、直接把字符串交给主进程落盘；备份改成同一本四分钟才留一份（反而能找回更早的版本）；笔记本列表不再每次把每本全文读出来解析，改读一张小卡片。一本 60 页的笔记，一次保存从 96–200&nbsp;ms 降到 <b>27&nbsp;ms</b>，笔记本再多，列表也只要几毫秒。</p>
       </div>
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 17h16"/><path d="M4 21h16"/></svg></div>
@@ -505,6 +516,14 @@
         <figcaption>打开「边缘悬停」后，工具条和页面缩略图平时收起来，鼠标贴到边缘才滑出，画布能铺满整块屏幕。</figcaption>
       </figure>
       <figure>
+        <img src="./media/v195-books.jpg" alt="页面条切换成笔记本列表" loading="lazy" />
+        <figcaption>页面条顶上的「笔记本」标签：一点就把这一列换成全部笔记本，当前这本带铜色描边，点谁切谁，最下面那个 + 新建。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/v195-pages.jpg" alt="页面缩略图只画看得见的" loading="lazy" />
+        <figcaption>八页的缩略图一次铺好；页数再多也只画视野里那几张，滚到哪儿补到哪儿，翻页不再卡一下。</figcaption>
+      </figure>
+      <figure>
         <img src="./media/v192-update.jpg" alt="顶栏的更新徽章与提示" loading="lazy" />
         <figcaption>发现有新界面代码时，顶栏齿轮左边冒出一个箭头，底部顺带飘一句「1 个文件 · 10 KB」，点它就进更新区。</figcaption>
       </figure>
@@ -579,7 +598,7 @@
   <div class="wrap">
     <div class="sec-head">
       <h2>下载</h2>
-      <p>由 GitHub Actions 在真实的 macOS 与 Windows 机器上构建，安装包在 Releases 页面。安装包是 1.9.3 的，装好首次启动会自动把代码热更到 1.9.4，不用重下。</p>
+      <p>由 GitHub Actions 在真实的 macOS 与 Windows 机器上构建，安装包在 Releases 页面。当前安装包是 <b>1.9.5</b>：这一版动到了主程序（保存和列表的读写方式），所以需要装一次新包才生效，之后界面上的改动继续走热更新。</p>
     </div>
     <div class="dl">
       <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener">
@@ -604,13 +623,13 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.9.3-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.9.3-mac-x64.zip</code>（Intel）<br />
+      文件名：<code>InkBoard-1.9.5-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.9.5-mac-x64.zip</code>（Intel）<br />
       解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
       若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      手机端：<code>InkBoard-1.9.3-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
-      iOS 给的是<code>InkBoard-1.9.3-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
+      手机端：<code>InkBoard-1.9.5-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
+      iOS 给的是<code>InkBoard-1.9.5-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
       你可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签一次，7 天续签。
     </p>
   </div>

@@ -1766,3 +1766,63 @@ body.edge-live.layout-classic .toolbar.peek { transform: translateY(-50%); }
 /* 面板滑出时，弹层（颜色/粗细/缩放）跟着它走，别被裁掉 */
 body.edge-live .pagestrip.peek,
 body.edge-live .toolbar.peek { pointer-events: auto; }
+
+/* ============================================================
+   页面条顶部：页面 / 笔记本 两态切换
+   ============================================================ */
+.ps-tabs {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  padding: 0;
+}
+.ps-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 21px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-family: inherit;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.ps-tab:hover { background: rgba(255, 246, 232, 0.06); color: var(--text); }
+.ps-tab.active {
+  background: var(--accent-soft);
+  border-color: rgba(200, 146, 90, 0.34);
+  color: var(--accent-2);
+}
+body.layout-xo .ps-head { padding: 6px 6px 7px; margin-bottom: 6px; }
+body.layout-xo .ps-tab { height: 20px; font-size: 9.5px; padding: 0; }
+body.no-strip .ps-tabs { display: none; }
+body.edge-live .ps-tabs { display: flex; }
+
+/* 笔记本卡片（塞进页面条里，和页面卡同尺寸） */
+.page-card.book-mini {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 7px 6px 5px;
+  gap: 4px;
+  text-align: left;
+  background: #FFFDF7;
+}
+.page-card.book-mini .bm-name {
+  font-size: 9px;
+  line-height: 11px;
+  color: #3A3630;
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+.page-card.book-mini .pc-num { color: #8A8078; font-size: 9px; }
+.page-card.book-mini.active { box-shadow: 0 0 0 2px var(--accent), 0 8px 20px rgba(0,0,0,.4); }
+.ps-head .ps-title { display: none; }

@@ -127,6 +127,7 @@ IB.__ft.stepBrush = async function () {
       { s: IB.doc.doc.settings.smoothing, c: IB.doc.doc.settings.pressureCurve });
     IB.ui.applyFeel('normal');
 
+
     IB.tools.setTool('pen');
   } catch (e) {
     H.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
@@ -968,6 +969,57 @@ IB.__ft.stepV13 = async function () {
     ok2('关掉后页面条回到占位布局',
       !document.body.classList.contains('edge-live') &&
       getComputedStyle(document.getElementById('pageStrip')).position === 'static');
+
+    /* 页面条：页面 / 笔记本 两态切换 */
+    ok2('页面条头上有页面和笔记本两个切换按钮',
+      document.querySelectorAll('#stripTabs .ps-tab').length === 2);
+    if (IB.doc.dirty) await IB.doc.saveNow('ft');
+    IB.ui.booksInvalidate();
+    IB.ui.setStripMode('books');
+    await H.wait(320);
+    ok2('切到笔记本后列表里是笔记本卡',
+      document.querySelectorAll('#pageList .book-mini').length >= 1,
+      { mode: IB.ui.stripMode, html: (document.getElementById('pageList') || {}).innerHTML ? String(document.getElementById('pageList').innerHTML).slice(0, 120) : 'empty' });
+    ok2('当前笔记本在列表里高亮',
+      !!document.querySelector('#pageList .book-mini.active'));
+    IB.ui.setStripMode('pages');
+    await H.wait(240);
+    ok2('切回页面后恢复页面卡',
+      document.querySelectorAll('#pageList .page-card:not(.book-mini)').length >= 1);
+
+    /* 右边不再挂笔记本抽屉 */
+    IB.ui.setEdgeHover(true);
+    await H.wait(140);
+    document.dispatchEvent(new MouseEvent('pointermove', {
+      clientX: window.innerWidth - 2, clientY: window.innerHeight / 2, bubbles: true
+    }));
+    await H.wait(520);
+    ok2('鼠标贴右边缘不再弹出笔记本抽屉',
+      !document.getElementById('bookDrawer').classList.contains('open'));
+    IB.ui.setEdgeHover(false);
+    await H.wait(120);
+
+    /* 页多了以后缩略图只画看得见的（竖排布局，60 页只有七八张在视野里） */
+    IB.ui.setLayout('xo');
+    while (IB.doc.doc.pages.length < 60) IB.doc.addPage(IB.doc.doc.pages.length - 1);
+    IB.ui.renderPages();
+    await H.wait(900);
+    const allCards = document.querySelectorAll('#pageList .page-card:not(.book-mini)');
+    let withSrc = 0;
+    allCards.forEach(function (c) {
+      const im = c.querySelector('img');
+      if (im && im.getAttribute('src')) withSrc++;
+    });
+    ok2('页多时只给看得见的页面画缩略图',
+      allCards.length >= 60 && withSrc > 0 && withSrc < 20,
+      { 总页: allCards.length, 已画: withSrc });
+
+    /* 页数没变时只更新状态，不重建整条 */
+    const cardA = document.querySelector('#pageList .page-card');
+    IB.ui.renderPages();
+    const cardB = document.querySelector('#pageList .page-card');
+    ok2('切页/改名不重建页面卡片（同一批 DOM 节点）', cardA === cardB);
+    IB.ui.setLayout('classic');
 
     IB.tools.setTool('pen');
   } catch (e) {

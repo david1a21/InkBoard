@@ -7,6 +7,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('inkboard', {
   info: () => ipcRenderer.invoke('app:info'),
   save: (data) => ipcRenderer.invoke('storage:save', { data }),
+  // 大文档走这条：渲染进程自己 stringify 一次，主进程直接落盘，
+  // 省掉整份对象的跨进程克隆和主进程再 stringify 一遍
+  saveJson: (meta, json) => ipcRenderer.invoke('storage:saveJson', { meta, json }),
   list: () => ipcRenderer.invoke('storage:list'),
   load: (id) => ipcRenderer.invoke('storage:load', id),
   remove: (id) => ipcRenderer.invoke('storage:delete', id),

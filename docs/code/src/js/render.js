@@ -984,6 +984,73 @@ window.IB = window.IB || {};
     return c;
   };
 
+  /* 缩略图专用：复用两块离屏 canvas，不再每页每层都新建一个
+     （原来 renderPageCanvas 里每个图层都 document.createElement('canvas')，
+       60 页 × 2~3 层就是一百多个画布，GC 压力全堆在滚动列表的时候）。
+     返回的 canvas 是复用的，调用方必须立刻用完（toDataURL 是同步的，够用）。 */
+  let _thumbMain = null;
+  let _thumbScratch = null;
+  function reuseCanvas(ref, w, h) {
+    let c = ref.c;
+    if (!c) c = ref.c = document.createElement('canvas');
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return c;
+  }
+  function paintLayerOnto(ctx, page, layer, s) {
+    const arr = page.ink[layer.id] || [];
+    for (let i = 0; i < arr.length; i++) ink.draw(ctx, arr[i]);
+    const txArr = (page.texts || {})[layer.id] || [];
+    for (let i = 0; i < txArr.length; i++) if (txArr[i] && txArr[i].text) IB.text.draw(ctx, txArr[i]);
+  }
+  R.renderThumbCanvas = function (idx, scale) {
+    const doc = IB.doc.doc;
+    const page = doc && doc.pages[idx];
+    if (!page) return null;
+    const s = scale || 0.2;
+    const W = Math.max(2, Math.round(page.w * s));
+    const H = Math.max(2, Math.round(page.h * s));
+    _thumbMain = _thumbMain || {};
+    _thumbScratch = _thumbScratch || {};
+    const c = reuseCanvas(_thumbMain, W, H);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = doc.paper.color || '#fff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    if (page.bg && page.bg.src) {
+      const img = getImage(page.bg.src);
+      if (img.complete) ctx.drawImage(img, 0, 0, page.w, page.h);
+    }
+    drawTemplate(ctx, page, { x: 0, y: 0, w: page.w, h: page.h, page: page });
+    if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);
+
+    const layers = [];
+    for (let li = 0; li < doc.layers.length; li++) if (doc.layers[li].visible) layers.push(doc.layers[li]);
+    if (!layers.length) return c;
+    const solo = layers.length === 1 && (layers[0].opacity == null || layers[0].opacity === 1);
+    if (solo) {
+      /* 只有一层且不透明：直接画，连中间画布都省了 */
+      paintLayerOnto(ctx, page, layers[0], s);
+      return c;
+    }
+    const sc = reuseCanvas(_thumbScratch, W, H);
+    const sx = sc.getContext('2d');
+    for (let i = 0; i < layers.length; i++) {
+      const layer = layers[i];
+      sx.setTransform(1, 0, 0, 1, 0, 0);
+      sx.clearRect(0, 0, W, H);
+      sx.setTransform(s, 0, 0, s, 0, 0);
+      paintLayerOnto(sx, page, layer, s);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+      ctx.drawImage(sc, 0, 0, W, H);
+      ctx.restore();
+    }
+    return c;
+  };
+
   /* 导出当前页为 PNG dataURL（给定缩放） */
   R.exportPagePNG = function (idx, scale) {
     return R.renderPageCanvas(idx, scale).toDataURL('image/png');

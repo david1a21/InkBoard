@@ -135,7 +135,11 @@ window.IB = window.IB || {};
     if (!page) return '';
     const scale = Math.max(0.06, Math.min(0.3, (width || 150) / page.w));
     try {
-      return IB.render.renderPageCanvas(idx, scale).toDataURL('image/jpeg', 0.72);
+      const c = IB.render.renderThumbCanvas
+        ? IB.render.renderThumbCanvas(idx, scale)
+        : IB.render.renderPageCanvas(idx, scale);
+      if (!c) return '';
+      return c.toDataURL('image/jpeg', 0.62);
     } catch (e) {
       return '';
     }

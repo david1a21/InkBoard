@@ -162,7 +162,13 @@ window.IB = window.IB || {};
   D.scheduleSave = function (delay) {
     clearTimeout(saveTimer);
     // 空闲再落盘：书写高峰时先让位给渲染，别抢主线程（大文档下能明显少掉帧）
-    const wait = delay == null ? 1500 : delay;
+    // 文档越大越少存：一本几十页的笔记每次落盘要 100ms 上下，1.5 秒一次太密了
+    let wait = delay == null ? 1500 : delay;
+    if (delay == null) {
+      const pages = (D.doc && D.doc.pages) ? D.doc.pages.length : 0;
+      if (pages > 60) wait = 4000;
+      else if (pages > 25) wait = 2600;
+    }
     saveTimer = setTimeout(function () {
       if (typeof requestIdleCallback === 'function') {
         requestIdleCallback(function () { D.saveNow('auto'); }, { timeout: 2500 });
