@@ -228,6 +228,18 @@
     await wait(1600);
     check('空闲状态稳定 60FPS', IB.render.fps >= 55, IB.render.fps);
     await wait(200);
+
+    // Word 往返：导出再读回，覆盖 OOXML 手写 + zip 解包两端（不依赖外部文件）
+    try {
+      IB.app.newDoc();
+      IB.doc.addText(0, IB.doc.activeLayerId, IB.text.create({ x: 96, y: 96, w: 900, text: '往返测试 roundtrip-ok', size: 34 }));
+      const o1 = await IB.docx.buildDocx([0], { mode: 'text' });
+      const back = await IB.docx.readDocx(o1.bytes, IB.doc.doc.paper, function () { });
+      const all = ((back[0] && back[0].texts) || []).map(function (t) { return t.text; }).join('\n');
+      check('Word 文字版导出 → 导入往返', o1.bytes.length > 2000 && /roundtrip-ok/.test(all), U_bytes(o1.bytes));
+      const o2 = await IB.docx.buildDocx([0], { mode: 'pages', scale: 1.2 });
+      check('Word 页面版含整页图片', o2.images >= 1 && o2.bytes.length > 20000, o2.images + ' 图 / ' + U_bytes(o2.bytes));
+    } catch (e) { out.errors.push('docx roundtrip: ' + (e && e.stack || e)); }
   } catch (e) {
     out.errors.push(String(e && e.stack || e));
   }

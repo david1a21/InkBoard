@@ -13,12 +13,15 @@ window.IB = window.IB || {};
   /* 笔刷表。
      minRatio：抬到最轻时还剩多少宽度（0 = 完全收尖）
      gamma   ：压感曲线陡峭程度，越大越「一压就粗」
-     grain   ：沿笔迹的确定性宽度抖动（铅笔的颗粒感），0 = 光滑 */
+     grain   ：沿笔迹的确定性宽度抖动（铅笔的颗粒感），0 = 光滑
+     speed   ：速度调制强度 —— 慢写墨聚而粗、快写拖出细锋，这是「笔锋」的主要来源
+     taper   ：起笔/收笔的收尖长度（1 = 默认两三笔尖），0 = 不收
+     鼠标写字没有压感（pressure 恒为 0.5），所以 speed + taper 是那批用户的全部笔锋来源。 */
   const BRUSH = {
-    pen: { minRatio: 0.18, alpha: 1, composite: 'source-over', gamma: 1.25 },
+    pen: { minRatio: 0.16, alpha: 1, composite: 'source-over', gamma: 1.0, speed: 0.34, taper: 1 },
     fineliner: { minRatio: 1, alpha: 1, composite: 'source-over', gamma: 1 },
-    pencil: { minRatio: 0.46, alpha: 1, composite: 'source-over', gamma: 1.05, grain: 0.34 },
-    brushpen: { minRatio: 0.05, alpha: 1, composite: 'source-over', gamma: 1.9 },
+    pencil: { minRatio: 0.34, alpha: 1, composite: 'source-over', gamma: 1.0, grain: 0.30, speed: 0.30, taper: 1 },
+    brushpen: { minRatio: 0.06, alpha: 1, composite: 'source-over', gamma: 1.30, speed: 0.58, taper: 1 },
     marker: { minRatio: 1, alpha: 0.96, composite: 'source-over', gamma: 1 },
     highlighter: { minRatio: 1, alpha: 0.34, composite: 'multiply', gamma: 1 },
     eraser: { minRatio: 1, alpha: 1, composite: 'destination-out', gamma: 1 }
@@ -28,7 +31,14 @@ window.IB = window.IB || {};
   /* 等粗笔刷：宽度与压感无关 */
   const CONST_WIDTH = { fineliner: 1, marker: 1, highlighter: 1, eraser: 1 };
 
-  ink.widthAt = function (stroke, p, i) {
+  /* 某个点上的线宽（未除 2）。
+     宽度 = 基准 × 压力响应 × 速度调制 × 首尾收锋，三项叠起来才有「笔锋」：
+       · 压力：轻按细、重按粗（数位板 / Apple Pencil 才有真实值）
+       · 速度：慢写墨聚而粗，快写拖出细锋（鼠标也有，这是压感缺位时的主力）
+       · 收锋：起笔与收笔各两三笔内自然收尖
+     noTaper 用于实时层的增量绘制：那时还不知道整笔会有多长，
+     末端一律收尖会让笔迹边写边抖。 */
+  ink.widthAt = function (stroke, p, i, pts, noTaper) {
     const cfg = BRUSH[stroke.brush] || BRUSH.pen;
     const base = stroke.size;
     if (CONST_WIDTH[stroke.brush]) return base;
@@ -40,7 +50,28 @@ window.IB = window.IB || {};
       const v = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
       w *= 1 - cfg.grain + cfg.grain * 2 * (v - Math.floor(v));
     }
-    return Math.max(0.32, w);
+    if (pts && pts.length > 2 && i != null) {
+      /* 速度调制：用「邻两点的位移 / 时间差」，不额外存字段，
+         老文档里的笔迹也能立刻享受到新的笔锋。 */
+      if (cfg.speed) {
+        const a = pts[Math.max(0, i - 1)];
+        const b = pts[Math.min(pts.length - 1, i + 1)];
+        const dt = Math.max(1, (b.t || 0) - (a.t || 0));
+        const sp = Math.hypot(b.x - a.x, b.y - a.y) / dt;   // doc px / ms
+        const s = Math.min(1, sp / 1.8);
+        w *= (1 + cfg.speed) / (1 + cfg.speed * s * 3);
+      }
+      /* 首尾收锋：太短的笔划（点、小勾）不做，否则会缩成一根刺 */
+      if (!noTaper && cfg.taper && pts.length > 5) {
+        const n = pts.length;
+        // 收锋长度按笔划长度取比例，短笔划（一个点、一个小勾）不会被整条削细
+        const head = Math.max(1, Math.min(2, n * 0.15));
+        const tail = Math.max(1.5, Math.min(4, n * 0.22));
+        const k = Math.min(1, Math.min(i / head, (n - 1 - i) / tail));
+        w *= 0.42 + 0.58 * k;
+      }
+    }
+    return Math.max(0.4, w);
   };
 
   /* Catmull-Rom 细分中心线：把采样点之间的折线变成平滑曲线。
@@ -59,7 +90,10 @@ window.IB = window.IB || {};
         out.push({
           x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
           y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
-          p: p1.p + (p2.p - p1.p) * t
+          p: p1.p + (p2.p - p1.p) * t,
+          // 时间也要插值：宽度模型用「位移 / 时间差」估速度，
+          // 缺了 t 会让细分点被当成「停笔不动」，整笔重绘时凭空变粗
+          t: Math.round((p1.t || 0) + ((p2.t || 0) - (p1.t || 0)) * t)
         });
       }
     }
@@ -181,7 +215,7 @@ window.IB = window.IB || {};
       // 铅笔不做细分：颗粒宽度按点索引取值，实时层与提交后必须索引一致
       const steps = (stroke.smooth === false || stroke.brush === 'pencil') ? 1 : (n > 700 ? 1 : (n > 260 ? 2 : 3));
       const pts = densify(stroke.points, steps);
-      path = ribbonPath(pts, function (i) { return ink.widthAt(stroke, pts[i].p, i); });
+      path = ribbonPath(pts, function (i) { return ink.widthAt(stroke, pts[i].p, i, pts); });
     }
     stroke._path = path;
     stroke._pathDirty = false;
@@ -200,7 +234,7 @@ window.IB = window.IB || {};
     const cfg = BRUSH[stroke.brush] || BRUSH.pen;
     if (cfg.composite !== 'source-over') return;
     const a = pts[from - 1], b = pts[from];
-    const wa = ink.widthAt(stroke, a.p, from - 1) / 2, wb = ink.widthAt(stroke, b.p, from) / 2;
+    const wa = ink.widthAt(stroke, a.p, from - 1, pts, true) / 2, wb = ink.widthAt(stroke, b.p, from, pts, true) / 2;
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
     if (len < 1e-4) return;
     const nx = -dy / len, ny = dx / len;

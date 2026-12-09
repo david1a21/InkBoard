@@ -697,6 +697,7 @@ window.IB = window.IB || {};
     $('#btnExportDoc').addEventListener('click', exportDoc);
     $('#btnOpenDoc').addEventListener('click', openDoc);
     $('#btnImportPdf').addEventListener('click', importPdf);
+    if ($('#btnImportWord')) $('#btnImportWord').addEventListener('click', importDocx);
     $('#modalClose').addEventListener('click', closeModal);
     $('#modalMask').addEventListener('click', function (e) { if (e.target.id === 'modalMask') closeModal(); });
   }
@@ -870,6 +871,41 @@ window.IB = window.IB || {};
   function closeModal() { $('#modalMask').classList.remove('show'); }
   UI.closeModal = closeModal;
 
+  /* ---------------- 进度浮层 ----------------
+     导入导出都是长流水线（一页页渲染、一页页压图），中间必须反复把主线程让出来，
+     否则浏览器根本没机会重画进度条 —— 用户看到的就是「卡住几十秒然后突然完成」。
+     用法：const p = UI.progress('导出 PDF'); p.set(i/n, '渲染第 i 页'); … p.close(); */
+  UI.progress = function (title, note) {
+    const mask = $('#progMask');
+    if (!mask) return { set: function () { }, step: function () { }, close: function () { } };
+    const tEl = $('#progTitle'), stepEl = $('#progStep'), fillEl = $('#progFill'), pctEl = $('#progPct'), noteEl = $('#progNote');
+    tEl.textContent = title || '正在处理';
+    noteEl.textContent = note || '';
+    stepEl.textContent = '准备中…';
+    fillEl.style.width = '0%';
+    pctEl.textContent = '0%';
+    mask.classList.add('show');
+    let last = -1;
+    const api = {
+      set: function (f, label) {
+        const v = Math.max(0, Math.min(1, f || 0));
+        if (label) stepEl.textContent = label;
+        const p = Math.round(v * 100);
+        if (p !== last) { fillEl.style.width = p + '%'; pctEl.textContent = p + '%'; last = p; }
+      },
+      step: function (label) { stepEl.textContent = label; },
+      note: function (s) { noteEl.textContent = s; },
+      close: function () { mask.classList.remove('show'); }
+    };
+    return api;
+  };
+  /* 让出一帧：先 rAF 再 setTimeout，保证这一帧真的画出去了 */
+  UI.tick = function () {
+    return new Promise(function (r) {
+      requestAnimationFrame(function () { setTimeout(r, 0); });
+    });
+  };
+
   UI.promptModal = function (title, value, cb) {
     openModal(title, '<div class="field"><input id="promptInput" style="width:100%;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:#1D212A;color:#E8EBF2;padding:0 10px;outline:none" value="' + escapeHtml(value || '') + '"/></div>' +
       '<div class="row-btns"><button class="ghost-btn" id="promptOk">确定</button><button class="ghost-btn" id="promptCancel">取消</button></div>');
@@ -950,11 +986,24 @@ window.IB = window.IB || {};
     if (!window.inkboard) { UI.toast('浏览器模式下请把 PDF 拖进窗口'); return; }
     const res = await window.inkboard.openFile({ filters: [{ name: 'PDF', extensions: ['pdf'] }] });
     if (!res || res.canceled) return;
-    UI.toast('正在解析 PDF…', 8000);
+    const prog = UI.progress('导入 PDF', res.name || '');
+    await UI.tick();
+    let pages;
     try {
       const bytes = IB.storage.b64ToBytes(res.data);
-      const pages = await IB.pdf.open(bytes, function (i, n) { });
-      if (!pages.length) { UI.toast('PDF 没有可导入的页面'); return; }
+      pages = await IB.pdf.open(bytes, function (i, n) {
+        prog.set(i / (n + 1), '正在渲染第 ' + i + ' / ' + n + ' 页');
+      });
+      prog.set(1, '完成');
+    } catch (e) {
+      prog.close();
+      console.error(e);
+      UI.toast('PDF 导入失败：' + e.message, 4000);
+      return;
+    }
+    prog.close();
+    if (!pages.length) { UI.toast('PDF 没有可导入的页面'); return; }
+    try {
       const mode = await askPdfMode();
       if (!mode) return;
       const info = IB.pdf.applyToDoc(pages, mode) || {};
@@ -980,10 +1029,49 @@ window.IB = window.IB || {};
     }
   }
 
-  function askPdfMode() {
+  async function importDocx() {
+    if (!window.inkboard) { UI.toast('浏览器模式下请把 .docx 拖进窗口'); return; }
+    const res = await window.inkboard.openFile({ filters: [{ name: 'Word 文档', extensions: ['docx'] }] });
+    if (!res || res.canceled) return;
+    const prog = UI.progress('导入 Word', res.name || '');
+    await UI.tick();
+    let pages;
+    try {
+      const bytes = IB.storage.b64ToBytes(res.data);
+      pages = await IB.docx.readDocx(bytes, IB.doc.doc.paper, function (f, label) { prog.set(f, label); });
+      prog.set(1, '完成');
+    } catch (e) {
+      prog.close();
+      console.error(e);
+      UI.toast('Word 导入失败：' + (e.message || e), 4500);
+      return;
+    }
+    prog.close();
+    if (!pages.length) { UI.toast('这份 Word 里没有可导入的文字'); return; }
+    try {
+      const mode = await askPdfMode('导入 Word', '替换当前页文字');
+      if (!mode) return;
+      const info = IB.docx.applyToDoc(pages, mode) || {};
+      if (typeof info.firstIndex === 'number' && info.firstIndex < IB.doc.doc.pages.length) {
+        IB.doc.pageIndex = info.firstIndex;
+      }
+      if (IB.tools && IB.tools.setTool) IB.tools.setTool('pen');
+      IB.render.layout();
+      IB.render.fitPage(IB.doc.pageIndex);
+      UI.refreshAll();
+      IB.render.invalidate();
+      IB.render.invalidateLive();
+      UI.toast('已导入 ' + pages.length + ' 页文字，可以直接在上面批注');
+    } catch (e) {
+      console.error(e);
+      UI.toast('Word 导入失败：' + (e.message || e), 4500);
+    }
+  }
+
+  function askPdfMode(title, replaceLabel) {
     return new Promise(function (resolve) {
-      openModal('导入 PDF', '<p>共解析成功，请选择放置方式：</p>' +
-        '<div class="row-btns"><button class="ghost-btn" data-pdf="replace">放在当前页（覆盖底图）</button>' +
+      openModal(title || '导入 PDF', '<p>解析成功，请选择放置方式：</p>' +
+        '<div class="row-btns"><button class="ghost-btn" data-pdf="replace">' + (replaceLabel || '放在当前页（覆盖底图）') + '</button>' +
         '<button class="ghost-btn" data-pdf="append">追加为新页面</button></div>');
       $$('#modalBody [data-pdf]').forEach(function (b) {
         b.onclick = function () { closeModal(); resolve(b.dataset.pdf); };
@@ -1193,6 +1281,8 @@ window.IB = window.IB || {};
       '<button class="export-card" data-x="pdf-all"><b>PDF · 全部页</b><small>整本合成一个 PDF</small></button>' +
       '<button class="export-card" data-x="pptx-all"><b>PPTX · 全部页</b><small>每页一张幻灯片，按纸张比例铺满</small></button>' +
       '<button class="export-card" data-x="pptx169-all"><b>PPTX · 16:9 放映</b><small>整本转成宽屏，页面居中不拉伸</small></button>' +
+      '<button class="export-card" data-x="docx-pages"><b>Word · 页面版</b><small>每页整页图片，手写笔迹原样保留</small></button>' +
+      '<button class="export-card" data-x="docx-text"><b>Word · 文字版</b><small>只导文字，在 Word 里继续编辑</small></button>' +
       '</div>');
     $$('#modalBody [data-x]').forEach(function (b) {
       b.addEventListener('click', function () { closeModal(); runExport(b.dataset.x); });
@@ -1202,7 +1292,8 @@ window.IB = window.IB || {};
 
   async function runExport(kind) {
     const doc = IB.doc.doc;
-    const all = kind.endsWith('-all');
+    // Word 导出永远整本：一本笔记对应一份文档
+    const all = kind.endsWith('-all') || kind.indexOf('docx') === 0;
     const indices = all ? doc.pages.map(function (_, i) { return i; }) : [IB.doc.pageIndex];
     const base = (doc.title || 'InkBoard笔记').replace(/[\\/:*?"<>|]/g, '_');
 
@@ -1213,32 +1304,51 @@ window.IB = window.IB || {};
       }
       const dir = await IB.storage.chooseDir();
       if (!dir || dir.canceled) { UI.toast('已取消'); return; }
-      UI.toast('正在导出 ' + indices.length + ' 张 PNG…', 6000);
+      const prog = UI.progress('导出 PNG', indices.length + ' 页 · 逐页写出');
       let done = 0;
-      for (let i = 0; i < indices.length; i++) {
-        const idx = indices[i];
-        const cv = IB.render.renderPageCanvas(idx, 2);
-        const b64 = String(cv.toDataURL('image/png')).split(',')[1] || '';
-        const nm = base + '-' + String(idx + 1).padStart(2, '0') + '.png';
-        await IB.storage.writeInto({ dir: dir.dir, name: nm, b64: b64 });
-        done++;
-        if (i % 3 === 0) await new Promise(function (r) { setTimeout(r, 0); });
+      try {
+        for (let i = 0; i < indices.length; i++) {
+          const idx = indices[i];
+          const cv = IB.render.renderPageCanvas(idx, 2);
+          const b64 = String(cv.toDataURL('image/png')).split(',')[1] || '';
+          const nm = base + '-' + String(idx + 1).padStart(2, '0') + '.png';
+          await IB.storage.writeInto({ dir: dir.dir, name: nm, b64: b64 });
+          done++;
+          prog.set((i + 1) / (indices.length + 0.5), '第 ' + (i + 1) + ' / ' + indices.length + ' 页');
+          await UI.tick();
+        }
+        prog.set(1, '完成');
+      } catch (e) {
+        console.error(e);
+        prog.close();
+        UI.toast('PNG 导出失败：' + e.message, 5000);
+        return;
       }
+      prog.close();
       UI.toast('已导出 ' + done + ' 张 PNG 到所选文件夹', 4000);
       return;
     }
 
     if (kind.startsWith('pptx')) {
-      UI.toast('正在生成 PPTX…', 8000);
-      await new Promise(function (r) { setTimeout(r, 30); });
+      const prog = UI.progress('生成 PPTX', indices.length + ' 页');
+      await UI.tick();
       let out;
       try {
-        out = await IB.pptx.buildPptx(indices, { scale: 1.6, aspect: kind.indexOf('pptx169') === 0 ? '16:9' : 'fit' });
+        out = await IB.pptx.buildPptx(indices, {
+          scale: 1.6,
+          aspect: kind.indexOf('pptx169') === 0 ? '16:9' : 'fit',
+          onStep: function (i, n) { prog.set(i / n * 0.92, '渲染第 ' + i + ' / ' + n + ' 页'); }
+        });
+        prog.set(0.96, '打包 .pptx…');
+        await UI.tick();
       } catch (e) {
         console.error(e);
+        prog.close();
         UI.toast('PPTX 生成失败：' + e.message, 5000);
         return;
       }
+      prog.set(1, '完成');
+      prog.close();
       const b64x = IB.exporter.bytesToB64(out.bytes);
       const resx = await IB.storage.saveBytes({
         b64: b64x,
@@ -1251,17 +1361,58 @@ window.IB = window.IB || {};
       return;
     }
 
+    if (kind.indexOf('docx') === 0) {
+      const textOnly = kind === 'docx-text';
+      const prog = UI.progress('导出 Word', indices.length + ' 页 · ' + (textOnly ? '文字可编辑' : '整页图片'));
+      await UI.tick();
+      let out;
+      try {
+        out = await IB.docx.buildDocx(indices, {
+          mode: textOnly ? 'text' : 'pages',
+          scale: 1.7
+        }, function (i, n) {
+          prog.set(i / n * 0.94, '第 ' + i + ' / ' + n + ' 页' + (textOnly ? '' : ' 正在压图'));
+        });
+        prog.set(0.97, '打包 .docx…');
+        await UI.tick();
+      } catch (e) {
+        console.error(e);
+        prog.close();
+        UI.toast('Word 生成失败：' + e.message, 5000);
+        return;
+      }
+      prog.close();
+      const b64d = IB.exporter.bytesToB64(out.bytes);
+      const resd = await IB.storage.saveBytes({
+        b64: b64d,
+        name: (base || 'InkBoard') + (textOnly ? '-文字' : '') + '.docx',
+        filters: [{ name: 'Word 文档', extensions: ['docx'] }]
+      });
+      if (resd && resd.canceled) { UI.toast('已取消'); return; }
+      const kb2 = Math.round(out.bytes.length / 1024);
+      UI.toast('已导出 Word（' + out.pages + ' 页 · ' + (out.images ? out.images + ' 张图 · ' : '') + kb2 + ' KB）', 4500);
+      return;
+    }
+
     // PDF
-    UI.toast('正在生成 PDF…', 6000);
-    await new Promise(function (r) { setTimeout(r, 30); });
+    const prog = UI.progress('导出 PDF', indices.length + ' 页');
+    await UI.tick();
     let bytes;
     try {
-      bytes = IB.exporter.buildPdf(indices, { scale: 2, quality: 0.92 });
+      const jpegs = await IB.exporter.renderPageJpegs(indices, { scale: 2, quality: 0.92 }, function (i, n) {
+        prog.set(i / (n + 1) * 0.94, '渲染第 ' + i + ' / ' + n + ' 页');
+      });
+      prog.set(0.96, '拼装 PDF…');
+      await UI.tick();
+      bytes = IB.exporter.buildPdf(indices, { scale: 2, quality: 0.92 }, jpegs);
     } catch (e) {
       console.error(e);
+      prog.close();
       UI.toast('PDF 生成失败：' + e.message, 4000);
       return;
     }
+    prog.set(1, '完成');
+    prog.close();
     const b64 = IB.exporter.bytesToB64(bytes);
     const res = await IB.storage.saveBytes({
       b64: b64,
@@ -1651,6 +1802,7 @@ window.IB = window.IB || {};
       case 'open': openDoc(); break;
       case 'save': IB.doc.saveNow('menu').then(function () { UI.toast('已保存'); }); break;
       case 'import-pdf': importPdf(); break;
+      case 'import-docx': importDocx(); break;
       case 'export-png': exportPng(); break;
       case 'backups': showBackups(); break;
       case 'undo': IB.doc.history.undo(); break;

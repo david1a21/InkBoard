@@ -29,7 +29,7 @@ window.IB = window.IB || {};
     sideKeySecondary: 'undo',
     brush: 'pen',             // 当前画笔（pen / fineliner / pencil / brushpen / marker / highlighter）
     sizes: {
-      pen: 4.2, fineliner: 2.4, pencil: 3.4, brushpen: 9,
+      pen: 5.6, fineliner: 3, pencil: 4.4, brushpen: 11,
       marker: 16, highlighter: 28, eraser: 24, text: 34
     },
     color: '#22252C',
@@ -207,7 +207,7 @@ window.IB = window.IB || {};
       return { id: p.id, w: p.w, h: p.h, template: p.template, bg: p.bg || null, ink: inkOut, texts: textOut };
     });
     return {
-      v: 1,
+      v: 16,
       app: 'InkBoard',
       id: d.id,
       title: d.title,
@@ -235,6 +235,19 @@ window.IB = window.IB || {};
       settings: Object.assign({}, DEFAULT_SETTINGS, data.settings || {})
     };
     d.settings.sizes = Object.assign({}, DEFAULT_SETTINGS.sizes, (data.settings && data.settings.sizes) || {});
+    /* v1.6 把默认笔宽整体调粗了一档（默认值在缩小视图下太细，粗细变化全被抗锯齿吃掉）。
+       只升级「三项都还停在旧默认值」的文档，也就是用户从没手动调过笔宽的那些，
+       调过的保持原样。 */
+    if (d.v < 16) {
+      const s = d.settings.sizes;
+      if (s.pen === 4.2 && s.pencil === 3.4 && s.fineliner === 2.4) {
+        s.pen = DEFAULT_SETTINGS.sizes.pen;
+        s.pencil = DEFAULT_SETTINGS.sizes.pencil;
+        s.fineliner = DEFAULT_SETTINGS.sizes.fineliner;
+        if (s.brushpen === 9) s.brushpen = DEFAULT_SETTINGS.sizes.brushpen;
+      }
+      d.v = 16;
+    }
     if (!d.layers.length) d.layers = defaultLayers();
     d.pages = (data.pages || []).map(function (p) {
       const page = {
@@ -287,7 +300,7 @@ window.IB = window.IB || {};
   D.create = function (opts) {
     opts = opts || {};
     const d = {
-      v: 1,
+      v: 16,
       id: U.uid('doc'),
       title: opts.title || '未命名笔记',
       createdAt: Date.now(),

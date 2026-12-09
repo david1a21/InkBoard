@@ -1256,3 +1256,40 @@ body.writing .icon-btn { transition: none !important; }
 .hud-item b { color: #F5EADA; }
 /* 页面条与画布之间原本是一条硬边界，加一层极淡的内高光让两者像是同一台机器上的两层 */
 .pagestrip { box-shadow: inset 0 1px 0 rgba(255, 246, 232, 0.06); }
+
+/* ---------- 导入/导出进度浮层 ---------- */
+.prog-mask {
+  position: absolute; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 8, 7, 0.55);
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+.prog-mask.show { opacity: 1; pointer-events: auto; }
+.prog-card {
+  width: 320px; padding: 20px 22px 16px;
+  border-radius: 14px;
+  background: rgba(47, 40, 32, 0.97);
+  border: 1px solid rgba(255, 246, 232, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  transform: translateY(6px) scale(0.985);
+  transition: transform 0.18s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.prog-mask.show .prog-card { transform: none; }
+.prog-title { font-size: 13px; font-weight: 650; color: #F2E8D8; letter-spacing: 0.2px; }
+.prog-step { margin-top: 6px; font-size: 11.5px; color: #A79B88; min-height: 16px; }
+.prog-track {
+  margin-top: 14px; height: 5px; border-radius: 3px;
+  background: rgba(255, 246, 232, 0.09); overflow: hidden;
+}
+.prog-fill {
+  width: 0%; height: 100%; border-radius: 3px;
+  background: linear-gradient(90deg, #A9743F, #E0B37C);
+  box-shadow: 0 0 10px rgba(224, 179, 124, 0.45);
+  transition: width 0.16s linear;
+}
+.prog-foot {
+  margin-top: 9px; display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 10.5px; color: #A79B88; font-variant-numeric: tabular-nums;
+}
+.prog-note { color: #7E7365; }

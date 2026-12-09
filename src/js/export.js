@@ -25,8 +25,23 @@ window.IB = window.IB || {};
     return { b64: dataUrl.split(',')[1] || '', w: cv.width, h: cv.height };
   }
 
-  /* 把若干页打包成 PDF，返回 Uint8Array */
-  X.buildPdf = function (indices, opts) {
+  /* 先把每页栅格化出来，再拼 PDF。
+     这样做有两个好处：栅格化这一步可以分片让出主线程（进度条才动得起来），
+     而且 Word / PPTX / PDF 三种导出可以共用同一批图。 */
+  X.renderPageJpegs = async function (indices, opts, onStep) {
+    opts = opts || {};
+    const out = [];
+    for (let i = 0; i < indices.length; i++) {
+      out.push(pageJpeg(indices[i], opts.scale || 2, opts.quality));
+      if (onStep) onStep(i + 1, indices.length);
+      await new Promise(function (r) { setTimeout(r, 0); });
+    }
+    return out;
+  };
+
+  /* 把若干页打包成 PDF，返回 Uint8Array。
+     jpegs 可选，传了就不再自己渲染（避免重复栅格化）。 */
+  X.buildPdf = function (indices, opts, jpegs) {
     opts = opts || {};
     const doc = IB.doc.doc;
     const enc = function (str) {                    // 结构部分按 latin1 写字节
@@ -63,7 +78,7 @@ window.IB = window.IB || {};
       const idx = indices[i];
       const page = doc.pages[idx];
       const pt = X.pagePoints(page);
-      const jpg = pageJpeg(idx, opts.scale || 2, opts.quality);
+      const jpg = (jpegs && jpegs[i]) || pageJpeg(idx, opts.scale || 2, opts.quality);
       const imgNum = 3 + i * 3 + 2;
       const contNum = 3 + i * 3 + 1;
       const pageNum = 3 + i * 3;

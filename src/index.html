@@ -296,6 +296,7 @@
             <div class="row-btns wrap">
               <button class="ghost-btn sm" id="btnBooks">笔记本与页面（⌘B）</button>
               <button class="ghost-btn sm" id="btnImportPdf">导入 PDF</button>
+              <button class="ghost-btn sm" id="btnImportWord">导入 Word</button>
             </div>
             <h3 style="margin-top:16px">导出与文件</h3>
             <div class="row-btns wrap">
@@ -374,6 +375,16 @@
           <div class="modal-body" id="modalBody"></div>
         </div>
       </div>
+
+      <!-- 导入/导出的进度浮层：不可点穿、不可关闭，任务结束时由 JS 收起 -->
+      <div class="prog-mask" id="progMask">
+        <div class="prog-card">
+          <div class="prog-title" id="progTitle">正在处理</div>
+          <div class="prog-step" id="progStep">准备中…</div>
+          <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+          <div class="prog-foot"><span id="progPct">0%</span><span class="prog-note" id="progNote"></span></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -388,6 +399,7 @@
   <script src="js/pdf.js"></script>
   <script src="js/export.js"></script>
   <script src="js/pptx.js"></script>
+  <script src="js/docx.js"></script>
   <script src="js/cloud.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/app.js"></script>

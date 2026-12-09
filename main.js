@@ -115,6 +115,62 @@ function createWindow() {
     });
   }
 
+  // 开发用：--docxout <out.docx> [--docx-text] 生成一份 DOCX 到磁盘（校验 OOXML / ZIP 是否合法）
+  if (process.argv.includes('--docxout')) {
+    const outDocx = process.argv[process.argv.indexOf('--docxout') + 1] || '/tmp/out.docx';
+    const mode = process.argv.includes('--docx-text') ? 'text' : 'pages';
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1400));
+      try {
+        const code = `(async () => {
+          IB.app.newDoc();
+          const mk = (y) => IB.ink.create({ brush: 'pen', color: '#22252C', size: 8,
+            points: Array.from({length: 60}, (_, i) => ({ x: 160 + i * 14, y: y + Math.sin(i/3)*36, p: 0.6, t: i*8 })) });
+          IB.doc.addStrokes(0, IB.doc.activeLayerId, [mk(300), mk(420)], { incremental: false });
+          IB.doc.addText(0, IB.doc.activeLayerId, IB.text.create({ x: 140, y: 560, w: 460,
+            text: '这一行是文字元素，应当以真文字进入 Word。', size: 30, color: '#22252C' }));
+          const o = await IB.docx.buildDocx([0, 0], { mode: '${mode}', scale: 1.4 });
+          return IB.exporter.bytesToB64(o.bytes) + '|' + o.pages + '|' + o.images;
+        })()`;
+        const res = await win.webContents.executeJavaScript(code, true);
+        const parts = String(res).split('|');
+        fs.writeFileSync(outDocx, Buffer.from(parts[0], 'base64'));
+        console.log('DOCX_OK ' + outDocx + ' ' + fs.statSync(outDocx).size + ' pages=' + parts[1] + ' images=' + parts[2]);
+      } catch (e) {
+        console.error('DOCX_ERR', (e && e.stack) || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 300);
+    });
+  }
+
+  // 开发用：--docxin <in.docx> 读入一份 Word 并打印解析结果（校验导入链路）
+  if (process.argv.includes('--docxin')) {
+    const inDocx = process.argv[process.argv.indexOf('--docxin') + 1];
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1400));
+      try {
+        const b64 = fs.readFileSync(inDocx).toString('base64');
+        const code = `(async () => {
+          IB.app.newDoc();
+          const bytes = IB.storage.b64ToBytes(${JSON.stringify(b64)});
+          const pages = await IB.docx.readDocx(bytes, IB.doc.doc.paper, () => {});
+          const info = IB.docx.applyToDoc(pages, 'append');
+          const d = IB.doc.doc;
+          IB.render.layout(); IB.render.fitPage(info.firstIndex); IB.render.invalidate();
+          const pg = d.pages[info.firstIndex] || {};
+          const stored = (pg.texts && pg.texts[IB.doc.activeLayerId]) || [];
+          return { pages: pages.length, docPages: d.pages.length, stored: stored.length,
+            first: (pages[0] && pages[0].texts || []).slice(0, 3).map(t => (t.text || '').slice(0, 40) + '|' + Math.round(t.size) + '|' + t.align + '|' + t.font + '|w=' + Math.round(t.w) + '|x=' + Math.round(t.x) + '|y=' + Math.round(t.y)) };
+        })()`;
+        const res = await win.webContents.executeJavaScript(code, true);
+        console.log('DOCXIN_OK ' + JSON.stringify(res));
+      } catch (e) {
+        console.error('DOCXIN_ERR', (e && e.stack) || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 300);
+    });
+  }
+
   // 开发用：--mobprobe <file.js> [--mobshot out.png] 在手机视口里跑手机端（apps/mobile/www）
   if (process.argv.includes('--mobprobe')) {
     const probeFile = process.argv[process.argv.indexOf('--mobprobe') + 1];

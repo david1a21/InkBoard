@@ -173,6 +173,9 @@ window.IB = window.IB || {};
       const cv = IB.render.renderPageCanvas(idx, scale);
       const png = dataUrlToBytes(cv.toDataURL('image/png'));
       slides.push({ n: i + 1, png: png });
+      // 每页让出一帧：否则整本导出时进度条会一动不动地卡住
+      if (opts.onStep) opts.onStep(i + 1, indices.length);
+      await new Promise(function (r) { setTimeout(r, 0); });
     }
 
     /* [Content_Types].xml */
