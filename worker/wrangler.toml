@@ -1,0 +1,11 @@
+name = "inkboard-sync"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+# R2 桶：先 `npx wrangler r2 bucket create inkboard-sync`
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "inkboard-sync"
+
+# 口令不要写在文件里，用命令配：
+#   npx wrangler secret put SYNC_TOKEN

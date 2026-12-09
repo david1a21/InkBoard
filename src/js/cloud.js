@@ -11,7 +11,10 @@ window.IB = window.IB || {};
 
   C.defaults = function () {
     return {
+      provider: 'webdav', // 'webdav' | 'cf'（Cloudflare R2 + Worker，自己的桶）
       url: '',
+      urlCf: '',
+      tokenCf: '',
       dir: 'InkBoard',
       username: '',
       password: '',
@@ -30,9 +33,24 @@ window.IB = window.IB || {};
     } catch (_) { return C.defaults(); }
   };
 
+  /* 真正的请求参数：两套后端各存各的，切来切去不会互相覆盖 */
+  C.payload = function (c0) {
+    const c = c0 || C.cfg();
+    if (c.provider === 'cf') {
+      return { provider: 'cf', url: c.urlCf, token: c.tokenCf, timeout: c.timeout };
+    }
+    return { provider: 'webdav', url: c.url, dir: c.dir, username: c.username, password: c.password, timeout: c.timeout };
+  };
+
+  C.ready = function (c0) {
+    const c = c0 || C.cfg();
+    if (c.provider === 'cf') return !!(c.urlCf && c.tokenCf);
+    return !!(c.url && c.username);
+  };
+
   C.save = function (patch) {
     const next = Object.assign(C.cfg(), patch || {});
-    next.enabled = !!(next.url && next.username);
+    next.enabled = C.ready(next);
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (_) { }
     return next;
   };
@@ -54,9 +72,11 @@ window.IB = window.IB || {};
   C.test = async function (cfg) {
     const c = cfg || C.cfg();
     if (!C.available()) return { ok: false, msg: '当前环境不支持（请在桌面端使用）' };
-    if (!c.url) return { ok: false, msg: '先填服务器地址' };
+    if (!C.ready(c)) {
+      return { ok: false, msg: c.provider === 'cf' ? '先填 Worker 地址和同步口令' : '先填服务器地址和账号' };
+    }
     try {
-      const r = await window.inkboard.syncTest(c);
+      const r = await window.inkboard.syncTest(C.payload(c));
       return { ok: true, msg: '连接正常 · ' + r.ms + 'ms · 远端已有 ' + r.remoteCount + ' 本笔记' };
     } catch (e) {
       return { ok: false, msg: C.errorText(e) };
@@ -67,12 +87,12 @@ window.IB = window.IB || {};
   C.run = async function (cfg) {
     const c = cfg || C.cfg();
     if (!C.available()) return { ok: false, msg: '当前环境不支持（请在桌面端使用）' };
-    if (!c.url) return { ok: false, msg: '还没配置云同步' };
+    if (!C.ready(c)) return { ok: false, msg: '还没配置云同步' };
     try {
       if (IB.doc && IB.doc.saveNow) await IB.doc.saveNow('sync');
     } catch (_) { }
     try {
-      const s = await window.inkboard.syncRun(c);
+      const s = await window.inkboard.syncRun(C.payload(c));
       C.save({ lastAt: Date.now(), lastMsg: '↑' + s.up + ' ↓' + s.down });
       return {
         ok: s.errors.length === 0,

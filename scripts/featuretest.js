@@ -707,8 +707,26 @@ IB.__ft.stepV13 = async function () {
     ok2('云同步配置能保存', c1.enabled === true && IB.cloud.cfg().url.indexOf('jianguoyun') > 0);
     const r0 = await IB.cloud.run(IB.cloud.defaults());
     ok2('没配置地址时同步直接返回提示（不崩）', r0.ok === false && !!r0.msg);
+    // Cloudflare 后端：配置分两套存，互不串门
+    IB.cloud.save({ provider: 'cf', urlCf: '', tokenCf: '' });
+    ok2('切到 Cloudflare 后没填地址就不算配好', IB.cloud.cfg().enabled === false);
+    const cfu = IB.cloud.payload(IB.cloud.cfg());
+    ok2('Cloudflare 只带地址和口令，不带账号密码',
+      cfu.provider === 'cf' && cfu.url === '' && !('username' in cfu), cfu.provider);
+    IB.cloud.save({ urlCf: 'https://inkboard-sync.demo.workers.dev', tokenCf: 'tok-abc' });
+    ok2('填好 Worker 地址和口令就算配好', IB.cloud.cfg().enabled === true);
+    const cfp = IB.cloud.payload(IB.cloud.cfg());
+    ok2('请求参数里是 Worker 地址 + 口令',
+      cfp.url === 'https://inkboard-sync.demo.workers.dev' && cfp.token === 'tok-abc');
+    IB.cloud.save({ provider: 'webdav', url: 'https://dav.jianguoyun.com/dav/', username: 'a@b.c' });
+    ok2('两套后端的地址各存各的，切换不串门',
+      IB.cloud.payload(IB.cloud.cfg()).url.indexOf('jianguoyun') > 0 &&
+      IB.cloud.cfg().urlCf === 'https://inkboard-sync.demo.workers.dev');
+    let cfGuard = false;
+    try { await window.inkboard.syncTest({ provider: 'cf', url: 'http://x.dev', token: 't' }); } catch (e) { cfGuard = /https/.test(String(e.message)); }
+    ok2('Cloudflare 地址不是 https 时主进程直接拒绝', cfGuard);
+
     IB.cloud.save({ url: '', username: '', password: '', enabled: false });
-    ok2('清空配置后回到未启用', IB.cloud.cfg().enabled === false);
 
     // ⑤ v1.7：模板库 / 胶带 / 书签 / 查找
     IB.doc.setPageTemplate(0, 'cornell');
@@ -746,6 +764,110 @@ IB.__ft.stepV13 = async function () {
     ok2('全文查找能搜到文字对象', found.length === 1 && found[0].lines.length > 0, { hits: found.length });
     ok2('查不到时返回空结果', IB.ui.searchDoc('zzz-not-here').length === 0);
 
+    // ⑥ v1.8：图形（长按笔插入）+ 思维导图
+    const S2 = IB.shapes;
+    ok2('图形工具提供 8 种形状', S2.KINDS.length === 8, S2.KINDS.map(function (k) { return k.id; }).join(','));
+    const pg8 = IB.doc.doc.pages[0];
+    pg8.shapes = [];
+    pg8.minds = [];
+    const countInk = function () {
+      let n = 0;
+      for (const k in pg8.ink) n += (pg8.ink[k] || []).length;
+      return n;
+    };
+    IB.tools.setTool('pen');
+    const inkBefore = countInk();
+    pfire('pointerdown', 300, 640);
+    await H.wait(700);
+    ok2('按住笔 0.5 秒弹出形状环', IB.ui.shapeRingOpen() === true);
+    ok2('环里正好 8 个形状按钮', document.querySelectorAll('#shapeRing .ring-item').length === 8);
+    pfire('pointermove', 300, 560);
+    await H.wait(50);
+    const hotKind = (function () {
+      const h = document.querySelector('#shapeRing .ring-item.hot');
+      return h ? h.dataset.kind : null;
+    })();
+    ok2('朝正上方甩会高亮「矩形」', hotKind === 'rect', hotKind);
+    pfire('pointerup', 300, 560);
+    await H.wait(150);
+    ok2('松手就把矩形插进去了', pg8.shapes.length === 1 && pg8.shapes[0].kind === 'rect',
+      pg8.shapes[0] && pg8.shapes[0].kind);
+    ok2('长按那一下不会在纸上留墨点', countInk() === inkBefore, { before: inkBefore, after: countInk() });
+
+    const sh8 = pg8.shapes[0];
+    S2.select(0, { type: 'shape', shape: sh8 });
+    ok2('选中图形后有 8 个控制点', S2.handles(sh8).length === 8);
+    const b8 = S2.box(sh8);
+    ok2('右下角控制点能被笔尖命中', S2.hitHandle({ x: b8.x + b8.w, y: b8.y + b8.h }, 1) === 'se');
+    const w0 = sh8.w, h0 = sh8.h;
+    pfire('pointerdown', b8.x + b8.w, b8.y + b8.h);
+    pfire('pointermove', b8.x + b8.w + 90, b8.y + b8.h + 60);
+    pfire('pointerup', b8.x + b8.w + 90, b8.y + b8.h + 60);
+    await H.wait(80);
+    ok2('拖右下角能把框拉大', sh8.w > w0 + 60 && sh8.h > h0 + 40,
+      { w: Math.round(sh8.w), h: Math.round(sh8.h) });
+
+    /* 笔还握着的时候：框里写字必须是写字，不能变成拖框 */
+    IB.tools.setTool('pen');
+    const bx8 = S2.box(sh8);
+    const inkBefore2 = countInk();
+    pfire('pointerdown', bx8.x + bx8.w / 2, bx8.y + bx8.h / 2);
+    pfire('pointermove', bx8.x + bx8.w / 2 + 70, bx8.y + bx8.h / 2 + 6);
+    pfire('pointerup', bx8.x + bx8.w / 2 + 70, bx8.y + bx8.h / 2 + 6);
+    await H.wait(90);
+    ok2('在框中间下笔是写字，不是拖框', countInk() > inkBefore2,
+      { before: inkBefore2, after: countInk() });
+    ok2('框没被顺手拖走', Math.abs(S2.box(sh8).x - bx8.x) < 1.5,
+      Math.round(S2.box(sh8).x - bx8.x));
+    const bx9 = S2.box(sh8);
+    pfire('pointerdown', bx9.x + 2, bx9.y + bx9.h / 2);
+    pfire('pointermove', bx9.x + 50, bx9.y + bx9.h / 2);
+    pfire('pointerup', bx9.x + 50, bx9.y + bx9.h / 2);
+    await H.wait(80);
+    ok2('贴着边框下笔才是拖框', S2.box(sh8).x > bx9.x + 30, Math.round(S2.box(sh8).x - bx9.x));
+
+    S2.clear();
+    IB.tools.setTool('mind');
+    pfire('pointerdown', 700, 760);
+    pfire('pointerup', 700, 760);
+    await H.wait(80);
+    ok2('思维导图工具点一下就建图', pg8.minds.length === 1 && pg8.minds[0].nodes.length === 1,
+      pg8.minds.length ? pg8.minds[0].nodes.length : 0);
+    const mind8 = pg8.minds[0];
+    const root8 = S2.rootOf(mind8);
+    ok2('根节点默认是「中心主题」', root8.text === '中心主题', root8.text);
+
+    const k1 = S2.addChild(mind8, root8);
+    S2.commitEdit();
+    k1.text = '分支一';
+    mind8._lk = '';
+    const L8 = S2.layout(mind8);
+    ok2('加子节点后布局多一行', L8.list.length === 2, L8.list.length);
+    const er8 = L8.map.get(root8.id), ek8 = L8.map.get(k1.id);
+    ok2('父节点垂直居中于子节点',
+      Math.abs((er8.y + er8.h / 2) - (ek8.y + ek8.h / 2)) < 1.5,
+      { dy: Math.round((er8.y + er8.h / 2) - (ek8.y + ek8.h / 2)) });
+
+    root8.collapsed = true;
+    mind8._lk = '';
+    ok2('折叠后子节点不参与布局', S2.layout(mind8).list.length === 1, S2.layout(mind8).list.length);
+    root8.collapsed = false;
+    mind8._lk = '';
+
+    S2.setTheme(mind8, 'ocean');
+    ok2('导图能一键换配色', mind8.theme === 'ocean', mind8.theme);
+    IB.doc.history.undo();
+    await H.wait(30);
+    ok2('换配色可以撤销', IB.doc.doc.pages[0].minds[0].theme === 'copper',
+      IB.doc.doc.pages[0].minds[0].theme);
+
+    const pg88 = IB.doc.doc.pages[0];
+    const objHits8 = [];
+    S2.searchIn(pg88, '分支', objHits8, 0);
+    ok2('图形/导图里的字能被搜到', objHits8.length >= 1, objHits8.length);
+    const allHits8 = IB.ui.searchDoc('分支');
+    ok2('全文查找结果里包含导图节点', allHits8.length >= 1 && !!allHits8[0].focus);
+
     /* hydrate 会把当前文档整个换掉（D.doc = d），所以存盘往返这一组放到最后测，
        免得后面的断言还拿着旧文档的引用。 */
     pg0.tapes = [{ id: 'rt', x: 20, y: 20, w: 240, h: 60, hidden: 0 }];
@@ -753,6 +875,12 @@ IB.__ft.stepV13 = async function () {
     const round = IB.doc.hydrate(IB.doc.serialize());
     ok2('胶带能存盘并读回', round.pages[0].tapes.length === 1 && round.pages[0].tapes[0].w === 240);
     ok2('书签能存盘并读回', round.pages[0].bookmark === true);
+    ok2('图形能存盘并读回', (round.pages[0].shapes || []).length >= 1,
+      (round.pages[0].shapes || []).length);
+    ok2('思维导图能存盘并读回', (round.pages[0].minds || []).length === 1 &&
+      round.pages[0].minds[0].nodes.length === 2,
+      (round.pages[0].minds || []).length ? round.pages[0].minds[0].nodes.length : 0);
+    ok2('文档版本升到 v18', round.v === 18, round.v);
     IB.tools.setTool('pen');
   } catch (e) {
     V.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));

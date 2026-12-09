@@ -210,12 +210,14 @@ window.IB = window.IB || {};
           return { id: t.id, x: Math.round(t.x * 10) / 10, y: Math.round(t.y * 10) / 10, w: Math.round(t.w * 10) / 10, h: Math.round(t.h * 10) / 10, hidden: t.hidden ? 1 : 0 };
         });
       }
+      if (p.shapes && p.shapes.length) out.shapes = p.shapes.map(IB.shapes.cleanShape);
+      if (p.minds && p.minds.length) out.minds = p.minds.map(IB.shapes.cleanMind);
       if (p.bookmark) out.bookmark = 1;
       if (p.title) out.title = p.title;
       return out;
     });
     return {
-      v: 17,
+      v: 18,
       app: 'InkBoard',
       id: d.id,
       title: d.title,
@@ -257,6 +259,7 @@ window.IB = window.IB || {};
       d.v = 16;
     }
     if (d.v < 17) { d.v = 17; }
+    if (d.v < 18) { d.v = 18; }
     if (!d.layers.length) d.layers = defaultLayers();
     d.pages = (data.pages || []).map(function (p) {
       const page = {
@@ -271,6 +274,8 @@ window.IB = window.IB || {};
         tapes: (p.tapes || []).map(function (t) {
           return { id: t.id || U.uid('tp'), x: t.x, y: t.y, w: t.w, h: t.h, hidden: !!t.hidden };
         }),
+        shapes: (p.shapes || []).map(IB.shapes.fromCleanShape),
+        minds: (p.minds || []).map(IB.shapes.fromCleanMind),
         bookmark: !!p.bookmark
       };
       Object.keys(p.ink || {}).forEach(function (lid) {
@@ -304,7 +309,7 @@ window.IB = window.IB || {};
   }
 
   function newPage(d) {
-    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {}, texts: {}, tapes: [], bookmark: false };
+    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {}, texts: {}, tapes: [], shapes: [], minds: [], bookmark: false };
     d.layers.forEach(function (l) { page.ink[l.id] = []; page.texts[l.id] = []; });
     return page;
   }
@@ -313,7 +318,7 @@ window.IB = window.IB || {};
   D.create = function (opts) {
     opts = opts || {};
     const d = {
-      v: 17,
+      v: 18,
       id: U.uid('doc'),
       title: opts.title || '未命名笔记',
       createdAt: Date.now(),

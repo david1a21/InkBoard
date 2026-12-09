@@ -246,7 +246,7 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.7.0</span>
+    <span class="ver">v1.8.0</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
     <a class="link" href="#shots">界面</a>
@@ -361,8 +361,6 @@
         <p>左侧抽屉管理多本笔记本，底部页面条显示实时缩略图：新建、切换、双击改名、随手删除。页面条能一键藏起来（⌃⇧P），藏掉后纸面直接铺到窗口底部，只留字。</p>
       </div>
       <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v3h16v-3"/></svg></div>
-      <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M4 9h16"/><path d="M9 9v10"/></svg></div>
         <h3>学习型模板库</h3>
         <p>除了空白、单行、方格、点阵、坐标系，还有<b>康奈尔笔记</b>（线索栏 + 总结栏）、<b>错题本</b>（题号 / 作答 / 订正三栏）、<b>单词本</b>、<b>五线谱</b>、<b>周课表</b>。换模板只影响底纹，笔迹一个点都不动。</p>
@@ -371,6 +369,16 @@
         <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18v8H3z"/><path d="M6 8v8M18 8v8"/></svg></div>
         <h3>胶带 · 盖住答案自测</h3>
         <p>拖出一块胶带盖住答案，默写完点一下掀开对答案，再点一下盖回去。胶带能拖动、能整页清掉，跟着笔记一起存盘。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="6" rx="1.4"/><rect x="2" y="15" width="6" height="6" rx="1.4"/><rect x="16" y="15" width="6" height="6" rx="1.4"/><path d="M12 9v3M5 15v-3h14v3"/></svg></div>
+        <h3>思维导图</h3>
+        <p>按 <b>N</b> 在纸上点一下就是一张导图。节点自动左右分栏、父节点垂直居中，长到页边会自己挪回纸内。<b>Tab</b> 加子节点、<b>Enter</b> 加同级、双击改字，拖节点换父级与顺序，外侧小圆一点就折叠（带分支数）。右键换五套配色、折叠、删除，配色切换也能撤销。</p>
+      </div>
+      <div class="card">
+        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h9l7 7v9H4z"/><path d="M13 4v7h7"/></svg></div>
+        <h3>按着笔就出图形</h3>
+        <p>笔尖按住别动半秒，周围浮出一圈形状：矩形、圆角框、椭圆、三角、菱形、箭头、直线、便签。朝哪个方向甩一下松手就插进去，不用把手从纸上挪开去点工具栏。插好拖八个控制点调大小，<b>框里的字照写不误</b>——笔落下去是字，贴着边框才是挪框。</p>
       </div>
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></div>
@@ -400,7 +408,7 @@
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 18.5A4.5 4.5 0 0 1 7 9.6a5.6 5.6 0 0 1 10.7 1.6A3.7 3.7 0 0 1 17.5 18.5Z"/></svg></div>
         <h3>云同步（WebDAV）</h3>
-        <p>用你自己网盘里的目录当同步盘：坚果云、群晖、Nextcloud 都行，不注册新账号、不经过第三方服务器。双向合并按时间判胜负，旧的先备份；可以开「保存后自动同步」，20 秒内只跑一次。</p>
+        <p>两条路：一是用你自己网盘里的 WebDAV 目录（坚果云、群晖、Nextcloud）；二是 Cloudflare——自己的 R2 桶加一个几十行的 Worker，免费额度就够个人用，笔记只存在你自己账号里。<b>覆盖前会先比内容</b>，只是时间戳不同不会白覆盖一遍；判断真冲突时旧的先备份；可以开「保存后自动同步」，20 秒内只跑一次。</p>
       </div>
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></div>
@@ -430,7 +438,7 @@
   <div class="wrap">
     <div class="sec-head">
       <h2>现在的样子</h2>
-      <p>三张都是在真机界面里截的：换笔、排字、全屏沉浸。</p>
+      <p>都是在真机界面里截的：长按弹形状、导图与框混排、模板与胶带。</p>
     </div>
     <div class="shots">
       <figure>
@@ -444,6 +452,14 @@
       <figure>
         <img src="./media/zen.jpg" alt="全屏沉浸模式" loading="lazy" />
         <figcaption>全屏后 UI 让位给纸面，左侧画笔条保留，右下角一键退出。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/v18-shapes.jpg" alt="长按笔弹出形状环" loading="lazy" />
+        <figcaption>笔别抬起来，按住半秒：一圈形状贴着笔尖浮出来，往哪个方向甩就插哪个。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/v18-mind.jpg" alt="思维导图与图形混排" loading="lazy" />
+        <figcaption>椭圆、箭头、圆角框直接摆，下面是自动分栏的思维导图；折叠的分支旁边标着还有几条。</figcaption>
       </figure>
       <figure>
         <img src="./media/study.jpg" alt="错题本模板与胶带" loading="lazy" />
@@ -537,13 +553,13 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.7.0-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.7.0-mac-x64.zip</code>（Intel）<br />
+      文件名：<code>InkBoard-1.8.0-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.8.0-mac-x64.zip</code>（Intel）<br />
       解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
       若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      手机端：<code>InkBoard-1.7.0-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
-      iOS 给的是<code>InkBoard-1.7.0-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
+      手机端：<code>InkBoard-1.8.0-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
+      iOS 给的是<code>InkBoard-1.8.0-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
       你可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签一次，7 天续签。
     </p>
   </div>

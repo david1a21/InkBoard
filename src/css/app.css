@@ -1349,3 +1349,207 @@ body.writing .icon-btn { transition: none !important; }
   border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(0,0,0,.35);
   pointer-events: none;
 }
+
+/* ---------------- 形状环（长按笔弹出来的那一圈） ---------------- */
+.shape-ring {
+  position: absolute;
+  width: 0;
+  height: 0;
+  z-index: 26;
+  pointer-events: none;
+}
+.shape-ring.show { pointer-events: auto; }
+.shape-ring::before {
+  content: "";
+  position: absolute;
+  left: -122px;
+  top: -122px;
+  width: 244px;
+  height: 244px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 44%,
+    rgba(255, 253, 247, 0.98) 0%,
+    rgba(254, 249, 241, 0.96) 56%,
+    rgba(250, 242, 230, 0.84) 72%,
+    rgba(248, 238, 222, 0) 84%);
+  box-shadow:
+    0 22px 52px rgba(48, 34, 20, 0.20),
+    0 3px 10px rgba(48, 34, 20, 0.10),
+    inset 0 0 0 1px rgba(184, 140, 92, 0.17);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  transform: scale(0.88);
+  transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.22, 1.1, 0.36, 1);
+}
+.shape-ring.show::before { opacity: 1; transform: scale(1); }
+.shape-ring::after {
+  content: "";
+  position: absolute;
+  left: -3.5px;
+  top: -3.5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #C8925A;
+  box-shadow: 0 0 0 3px rgba(200, 146, 90, 0.16);
+  opacity: 0;
+  transition: opacity 0.14s ease 0.04s;
+}
+.shape-ring.show::after { opacity: 1; }
+
+.ring-item {
+  position: absolute;
+  width: 60px;
+  height: 48px;
+  margin: -24px 0 0 -30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 1px solid rgba(184, 140, 92, 0.20);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.97);
+  color: #6B5B49;
+  box-shadow: 0 1px 2px rgba(60, 42, 26, 0.07);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(4px) scale(0.94);
+  transition: opacity 0.12s ease, transform 0.14s ease, background 0.12s, border-color 0.12s, box-shadow 0.12s, color 0.12s;
+}
+.shape-ring.show .ring-item { opacity: 1; transform: translateY(0) scale(1); }
+.ring-item .ri-glyph svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ring-item .ri-name {
+  font-size: 10.5px;
+  color: #7D6B57;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  transition: color 0.12s;
+}
+.ring-item:hover {
+  border-color: rgba(184, 140, 92, 0.45);
+  box-shadow: 0 3px 10px rgba(60, 42, 26, 0.13);
+}
+.ring-item.hot {
+  background: #C8925A;
+  border-color: #B4794A;
+  color: #FFFCF4;
+  box-shadow: 0 8px 20px rgba(168, 112, 66, 0.36);
+}
+.ring-item.hot { transform: translateY(0) scale(1.07); }
+.ring-item.hot .ri-name { color: #FFFCF4; }
+
+/* ---------------- 导图 / 图形内联编辑框 ---------------- */
+.mind-edit {
+  position: absolute;
+  z-index: 24;
+}
+.mind-edit textarea {
+  width: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  border-radius: 9px;
+  padding: 11px 17px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  box-shadow: 0 0 0 2px rgba(200, 146, 90, 0.9), 0 14px 30px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  text-align: center;
+  user-select: text;
+}
+.mind-edit textarea::placeholder { color: rgba(255, 255, 255, 0.45); }
+.shape-edit textarea {
+  box-shadow: 0 0 0 2px rgba(200, 146, 90, 0.55);
+  border-radius: 10px;
+}
+
+/* ---------------- 右键菜单（图形 / 导图节点） ---------------- */
+.ctx-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 164px;
+  padding: 6px;
+  border-radius: 13px;
+  background: rgba(255, 253, 247, 0.985);
+  border: 1px solid rgba(184, 140, 92, 0.18);
+  box-shadow: 0 18px 44px rgba(48, 34, 20, 0.22), 0 2px 6px rgba(48, 34, 20, 0.10);
+  backdrop-filter: blur(12px);
+  font-size: 12.5px;
+  color: #3B352D;
+  animation: ctxIn 0.11s ease;
+}
+@keyframes ctxIn { from { opacity: 0; transform: translateY(-3px) scale(0.98); } to { opacity: 1; transform: none; } }
+.ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ctx-item:hover { background: rgba(200, 146, 90, 0.14); }
+.ctx-item .ctx-key { font-size: 10.5px; color: #9A8A76; }
+.ctx-item.danger { color: #A6483F; }
+.ctx-item.danger:hover { background: rgba(166, 72, 63, 0.10); }
+.ctx-sep { height: 1px; margin: 5px 8px; background: rgba(184, 140, 92, 0.16); }
+.ctx-label { padding: 4px 10px 2px; font-size: 10.5px; color: #9A8A76; letter-spacing: 0.3px; }
+.ctx-dots { display: flex; gap: 7px; padding: 3px 10px 6px; }
+.ctx-dot {
+  width: 17px; height: 17px; border-radius: 50%;
+  border: 1.5px solid rgba(255, 253, 247, 0.9);
+  box-shadow: 0 0 0 1px rgba(60, 42, 26, 0.14);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.ctx-dot:hover { transform: scale(1.16); }
+.ctx-dot.on { box-shadow: 0 0 0 2px #C8925A, 0 0 0 1px rgba(255, 253, 247, 0.9) inset; }
+
+/* 查找结果里的来源标记（文字/图形/导图） */
+.find-kind {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-style: normal;
+  color: #8A7358;
+  background: rgba(200, 146, 90, 0.14);
+}
+
+/* 云同步：后端切换（WebDAV / Cloudflare） */
+.sync-seg {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  margin: 0 0 10px;
+  border-radius: 10px;
+  background: rgba(28, 24, 20, 0.55);
+  border: 1px solid rgba(184, 140, 92, 0.16);
+}
+.sync-seg button {
+  flex: 1;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+.sync-seg button.on {
+  background: rgba(200, 146, 90, 0.92);
+  color: #221C15;
+  font-weight: 600;
+}

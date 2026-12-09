@@ -58,7 +58,18 @@ window.IB = window.IB || {};
     stage.addEventListener('pointerup', onUp, { passive: false });
     stage.addEventListener('pointercancel', onUp, { passive: false });
     stage.addEventListener('pointerleave', onLeave);
-    stage.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    /* 右键：点到图形 / 导图节点就弹菜单，点空白什么都不做 */
+    stage.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      if (!IB.shapes || !IB.ui || !IB.ui.openCtxMenu) return;
+      const hp = pageYAt(e);
+      const pt = docPos(e, hp ? hp.y : gesturePageY);
+      const idx = hp ? hp.index : IB.doc.pageIndex;
+      const hit = IB.shapes.hitAt(IB.doc.page(idx), pt);
+      if (hit && hit.type === 'node') IB.ui.openCtxMenu(e.clientX, e.clientY, 'mind', hit);
+      else if (hit && hit.type === 'shape') IB.ui.openCtxMenu(e.clientX, e.clientY, 'shape', hit);
+      else if (IB.ui.closeCtxMenu) IB.ui.closeCtxMenu();
+    });
     if ('onpointerrawupdate' in window) {
       stage.addEventListener('pointerrawupdate', onRaw, { passive: true });
       T.rawSupported = true;
@@ -184,6 +195,34 @@ window.IB = window.IB || {};
     if (side === 'pan' || e.button === 1 || spaceDown) {
       startPan(e); return;
     }
+
+    /* 图形 / 思维导图是「对象」：点中就先交给它们（选中、拖控制点、拖节点），
+       没点中才轮到当前工具。这样任何工具下都能顺手编辑已有的框和节点。 */
+    if (IB.shapes) {
+      const pt = docPos(e);
+      /* 笔还握着的时候（没换到选择/图形工具），框只认边框，内部留给手写 */
+      const penHeld = !!(INK_TOOLS[T.effectiveTool()] || T.effectiveTool() === 'eraser');
+      if (IB.shapes.onDown(e, pt, IB.doc.pageIndex, { penMode: penHeld })) {
+        pointerId = e.pointerId;
+        capture(e);
+        return;
+      }
+      const effNow = T.effectiveTool();
+      if (effNow === 'mind') {
+        IB.shapes.addMind(IB.doc.pageIndex, pt.x, pt.y);
+        IB.render.invalidateLive();
+        return;
+      }
+      if (effNow === 'shape') {
+        if (IB.ui && IB.ui.openShapeRing) {
+          pointerId = e.pointerId;
+          capture(e);
+          mode = 'hold';
+          IB.ui.openShapeRing(e.clientX, e.clientY);
+        }
+        return;
+      }
+    }
     if (side === 'undo') { IB.doc.history.undo(); return; }
     if (side === 'eraser' && T.effectiveTool() !== 'eraser') {
       tempTool = 'eraser';
@@ -219,6 +258,10 @@ window.IB = window.IB || {};
 
   function onRaw(e) {
     lastRawAt = U.now();
+    if (mode === 'hold') {
+      if (IB.ui && IB.ui.shapeRingMove) IB.ui.shapeRingMove(e.clientX, e.clientY);
+      return;
+    }
     if (mode !== 'draw' && mode !== 'erase' && mode !== 'lasso') {
       if (mode === null && e.pointerType === 'pen') updateHover(e);
       return;
@@ -232,6 +275,15 @@ window.IB = window.IB || {};
   function onMove(e) {
     const t = U.now();
     if (e.pointerType === 'touch') { handleTouchMove(e); return; }
+    if (mode === 'hold') {
+      if (IB.ui && IB.ui.shapeRingMove) IB.ui.shapeRingMove(e.clientX, e.clientY);
+      return;
+    }
+    if (IB.shapes && IB.shapes.busy()) {
+      if (T.rawSupported && U.now() - lastRawAt < 80) return;
+      IB.shapes.onMove(e, docPos(e));
+      return;
+    }
     if (mode === 'pan') {
       IB.render.panBy(e.clientX - panState.x, e.clientY - panState.y);
       panState.x = e.clientX; panState.y = e.clientY;
@@ -254,6 +306,17 @@ window.IB = window.IB || {};
 
   function onUp(e) {
     if (e.pointerType === 'touch') { handleTouchUp(e); return; }
+    if (mode === 'hold') {
+      mode = null;
+      pointerId = null;
+      if (IB.ui && IB.ui.shapeRingRelease) IB.ui.shapeRingRelease();
+      return;
+    }
+    if (IB.shapes && IB.shapes.busy()) {
+      IB.shapes.onUp(e, docPos(e));
+      pointerId = null;
+      return;
+    }
     if (mode === 'pan') { mode = null; panState = null; stage.style.cursor = ''; return; }
     if (mode === 'draw') finishStroke();
     else if (mode === 'erase') finishErase();
@@ -335,6 +398,7 @@ window.IB = window.IB || {};
     lastPtAt = t;
     drawLiveSync();
     if (IB.ui && IB.ui.updateBrushCursor) IB.ui.updateBrushCursor();
+    if (INK_TOOLS[tool]) armHold(e, d);
   }
 
   function handleMovePoints(e, fromRaw) {
@@ -390,6 +454,38 @@ window.IB = window.IB || {};
     IB.render.invalidateLive();
   }
 
+  /* ---------------- 长按笔 → 图形环 ----------------
+     写字的人不想为了插一个框放下笔去点工具栏，所以按住笔不动半秒，
+     笔尖周围浮出一圈形状；继续朝某个方向甩一下、松手就插进去。 */
+  let holdTimer = null, holdStart = null;
+
+  function clearHold() {
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    holdStart = null;
+  }
+
+  function armHold(e, d) {
+    clearHold();
+    holdStart = { x: d.x, y: d.y, cx: e.clientX, cy: e.clientY };
+    holdTimer = setTimeout(function () {
+      holdTimer = null;
+      if (mode !== 'draw' || !live || !holdStart) return;
+      const pts = live.points;
+      let moved = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const m = Math.hypot(pts[i].x - holdStart.x, pts[i].y - holdStart.y);
+        if (m > moved) moved = m;
+      }
+      if (moved > 7) return;                    // 已经在画了，不是长按
+      live = null;                              // 把这一笔丢掉：不能留一个墨点
+      mode = 'hold';
+      IB.render.invalidateLive();
+      if (IB.ui && IB.ui.openShapeRing) IB.ui.openShapeRing(holdStart.cx, holdStart.cy);
+    }, 520);
+  }
+  T.clearHold = clearHold;
+  T.holdStart = function () { return holdStart; };
+
   /* ---- 实时层接口：给 render 做增量追加 ---- */
   T.liveSnapshot = function () {
     if (!live) return null;
@@ -415,6 +511,7 @@ window.IB = window.IB || {};
   };
 
   function finishStroke() {
+    clearHold();
     if (!live) { mode = null; return; }
     const stroke = live;
     live = null;
@@ -1021,6 +1118,10 @@ window.IB = window.IB || {};
       const b = selection.bbox;
       add(b.x - PAD, b.y - PAD + pageY, b.w + PAD * 2, b.h + PAD * 2);
     }
+    if (IB.shapes && IB.shapes.overlayBoxDoc) {
+      const sb = IB.shapes.overlayBoxDoc();
+      if (sb) add(sb.x, sb.y + pageY, sb.w, sb.h);
+    }
     const tool = T.effectiveTool();
     if (T.hover && T.isInkTool(tool) && !live) {
       const s = IB.doc.doc.settings;
@@ -1078,6 +1179,8 @@ window.IB = window.IB || {};
       });
       ctx.restore();
     }
+    // 图形 / 导图的选中框与控制点
+    if (IB.shapes) IB.shapes.drawOverlay(ctx, scale);
     // 笔尖光标
     const tool = T.effectiveTool();
     if (T.hover && T.isInkTool(tool) && !live) {

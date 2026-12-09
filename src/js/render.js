@@ -648,6 +648,11 @@ window.IB = window.IB || {};
     const s = R.view.scale, dpr = R.dpr;
     if (!rects.length) return;
     const doc = IB.doc.doc;
+    /* 图形与思维导图铺在笔迹下面：它们是「底稿」（框、卡片、导图节点），
+       手写应该压在上面。胶带仍然在最顶上。 */
+    if (IB.shapes) {
+      for (let i = 0; i < rects.length; i++) IB.shapes.drawPage(ctx, rects[i]);
+    }
     for (let li = 0; li < doc.layers.length; li++) {
       const layer = doc.layers[li];
       if (!layer.visible) continue;
@@ -937,6 +942,7 @@ window.IB = window.IB || {};
       if (img.complete) ctx.drawImage(img, 0, 0, page.w, page.h);
     }
     drawTemplate(ctx, page, { x: 0, y: 0, w: page.w, h: page.h, page: page });
+    if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);
     for (let li = 0; li < doc.layers.length; li++) {
       const layer = doc.layers[li];
       if (!layer.visible) continue;

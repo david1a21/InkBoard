@@ -519,7 +519,15 @@ ipcMain.handle('storage:reveal', async (_e, id) => {
 /* ---------------- IPC：云同步（WebDAV） ---------------- */
 function syncCfg(raw) {
   const cfg = Object.assign({}, raw || {});
+  cfg.provider = cfg.provider === 'cf' ? 'cf' : 'webdav';
   cfg.url = String(cfg.url || '').trim().replace(/\/+$/, '');
+  if (cfg.provider === 'cf') {
+    /* Cloudflare 只认 https 的 Worker 地址 + 一个同步口令，别的一概不用填 */
+    cfg.token = String(cfg.token || '').trim();
+    if (!/^https:\/\//i.test(cfg.url)) throw new Error('Worker 地址要以 https:// 开头');
+    if (!cfg.token) throw new Error('先填同步口令（Worker 里配的 SYNC_TOKEN）');
+    return cfg;
+  }
   cfg.dir = String(cfg.dir || 'InkBoard').replace(/^\/+|\/+$/g, '') || 'InkBoard';
   if (!/^https?:\/\//i.test(cfg.url)) throw new Error('服务器地址要以 http:// 或 https:// 开头');
   const segs = cfg.dir.split('/').filter(Boolean).map(encodeURIComponent);

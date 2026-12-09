@@ -48,7 +48,7 @@ jobs:
         run: |
           xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --featuretest --no-sandbox \
             --user-data-dir=/tmp/ink-feature | tee /tmp/featuretest.log
-          grep -q '"summary": "101/101 通过"' /tmp/featuretest.log
+          grep -q '"summary": "130/130 通过"' /tmp/featuretest.log
       - name: Upload self-test screenshots
         if: always()
         uses: actions/upload-artifact@v4
