@@ -106,8 +106,11 @@ IB.__ft.stepBrush = async function () {
     ok('当前笔记录在文档设置里', IB.doc.doc.settings.brush === 'brushpen', IB.doc.doc.settings.brush);
 
     /* 7. 顶栏与面板瘦身 */
-    const tbBtns = document.querySelectorAll('.tb-right > .icon-btn, .tb-right .chip-btn, .tb-right .chip-text').length;
-    ok('顶栏按钮数量精简（≤10，含云同步）', tbBtns <= 10, { count: tbBtns });
+    /* 只数"平时看得见"的按钮：更新徽章是有更新才冒出来的，默认不占位 */
+    const tbAll = [].slice.call(document.querySelectorAll('.tb-right > .icon-btn, .tb-right .chip-btn, .tb-right .chip-text'));
+    const tbBtns = tbAll.filter(function (b) { return getComputedStyle(b).display !== 'none'; }).length;
+    ok('顶栏按钮数量精简（≤10，含云同步）', tbBtns <= 10, { count: tbBtns, all: tbAll.length });
+    ok('无更新时顶栏不显示更新徽章', document.getElementById('btnUpdBadge') && getComputedStyle(document.getElementById('btnUpdBadge')).display === 'none');
     ok('右侧面板默认收起', document.getElementById('panel').classList.contains('hidden'));
     IB.ui.openPanel('look');
     await H.wait(60);

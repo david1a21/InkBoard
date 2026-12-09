@@ -2307,6 +2307,19 @@ window.IB = window.IB || {};
   function updSavePref(p) {
     try { localStorage.setItem(UPD_KEY, JSON.stringify(p)); } catch (_) { }
   }
+  function updBadge(on, tip) {
+    const el = $('#btnUpdBadge');
+    if (!el) return;
+    el.classList.toggle('show', !!on);
+    if (tip) el.title = tip;
+  }
+  /* 同一版本只吵一次：记在 localStorage 里，别每次开机都弹 */
+  function updNotified(v) {
+    try { return localStorage.getItem(UPD_KEY + '.seen') === String(v); } catch (_) { return false; }
+  }
+  function updMarkNotified(v) {
+    try { localStorage.setItem(UPD_KEY + '.seen', String(v)); } catch (_) { }
+  }
   function updSay(msg, cls) {
     const el = $('#updStatus');
     if (!el) return;
@@ -2359,12 +2372,18 @@ window.IB = window.IB || {};
     const shellNewer = !!(st && r.shell && cmpVer(r.shell, st.shell) > 0);
     if (!r.changed.length) {
       updSay('已是最新界面代码' + (r.applied ? '（v' + r.applied + '）' : ''), 'ok');
+      updBadge(false);
       if (updReady) updReady = false;
       const btn = $('#btnUpdApply'); if (btn) btn.textContent = '下载并更新';
       return r;
     }
     updSay('有 ' + r.changed.length + ' 个文件可更新，约 ' + fmtSize(r.bytes) +
       (shellNewer ? '；这一版同时改了主程序，界面可以先更，主程序建议装新包' : ''), shellNewer ? 'bad' : '');
+    updBadge(true, '有界面更新 · ' + fmtSize(r.bytes));
+    if (!updNotified(r.version)) {
+      updMarkNotified(r.version);
+      UI.toast('有界面更新（' + r.changed.length + ' 个文件 · ' + fmtSize(r.bytes) + '），点右上角箭头更新', 4200);
+    }
     return r;
   };
 
@@ -2382,6 +2401,7 @@ window.IB = window.IB || {};
     await UI.paintUpdate();
     if (!r.written) { updSay('已经是最新界面代码了', 'ok'); return; }
     updReady = true;
+    updBadge(false);
     if (btn) btn.textContent = '重启并生效';
     updSay('已写入 ' + r.written + ' 个文件（' + fmtSize(r.bytes) + '），点「重启并生效」', 'ok');
   };
@@ -2410,6 +2430,16 @@ window.IB = window.IB || {};
       onReset.addEventListener('click', function () {
         if (!confirm('清掉已下载的界面代码，回到安装包自带的那一版？')) return;
         UI.resetUpdate();
+      });
+    }
+    const onBadge = $('#btnUpdBadge');
+    if (onBadge) {
+      onBadge.addEventListener('click', async function () {
+        UI.openPanel('more');
+        const body = $('#panel .panel-body');
+        if (body) body.scrollTop = body.scrollHeight;
+        await UI.checkUpdate(false);
+        if (body) body.scrollTop = body.scrollHeight;
       });
     }
     const onAuto = $('#updAuto');

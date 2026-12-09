@@ -246,7 +246,7 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.9.1</span>
+    <span class="ver">v1.9.2</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
     <a class="link" href="#shots">界面</a>
@@ -384,6 +384,7 @@
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 17h16"/><path d="M4 21h16"/></svg></div>
         <h3>改一行不用重装</h3>
         <p>界面是纯 HTML/JS/CSS，所以走<b>文件级热更新</b>：启动时比对一份清单，只下载 sha256 变过的那几个文件，通常十几 KB、一两秒。装过一次之后，界面的改动重启就到位；哪天不满意，点「回滚」立刻回到安装包自带的那版。主程序（窗口、文件读写）动了才需要装新包。</p>
+        <p style="margin-top:8px">有更新的时候不用你去翻设置——<b>顶栏齿轮左边会多出一个循环箭头</b>，带一颗铜色小点，点一下直接跳到更新区，一个按钮下完重启就生效。同一个版本只提醒一次，不会每次开机都烦你。</p>
       </div>
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></div>
@@ -465,6 +466,10 @@
       <figure>
         <img src="./media/v18-mind.jpg" alt="思维导图与图形混排" loading="lazy" />
         <figcaption>椭圆、箭头、圆角框直接摆，下面是自动分栏的思维导图；折叠的分支旁边标着还有几条。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/v192-update.jpg" alt="顶栏的更新徽章与提示" loading="lazy" />
+        <figcaption>发现有新界面代码时，顶栏齿轮左边冒出一个箭头，底部顺带飘一句「1 个文件 · 10 KB」，点它就进更新区。</figcaption>
       </figure>
       <figure>
         <img src="./media/v19-update.jpg" alt="设置面板里的软件更新" loading="lazy" />
@@ -562,13 +567,13 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.9.1-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.9.1-mac-x64.zip</code>（Intel）<br />
+      文件名：<code>InkBoard-1.9.2-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.9.2-mac-x64.zip</code>（Intel）<br />
       解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
       若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      手机端：<code>InkBoard-1.9.1-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
-      iOS 给的是<code>InkBoard-1.9.1-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
+      手机端：<code>InkBoard-1.9.2-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
+      iOS 给的是<code>InkBoard-1.9.2-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
       你可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签一次，7 天续签。
     </p>
   </div>

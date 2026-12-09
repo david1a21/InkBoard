@@ -848,6 +848,17 @@ details.adv > summary:hover { color: var(--text); }
 }
 .upd-line b { color: var(--text); font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .upd-line b.newer { color: var(--accent); }
+/* 顶栏的更新徽章：平时不占位，有更新才冒出来，带一颗会呼吸的铜点 */
+.upd-btn { display: none; position: relative; }
+.upd-btn.show { display: grid; animation: updIn 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.upd-btn .upd-dot {
+  position: absolute; top: 5px; right: 5px;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #C8925A; box-shadow: 0 0 0 2px rgba(200, 146, 90, 0.22);
+  animation: updPulse 2.2s ease-in-out infinite;
+}
+@keyframes updIn { from { opacity: 0; transform: translateY(-3px) scale(0.9); } to { opacity: 1; transform: none; } }
+@keyframes updPulse { 0%, 100% { box-shadow: 0 0 0 2px rgba(200, 146, 90, 0.22); } 50% { box-shadow: 0 0 0 5px rgba(200, 146, 90, 0.06); } }
 #updStatus.ok { color: #A8D8BD; }
 #updStatus.bad { color: #FF9C9C; }
 #syncStatus.bad { color: #FF9C9C; }
