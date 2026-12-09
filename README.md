@@ -153,6 +153,8 @@ CI 里已经挂好两条流水线：`.github/workflows/mobile-android.yml` 出�
 
 怎么知道有更新：启动 3.5 秒后静默比一次（只拉清单，不下文件）。真有差异时**顶栏齿轮左边冒出一个循环箭头图标**，带一颗铜点，底部飘一句「1 个文件 · 10 KB」；点箭头直接打开设置并滚到更新区，一个按钮下完重启生效。同一个版本只提醒一次（记在 `localStorage['inkboard.update.seen']`），不会每次开机都烦你。
 
+**`shell` 字段不是版本号自动同步**：清单里 `shell` 的语义是「这份界面代码要求的最低安装包版本」，客户端拿它和自己的安装包版本比，更高才会提示「建议装新包」。它由 `make-code-manifest.js` 用 `main.js` / `preload.js` / `updater.js` 三个文件的合并 hash 当指纹来判定，指纹写在 `docs/code/shell.json`：指纹没变就沿用上次的壳版本，只有真改了主程序才涨到当前版本。这样改一行 CSS 绝不会把用户骗去重下一百多兆。（反过来说，真改了主程序请顺手把 `package.json` 版本号升上去，否则同版本号下 `cmpVer` 比不出来。）
+
 覆盖文件放在 `<userData>/InkBoard/code/src/...`，`main.js` 的 `app://` 协议对 `src/` 前缀优先取这个目录，缺的回落到安装包，所以只覆盖一个文件也能正常跑。主进程（`main.js` / `preload.js` / `updater.js`）热更新覆盖不到，那种改动仍然要装新包，清单里的 `shell` 字段会把这件事标出来。
 
 ```bash

@@ -39,6 +39,27 @@ function walk(dir, base, files) {
 
 const version = process.argv[2] || require(path.join(ROOT, 'package.json')).version;
 
+/* ---- 主程序（壳）版本 ------------------------------------------------
+ * manifest.shell 的语义是「这份界面代码要求的最低安装包版本」，
+ * 客户端拿它跟自己的安装包版本比，发现更高才提示「建议装新包」。
+ * 它绝不能跟着 package.json 的版本号无脑涨——否则只改了一行 CSS，
+ * 用户也会被提示去重下一百多兆。
+ * 所以这里用 main.js / preload.js / updater.js 三个文件的合并 hash 当指纹：
+ * 指纹没变 → 沿用上次记录的壳版本；指纹变了 → 才升到当前版本。 */
+const SHELL_FILES = ['main.js', 'preload.js', 'updater.js'];
+const SHELL_STATE = path.join(OUT, 'shell.json');
+
+function shellHash() {
+  const bufs = SHELL_FILES.map(function (f) { return fs.readFileSync(path.join(ROOT, f)); });
+  return sha(Buffer.concat(bufs));
+}
+const curShellHash = shellHash();
+let prevShell = null;
+try { prevShell = JSON.parse(fs.readFileSync(SHELL_STATE, 'utf8')); } catch (_) { prevShell = null; }
+const shellVer = (prevShell && prevShell.hash === curShellHash)
+  ? String(prevShell.shell || version)
+  : version;
+
 const files = [];
 walk(SRC, ROOT, files);
 files.sort();
@@ -66,7 +87,7 @@ for (const rel of files) {
 
 const manifest = {
   version: version,
-  shell: version,                 // 这一版对应的主程序版本；客户端发现比自己的新就会提示装整包
+  shell: shellVer,                // 主程序（壳）版本：只有 main/preload/updater 真变了才会涨
   builtAt: new Date().toISOString(),
   count: files.length,
   bytes: total,
@@ -76,5 +97,11 @@ const manifest = {
 };
 fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
 
+/* 记住这次的壳指纹，下次比对用 */
+fs.writeFileSync(SHELL_STATE, JSON.stringify({
+  shell: shellVer, hash: curShellHash, files: SHELL_FILES, at: new Date().toISOString()
+}, null, 2), 'utf8');
+
 console.log('[code] v' + version + '  ' + files.length + ' 个文件  ' + (total / 1024).toFixed(1) + ' KB');
+console.log('       壳版本 ' + shellVer + (shellVer !== version ? '（主程序未改，不需要装新包）' : ''));
 console.log('       → docs/code/manifest.json');
