@@ -1573,3 +1573,111 @@ body.writing .icon-btn { transition: none !important; }
   color: #221C15;
   font-weight: 600;
 }
+
+/* ============================================================
+   Xournal 式布局（body.layout-xo）
+   工具栏从左侧竖排挪到顶部横排，页面缩略条从底部横排挪到左侧竖排。
+   DOM 完全不改，只靠 flex 方向与定位切换，所以两套布局是同一个渲染管线，
+   切换时只需要重算一次画布尺寸。
+   ============================================================ */
+body.layout-xo .stage { flex-direction: row-reverse; }
+
+/* 页面条：左窄栏，竖向滚动 */
+body.layout-xo .pagestrip {
+  flex: 0 0 108px;
+  width: 108px;
+  height: auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 10px 8px 12px;
+  border-top: none;
+  border-right: 1px solid rgba(255, 246, 232, 0.07);
+}
+body.layout-xo .ps-head {
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px 9px;
+  margin-bottom: 9px;
+  border-right: none;
+  border-bottom: 1px solid rgba(255, 246, 232, 0.07);
+}
+body.layout-xo .ps-list {
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 2px 0 4px;
+}
+body.layout-xo .ps-list::-webkit-scrollbar { width: 5px; height: 5px; }
+body.layout-xo .page-card,
+body.layout-xo .page-add {
+  width: 74px;
+  height: 100px;
+  flex: 0 0 auto;
+}
+body.layout-xo .page-card .pc-title { font-size: 9px; line-height: 12px; }
+body.layout-xo .page-card .pc-num { font-size: 10px; line-height: 14px; }
+
+/* 工具栏：顶部居中横排 */
+body.layout-xo .toolbar {
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: calc(100% - 28px);
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 15px;
+}
+body.layout-xo .toolbar .tb-divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 7px;
+  background: rgba(255, 246, 232, 0.11);
+}
+body.layout-xo .size-box {
+  flex-direction: row;
+  align-items: center;
+  height: auto;
+  width: 130px;
+  gap: 8px;
+  padding: 0 2px;
+}
+body.layout-xo .size-box input[type='range'] {
+  writing-mode: horizontal-tb;
+  direction: ltr;
+  width: 94px;
+  height: 14px;
+}
+body.layout-xo .size-box input[type='range']::-webkit-slider-runnable-track {
+  width: 94px;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255, 246, 232, 0.16) 0%, var(--accent) 100%);
+}
+body.layout-xo .size-box input[type='range']::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  margin-left: -6px;
+}
+body.layout-xo .size-val { width: 26px; text-align: center; }
+body.layout-xo .color-dot { width: 28px; height: 28px; }
+
+/* 沉浸模式下的位置修正 */
+body.zen.layout-xo .toolbar { left: 50%; top: 10px; }
+body.zen.layout-xo .hud { left: 14px; bottom: 10px; }
+
+/* 窄窗口：工具多了会挤，允许横向滚动而不是把按钮压扁 */
+@media (max-width: 780px) {
+  body.layout-xo .toolbar { overflow-x: auto; max-width: calc(100% - 16px); }
+  body.layout-xo .toolbar::-webkit-scrollbar { display: none; }
+  body.layout-xo .pagestrip { flex: 0 0 88px; width: 88px; }
+  body.layout-xo .page-card, body.layout-xo .page-add { width: 62px; height: 84px; }
+}

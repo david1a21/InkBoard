@@ -20,7 +20,11 @@ window.IB = window.IB || {};
     minScale: 0.08,
     maxScale: 12,
     fps: 60,
-    frameMs: 0
+    frameMs: 0,
+    /* 顶部要给悬浮工具条让出的高度（Xournal 布局时由 UI 设置）。
+       fitPage / centerOnPage 都按「可用高度 = cssH - gutterTop」来居中，
+       否则页面顶端会被那条工具挡掉一截。 */
+    gutterTop: 0
   });
 
   let base, bctx, live, lctx;
@@ -32,18 +36,34 @@ window.IB = window.IB || {};
     base = baseCanvas; bctx = base.getContext('2d');
     live = liveCanvas; lctx = live.getContext('2d');
     R.resize();
-    window.addEventListener('resize', R.resize);
+    /* 拖窗口边缘时 resize 事件是按帧连发的，每次都给 canvas 重新分配后备缓冲
+       （1920×1080@2x 就是 200 万像素 ×2 张）会明显掉帧。合并到一帧里只做一次。 */
+    let pend = 0;
+    window.addEventListener('resize', function () {
+      if (pend) return;
+      pend = requestAnimationFrame(function () { pend = 0; R.resize(); });
+    });
     requestAnimationFrame(loop);
   };
 
   R.resize = function () {
     const stage = base.parentElement;
+    if (!stage) return;
     const w = stage.clientWidth, h = stage.clientHeight;
-    R.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (!w || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    /* 尺寸没变就别碰 canvas.width——那一行赋值会把整块画布清空并重新分配内存，
+       在侧栏开合、切布局这类「其实没变宽高」的场景里纯属白闪一下。 */
+    if (w === R.cssW && h === R.cssH && dpr === R.dpr && base.width === pw && base.height === ph) {
+      R.invalidate();
+      return;
+    }
+    R.dpr = dpr;
     R.cssW = w; R.cssH = h;
     [base, live].forEach(function (c) {
-      c.width = Math.round(w * R.dpr);
-      c.height = Math.round(h * R.dpr);
+      c.width = pw;
+      c.height = ph;
       c.style.width = w + 'px';
       c.style.height = h + 'px';
     });
@@ -120,8 +140,9 @@ window.IB = window.IB || {};
     }
     const r = rects[IB.doc.pageIndex] || rects[0];
     const s = R.view.scale;
+    const g = R.gutterTop || 0;
     R.view.x = (R.cssW - r.w * s) / 2;
-    R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
+    R.view.y = g + (Math.max(120, R.cssH - g) - r.h * s) / 2 - r.y * s;
     R.invalidate(); R.invalidateLive();
     return true;
   }
@@ -163,10 +184,12 @@ window.IB = window.IB || {};
     const r = rects[idx == null ? IB.doc.pageIndex : idx];
     if (!r) return;
     const m = margin == null ? 0.9 : margin;
-    const s = U.clamp(Math.min((R.cssW * m) / r.w, (R.cssH * m) / r.h), R.minScale, R.maxScale);
+    const g = R.gutterTop || 0;
+    const availH = Math.max(120, R.cssH - g);
+    const s = U.clamp(Math.min((R.cssW * m) / r.w, (availH * m) / r.h), R.minScale, R.maxScale);
     R.view.scale = s;
     R.view.x = (R.cssW - r.w * s) / 2;
-    R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
+    R.view.y = g + (availH - r.h * s) / 2 - r.y * s;
     R.invalidate(); R.invalidateLive();
     IB.doc.emit('view');
   };

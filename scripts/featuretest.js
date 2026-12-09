@@ -884,6 +884,38 @@ IB.__ft.stepV13 = async function () {
       round.pages[0].minds[0].nodes.length === 2,
       (round.pages[0].minds || []).length ? round.pages[0].minds[0].nodes.length : 0);
     ok2('文档版本升到 v18', round.v === 18, round.v);
+
+    /* 界面布局：经典 ↔ Xournal，同一套 DOM 只换方向 */
+    const board0 = document.getElementById('board').getBoundingClientRect();
+    IB.ui.setLayout('xo');
+    await H.wait(180);
+    const stripXo = document.getElementById('pageStrip').getBoundingClientRect();
+    const boardXo = document.getElementById('board').getBoundingClientRect();
+    const toolXo = document.getElementById('toolbar').getBoundingClientRect();
+    ok2('Xournal 布局：页面缩略条挪到左侧', stripXo.left < boardXo.left && stripXo.width < 130,
+      { stripLeft: Math.round(stripXo.left), boardLeft: Math.round(boardXo.left) });
+    ok2('Xournal 布局：工具栏横在顶部', toolXo.width > 300 && toolXo.height < 80 &&
+      toolXo.top < boardXo.top + 30, { w: Math.round(toolXo.width), h: Math.round(toolXo.height) });
+    ok2('切布局后画布按新宽度重新量过', Math.abs(IB.render.cssW - boardXo.width) < 2,
+      { cssW: Math.round(IB.render.cssW), boardW: Math.round(boardXo.width) });
+    ok2('Xournal 布局给顶部工具条留了避让', IB.render.gutterTop === 56, IB.render.gutterTop);
+    ok2('布局偏好写进了 localStorage',
+      (JSON.parse(localStorage.getItem('inkboard.ui') || '{}')).layout === 'xo');
+
+    IB.ui.setLayout('classic');
+    await H.wait(180);
+    const stripCl = document.getElementById('pageStrip').getBoundingClientRect();
+    const boardCl = document.getElementById('board').getBoundingClientRect();
+    ok2('切回经典：页面条回到下方', stripCl.top > boardCl.top - 1 && stripCl.width > 200, {
+      stripTop: Math.round(stripCl.top), boardTop: Math.round(boardCl.top)
+    });
+    ok2('切回经典后避让归零', IB.render.gutterTop === 0, IB.render.gutterTop);
+    ok2('经典布局画布宽度大于 Xournal 布局', boardCl.width > board0.width - 1,
+      { classic: Math.round(boardCl.width), xo: Math.round(boardXo.width) });
+    ok2('性能 HUD 默认不显示', document.getElementById('hud').classList.contains('hidden'));
+    IB.ui.toggleHud(true);
+    ok2('⌘⇧H / 设置里能把它叫出来', !document.getElementById('hud').classList.contains('hidden'));
+    IB.ui.toggleHud(false);
     IB.tools.setTool('pen');
   } catch (e) {
     V.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));

@@ -302,11 +302,17 @@
             <div class="field">
               <input type="color" id="paperColor" value="#FFFDF7" class="color-line" />
             </div>
-            <h3 style="margin-top:14px">界面</h3>
+            <h3 style="margin-top:14px">界面布局</h3>
+            <div class="segmented layout-pick" id="layoutPick">
+              <button data-layout="classic" class="active">经典</button>
+              <button data-layout="xo">Xournal</button>
+            </div>
+            <p class="hint">经典：工具栏在左侧竖排，页面缩略图在底部。Xournal 式：笔、颜色、粗细横排到顶部，页面缩略图挪到左边竖排。两套布局各自记住状态，随时切回。</p>
+            <h3 style="margin-top:16px">界面</h3>
             <label class="switch">
-              <input type="checkbox" id="hudToggle" checked />
+              <input type="checkbox" id="hudToggle" />
               <span class="track"></span>
-              <span class="label">显示性能 HUD<small>实时延迟 / 帧率 / 压感</small></span>
+              <span class="label">显示性能 HUD<small>延迟 / 帧率 / 压感。默认不显示，写东西时别看这些数字</small></span>
             </label>
             <label class="switch">
               <input type="checkbox" id="touchToggle" />
@@ -397,7 +403,7 @@
         </div>
       </aside>
 
-      <div class="hud" id="hud">
+      <div class="hud hidden" id="hud">
         <span class="hud-item"><i>延迟</i><b id="hudLatency">—</b></span>
         <span class="hud-item"><i>帧率</i><b id="hudFps">—</b></span>
         <span class="hud-item"><i>压感</i><b id="hudPressure">—</b></span>

@@ -369,6 +369,11 @@ window.IB = window.IB || {};
       if (sel === '#zoomPop') {
         el.style.left = Math.max(8, r.right - pr.width) + 'px';
         el.style.top = (r.bottom + 8) + 'px';
+      } else if (document.body.classList.contains('layout-xo')) {
+        /* 工具栏横在顶上：弹层从按钮正下方展开，左右夹在窗口内 */
+        const left = Math.max(8, Math.min(window.innerWidth - pr.width - 12, r.left - 10));
+        el.style.left = left + 'px';
+        el.style.top = Math.min(window.innerHeight - pr.height - 12, r.bottom + 10) + 'px';
       } else {
         el.style.left = (r.right + 10) + 'px';
         el.style.top = Math.min(window.innerHeight - pr.height - 12, Math.max(8, r.top - 6)) + 'px';
@@ -484,11 +489,52 @@ window.IB = window.IB || {};
     return next;
   };
 
+  /* 布局：classic（工具在左、页面在下）/ xo（工具在顶、页面在左） */
+  UI.layout = 'classic';
+  UI.setLayout = function (name) {
+    const next = name === 'xo' ? 'xo' : 'classic';
+    UI.layout = next;
+    document.body.classList.toggle('layout-xo', next === 'xo');
+    IB.render.gutterTop = next === 'xo' ? 56 : 0;
+    setUiPref('layout', next);
+    $$('#layoutPick button').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.layout === next);
+    });
+    /* 画布可用宽度变了（页面条从底部挪到左边），要重算尺寸与命中矩形。
+       放到下一帧做，等 flex 重排之后再量。 */
+    requestAnimationFrame(function () {
+      IB.render.resize();
+      IB.tools.refreshRect();
+      IB.render.centerOnPage(IB.doc.pageIndex);
+      UI.renderPages();          // 缩略图尺寸变了（132 → 196），重出一遍
+      const cur = $('#pageList') && $('#pageList').querySelector('.page-card.active');
+      if (cur && cur.scrollIntoView) {
+        try { cur.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) { }
+      }
+    });
+    return next;
+  };
+
   function applyUiPrefs() {
+    /* 1.9.3 起性能 HUD 默认不显示。老笔记里那个值是早期默认值写进去的 true，
+       升级时统一关一次（记 hudV2 标记，之后用户手动打开就不再覆盖）。 */
+    const st = IB.doc && IB.doc.doc && IB.doc.doc.settings;
+    if (st && !st.hudV2) {
+      st.hudV2 = true;
+      if (st.showHud) { st.showHud = false; try { IB.doc.touch(); } catch (_) { } }
+    }
     const p = uiPrefs();
     if (p.noStrip) {
       document.body.classList.add('no-strip');
     }
+    if (p.layout === 'xo') {
+      UI.layout = 'xo';
+      document.body.classList.add('layout-xo');
+    }
+    IB.render.gutterTop = UI.layout === 'xo' ? 56 : 0;
+    $$('#layoutPick button').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.layout === UI.layout);
+    });
     const chk = $('#chkStrip');
     if (chk) chk.checked = !p.noStrip;
   }
@@ -710,6 +756,26 @@ window.IB = window.IB || {};
       IB.doc.setSetting('showHud', e.target.checked);
       $('#hud').classList.toggle('hidden', !e.target.checked);
     });
+    /* HUD 自己也能收：点一下那排数字就消失，设置里的开关跟着同步 */
+    const hudEl = $('#hud');
+    if (hudEl) {
+      hudEl.title = '点一下收起（⌘⇧H 再打开）';
+      hudEl.addEventListener('click', function () {
+        IB.doc.setSetting('showHud', false);
+        hudEl.classList.add('hidden');
+        const t = $('#hudToggle');
+        if (t) t.checked = false;
+      });
+    }
+    const layoutPick = $('#layoutPick');
+    if (layoutPick) {
+      layoutPick.addEventListener('click', function (e) {
+        const b = e.target.closest('button[data-layout]');
+        if (!b) return;
+        UI.setLayout(b.dataset.layout);
+        UI.toast(UI.layout === 'xo' ? '已切到 Xournal 布局：工具在顶、页面在左' : '已切回经典布局：工具在左、页面在下');
+      });
+    }
 
     const pc = $('#paperColor');
     if (pc) {
@@ -784,8 +850,8 @@ window.IB = window.IB || {};
     $('#sideSecondary').value = s.sideKeySecondary || 'undo';
     $('#touchToggle').checked = !!s.touchGestures;
     $('#shapeToggle').checked = !!s.shapeRecognize;
-    $('#hudToggle').checked = s.showHud !== false;
-    $('#hud').classList.toggle('hidden', s.showHud === false);
+    $('#hudToggle').checked = !!s.showHud;
+    $('#hud').classList.toggle('hidden', !s.showHud);
     const pc = $('#paperColor');
     if (pc && IB.doc.doc.paper.color) pc.value = IB.doc.doc.paper.color;
     UI.syncFeel();
@@ -880,6 +946,15 @@ window.IB = window.IB || {};
     }
     $('#hudPressure').textContent = t.lastPressure ? (Math.round(t.lastPressure * 2048) + '/2048') : '—';
     $('#hudDevice').textContent = t.penSeen ? '数位板' : '鼠标/触控';
+  };
+
+  UI.toggleHud = function (force) {
+    const on = force == null ? !IB.doc.doc.settings.showHud : !!force;
+    IB.doc.setSetting('showHud', on);
+    $('#hud').classList.toggle('hidden', !on);
+    const t = $('#hudToggle');
+    if (t) t.checked = on;
+    return on;
   };
 
   UI.toast = function (msg, ms) {
@@ -1331,6 +1406,8 @@ window.IB = window.IB || {};
     const doc = IB.doc.doc;
     if (!doc) return;
     box.innerHTML = '';
+    const ttl = $('.ps-title');
+    if (ttl) ttl.textContent = doc.pages.length > 1 ? doc.pages.length + ' 页' : '页面';
     doc.pages.forEach(function (p, i) {
       const card = document.createElement('button');
       card.className = 'page-card' + (i === IB.doc.pageIndex ? ' active' : '');
@@ -1391,12 +1468,14 @@ window.IB = window.IB || {};
         const idx = Number(card.dataset.idx);
         const p = doc.pages[idx];
         if (!p) { qi++; continue; }
-        const key = p.id + '@' + inkCount(p) + '@' + (p.template || '') + '@' + (p.bg ? 1 : 0);
+        const tw = document.body.classList.contains('layout-xo') ? 196 : 132;
+        const key = p.id + '@' + inkCount(p) + '@' + (p.template || '') + '@' + (p.bg ? 1 : 0) + '@' + tw;
+        if (thumbCache.size > 260) thumbCache.clear();   // 换布局会让 key 翻倍，别让它无限涨
         const img = card.querySelector('img');
         const hit = thumbCache.get(key);
         if (hit) { img.src = hit; qi++; continue; }
         try {
-          const url = IB.exporter ? IB.exporter.thumb(idx, 132) : '';
+          const url = IB.exporter ? IB.exporter.thumb(idx, tw) : '';
           if (url) { thumbCache.set(key, url); img.src = url; }
         } catch (_) { }
         qi++;
@@ -1820,6 +1899,12 @@ window.IB = window.IB || {};
       }
 
       if (mod && e.key === ',') { e.preventDefault(); togglePanel(); return; }
+      /* ⌘⇧H：性能 HUD 开关（H 本身是荧光笔，所以带上 shift 和修饰键） */
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        UI.toggleHud();
+        return;
+      }
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) IB.doc.history.redo(); else IB.doc.history.undo();
