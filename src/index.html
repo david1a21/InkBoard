@@ -209,6 +209,15 @@
               <button data-feel="normal" class="active">标准</button>
               <button data-feel="smooth">顺滑</button>
             </div>
+            <div class="field" style="margin-top:14px">
+              <label>笔锋 <b id="flavorVal" style="font-weight:600">关闭</b></label>
+              <div class="segmented" id="flavorPick">
+                <button data-flavor="0" class="active">关闭</button>
+                <button data-flavor="0.45">轻</button>
+                <button data-flavor="1">标准</button>
+              </div>
+              <p class="hint">关闭后线宽只由压感和粗细两样决定，写多快都一个样。打开后才会按书写速度「慢写变粗、快写拖尖」，并在起笔收笔处自动收锋。</p>
+            </div>
             <div class="field" style="margin-top:12px">
               <label>压感曲线 <b id="curveVal">1.15</b></label>
               <input type="range" id="curveSlider" min="0.6" max="2.6" step="0.05" value="1.15" />
@@ -319,6 +328,17 @@
               <span class="track"></span>
               <span class="label">允许触控手势<small>默认关闭，防止手掌误触</small></span>
             </label>
+            <h3 style="margin-top:18px">边缘悬停</h3>
+            <label class="switch">
+              <input type="checkbox" id="edgeToggle" />
+              <span class="track"></span>
+              <span class="label">鼠标贴边唤出面板<small>上边缘唤工具条、左边缘唤选页、下边缘唤选页、右边缘唤笔记本；移开自动收回。默认关闭</small></span>
+            </label>
+            <p class="hint">打开后工具条和页面缩略图平时会藏起来，画布铺得更满，鼠标贴到边缘才滑出来。用笔或手指贴边不会触发，写字时不会被抢。</p>
+            <h3 style="margin-top:18px">快捷键</h3>
+            <div class="row-btns wrap">
+              <button class="ghost-btn sm" id="btnKeys">查看全部快捷键（?）</button>
+            </div>
           </section>
 
           <section class="panel-tab" data-tab="more">

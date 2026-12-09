@@ -28,6 +28,17 @@ window.IB = window.IB || {};
   };
   ink.BRUSH = BRUSH;
 
+  /* 笔锋强度：0 = 不做任何自动笔锋（宽度只由压感和粗细决定），1 = 原来的标准手感。
+     为什么要这个开关：speed 那一项是拿「位移 / 时间」估出来的，鼠标根本没有压感，
+     于是全靠它撑粗细 —— 手一慢笔画就鼓、一快就细，写起来会觉得笔在自作主张。
+     数位板用户更明显：压感本来就在管粗细，再叠一层速度调制，粗细就完全不受控了。
+     默认 0，宽度只跟压感走；想要传统「起笔收锋、快写拖尖」的毛笔味，自己在设置里开。 */
+  ink.flavor = 0;
+  ink.setFlavor = function (v) {
+    const n = Number(v);
+    ink.flavor = isNaN(n) ? 0 : Math.max(0, Math.min(1, n));
+  };
+
   /* 等粗笔刷：宽度与压感无关 */
   const CONST_WIDTH = { fineliner: 1, marker: 1, highlighter: 1, eraser: 1 };
 
@@ -53,22 +64,26 @@ window.IB = window.IB || {};
     if (pts && pts.length > 2 && i != null) {
       /* 速度调制：用「邻两点的位移 / 时间差」，不额外存字段，
          老文档里的笔迹也能立刻享受到新的笔锋。 */
-      if (cfg.speed) {
+      const fl = ink.flavor || 0;
+      if (cfg.speed && fl > 0) {
         const a = pts[Math.max(0, i - 1)];
         const b = pts[Math.min(pts.length - 1, i + 1)];
         const dt = Math.max(1, (b.t || 0) - (a.t || 0));
         const sp = Math.hypot(b.x - a.x, b.y - a.y) / dt;   // doc px / ms
         const s = Math.min(1, sp / 1.8);
-        w *= (1 + cfg.speed) / (1 + cfg.speed * s * 3);
+        /* 按 fl 在原值与 1 之间插值：fl=0 时这个系数恒等于 1，一点笔锋都不加 */
+        const m = (1 + cfg.speed) / (1 + cfg.speed * s * 3);
+        w *= 1 + (m - 1) * fl;
       }
       /* 首尾收锋：太短的笔划（点、小勾）不做，否则会缩成一根刺 */
-      if (!noTaper && cfg.taper && pts.length > 5) {
+      if (!noTaper && cfg.taper && fl > 0 && pts.length > 5) {
         const n = pts.length;
         // 收锋长度按笔划长度取比例，短笔划（一个点、一个小勾）不会被整条削细
         const head = Math.max(1, Math.min(2, n * 0.15));
         const tail = Math.max(1.5, Math.min(4, n * 0.22));
         const k = Math.min(1, Math.min(i / head, (n - 1 - i) / tail));
-        w *= 0.42 + 0.58 * k;
+        const t = 0.42 + 0.58 * k;
+        w *= 1 - (1 - t) * fl;
       }
     }
     return Math.max(0.4, w);

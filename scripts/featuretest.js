@@ -916,6 +916,59 @@ IB.__ft.stepV13 = async function () {
     IB.ui.toggleHud(true);
     ok2('⌘⇧H / 设置里能把它叫出来', !document.getElementById('hud').classList.contains('hidden'));
     IB.ui.toggleHud(false);
+
+    /* 笔锋：默认不做自动笔锋，线条宽度只跟压感走 */
+    IB.ink.setFlavor(0);
+    const sp = { brush: 'pen', size: 6, points: [] };
+    for (let i = 0; i < 50; i++) {
+      const slow = i < 20;
+      sp.points.push({ x: slow ? i : 20 + (i - 20) * 7, y: 100, p: 0.5, t: slow ? i * 20 : 400 + (i - 20) * 3 });
+    }
+    const ws = sp.points.map(function (q, i) { return IB.ink.widthAt(sp, q.p, i, sp.points, false); });
+    const spread0 = Math.max.apply(null, ws) - Math.min.apply(null, ws);
+    ok2('笔锋默认关闭：同一条线宽度不随速度变', spread0 < 0.01, { spread: +spread0.toFixed(3) });
+    IB.ink.setFlavor(1);
+    const ws1 = sp.points.map(function (q, i) { return IB.ink.widthAt(sp, q.p, i, sp.points, false); });
+    const spread1 = Math.max.apply(null, ws1) - Math.min.apply(null, ws1);
+    ok2('打开笔锋后才出现粗细变化', spread1 > 1, { spread: +spread1.toFixed(2) });
+    IB.ink.setFlavor(IB.doc.doc.settings.inkFlavor || 0);
+    ok2('设置里有笔锋三档', document.querySelectorAll('#flavorPick button').length === 3);
+
+    /* 快捷键一览 */
+    IB.ui.showShortcuts();
+    await H.wait(60);
+    const km = document.getElementById('modalMask');
+    const kb = document.getElementById('modalBody');
+    ok2('快捷键页能打开', km.classList.contains('show') && document.getElementById('modalTitle').textContent === '快捷键');
+    ok2('快捷键页按组列出全部键位', kb.querySelectorAll('.keys-wrap section').length === 4 && kb.querySelectorAll('.krow').length >= 25,
+      { sections: kb.querySelectorAll('.keys-wrap section').length, rows: kb.querySelectorAll('.krow').length });
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await H.wait(30);
+    ok2('Esc 能关掉快捷键页', !km.classList.contains('show'));
+
+    /* 边缘悬停唤出 */
+    IB.ui.setEdgeHover(true);
+    await H.wait(160);
+    ok2('打开边缘悬停后 body 有 edge-live', document.body.classList.contains('edge-live'));
+    ok2('边缘悬停时页面条改成覆盖式定位',
+      getComputedStyle(document.getElementById('pageStrip')).position === 'absolute');
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 2, clientY: window.innerHeight / 2, bubbles: true }));
+    await H.wait(120);
+    ok2('鼠标贴左边缘能唤出左侧面板', document.getElementById('toolbar').classList.contains('peek'));
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2, bubbles: true }));
+    await H.wait(520);
+    ok2('鼠标移开后自动收回', !document.getElementById('toolbar').classList.contains('peek'));
+    document.dispatchEvent(new PointerEvent('pointermove', {
+      clientX: 1, clientY: window.innerHeight / 2, bubbles: true, pointerType: 'pen'
+    }));
+    await H.wait(160);
+    ok2('笔尖贴边不触发（写字时不被抢）', !document.getElementById('toolbar').classList.contains('peek'));
+    IB.ui.setEdgeHover(false);
+    await H.wait(160);
+    ok2('关掉后页面条回到占位布局',
+      !document.body.classList.contains('edge-live') &&
+      getComputedStyle(document.getElementById('pageStrip')).position === 'static');
+
     IB.tools.setTool('pen');
   } catch (e) {
     V.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));

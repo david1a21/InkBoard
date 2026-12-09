@@ -477,6 +477,11 @@ window.IB = window.IB || {};
   }
 
   UI.toggleStrip = function (force) {
+    /* 边缘悬停开着时，页面条由贴边唤出接管，这里的开关就别再改布局了 */
+    if (document.body.classList.contains('edge-live')) {
+      UI.toast('边缘悬停已开：页面条改成贴边唤出，鼠标贴住左边缘（或下边缘）就出来', 2400);
+      return false;
+    }
     const next = force == null ? !document.body.classList.contains('no-strip') : !!force;
     document.body.classList.toggle('no-strip', next);
     setUiPref('noStrip', next);
@@ -486,6 +491,117 @@ window.IB = window.IB || {};
     IB.render.resize();
     IB.tools.refreshRect();
     IB.render.centerOnPage(IB.doc.pageIndex);
+    return next;
+  };
+
+  /* ---------------- 边缘悬停唤出面板 ----------------
+     鼠标贴到屏幕边缘时，把平时藏起来的面板叫出来：
+       上边 -> 工具条（Xournal 布局）
+       左边 -> 页面缩略图（Xournal）/ 工具条（经典）
+       下边 -> 页面缩略图（经典）
+       右边 -> 笔记本抽屉
+     默认关闭。这种「自己冒出来」的东西一旦默认开，总在你不想看它的时候挡画面。 */
+  const EDGE_HOT = 8;      // 距边缘多少像素算贴边
+  const EDGE_HOLD = 340;   // 离开后多久收回（毫秒），留出从边缘移到面板的时间
+  let edgeCur = null, edgeTimer = 0, edgeRaf = 0, edgePt = null;
+
+  function edgeLive() { return document.body.classList.contains('edge-live'); }
+  function edgeMap() {
+    const xo = document.body.classList.contains('layout-xo');
+    return xo
+      ? { top: $('#toolbar'), left: $('#pageStrip'), bottom: null, right: 'book' }
+      : { top: null, left: $('#toolbar'), bottom: $('#pageStrip'), right: 'book' };
+  }
+  function edgeDrawer(on) {
+    const d = $('#bookDrawer');
+    if (!d) return;
+    if (on) { d.classList.add('open'); if (UI.refreshBooks) UI.refreshBooks(); }
+    else d.classList.remove('open');
+  }
+  function edgeClear() {
+    const m = edgeMap();
+    ['top', 'left', 'bottom'].forEach(function (k) { if (m[k]) m[k].classList.remove('peek'); });
+    if (edgeCur === 'right') edgeDrawer(false);
+    edgeCur = null;
+  }
+  UI.edgeClear = edgeClear;
+
+  function edgeTick() {
+    edgeRaf = 0;
+    const pt = edgePt;
+    if (!pt || !edgeLive()) return;
+    const m = edgeMap();
+    const W = window.innerWidth, H = window.innerHeight;
+
+    /* 指针已经落在唤出来的面板里 -> 按住它，别再收 */
+    if (edgeCur) {
+      const el = edgeCur === 'right' ? $('#bookDrawer') : m[edgeCur];
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom) {
+          if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
+          return;
+        }
+      }
+    }
+
+    let want = null;
+    if (m.top && pt.y <= EDGE_HOT) want = 'top';
+    else if (m.left && pt.x <= EDGE_HOT) want = 'left';
+    else if (m.bottom && pt.y >= H - EDGE_HOT) want = 'bottom';
+    else if (m.right && pt.x >= W - EDGE_HOT) want = 'right';
+
+    if (want) {
+      if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
+      if (edgeCur !== want) {
+        ['top', 'left', 'bottom'].forEach(function (k) {
+          if (k !== want && m[k]) m[k].classList.remove('peek');
+        });
+        if (edgeCur === 'right') edgeDrawer(false);
+        edgeCur = want;
+        if (want === 'right') edgeDrawer(true);
+        else if (m[want]) m[want].classList.add('peek');
+      }
+      return;
+    }
+
+    if (edgeCur && !edgeTimer) {
+      edgeTimer = setTimeout(function () { edgeTimer = 0; edgeClear(); }, EDGE_HOLD);
+    }
+  }
+
+  function edgeMove(e) {
+    if (!edgeLive()) return;
+    /* 设置面板/弹层开着时不动手，否则鼠标在右侧滑一下就把笔记本抽屉顶出来了 */
+    const pn = $('#panel');
+    if (pn && !pn.classList.contains('hidden')) return;
+    if (document.querySelector('.popover.show') || $('#modalMask').classList.contains('show')) return;
+    /* 只认鼠标：笔和手指贴边通常是正在写字，别在这儿抢戏 */
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    edgePt = { x: e.clientX, y: e.clientY };
+    if (!edgeRaf) edgeRaf = requestAnimationFrame(edgeTick);
+  }
+  document.addEventListener('pointermove', edgeMove, { passive: true });
+
+  UI.setEdgeHover = function (on) {
+    const next = !!on;
+    document.body.classList.toggle('edge-live', next);
+    try { localStorage.setItem('inkboard.edgeHover', next ? '1' : '0'); } catch (_) { }
+    if (!next) edgeClear();
+    else {
+      /* 页面条改由「贴边唤出」接管，先把 no-strip 摘掉，免得被 display:none 压死 */
+      document.body.classList.remove('no-strip');
+      const chk = $('#chkStrip');
+      if (chk) chk.checked = true;
+      setUiPref('noStrip', false);
+    }
+    const chk = $('#edgeToggle');
+    if (chk) chk.checked = next;
+    requestAnimationFrame(function () {
+      IB.render.resize();
+      IB.tools.refreshRect();
+      IB.render.centerOnPage(IB.doc.pageIndex);
+    });
     return next;
   };
 
@@ -537,6 +653,15 @@ window.IB = window.IB || {};
     });
     const chk = $('#chkStrip');
     if (chk) chk.checked = !p.noStrip;
+    /* 边缘悬停：存独立的 localStorage，第一次启动默认关 */
+    let edgeOn = false;
+    try { edgeOn = localStorage.getItem('inkboard.edgeHover') === '1'; } catch (_) { }
+    if (edgeOn) {
+      document.body.classList.add('edge-live');
+      document.body.classList.remove('no-strip');
+    }
+    const echk = $('#edgeToggle');
+    if (echk) echk.checked = edgeOn;
   }
   UI.applyUiPrefs = applyUiPrefs;
 
@@ -742,6 +867,13 @@ window.IB = window.IB || {};
       if (!b) return;
       UI.applyFeel(b.dataset.feel);
     });
+    $('#flavorPick').addEventListener('click', function (e) {
+      const b = e.target.closest('button');
+      if (!b) return;
+      IB.doc.setSetting('inkFlavor', parseFloat(b.dataset.flavor));
+      UI.syncSettings();
+      UI.toast(parseFloat(b.dataset.flavor) > 0 ? '笔锋已开，会按速度收放' : '笔锋已关，线宽只听压感', 1600);
+    });
     $('#eraserMode').addEventListener('click', function (e) {
       const b = e.target.closest('button');
       if (!b) return;
@@ -752,6 +884,8 @@ window.IB = window.IB || {};
     $('#sideSecondary').addEventListener('change', function (e) { IB.doc.setSetting('sideKeySecondary', e.target.value); });
     $('#touchToggle').addEventListener('change', function (e) { IB.doc.setSetting('touchGestures', e.target.checked); });
     $('#shapeToggle').addEventListener('change', function (e) { IB.doc.setSetting('shapeRecognize', e.target.checked); });
+    $('#edgeToggle').addEventListener('change', function (e) { UI.setEdgeHover(e.target.checked); });
+    $('#btnKeys').addEventListener('click', function () { UI.showShortcuts(); });
     $('#hudToggle').addEventListener('change', function (e) {
       IB.doc.setSetting('showHud', e.target.checked);
       $('#hud').classList.toggle('hidden', !e.target.checked);
@@ -841,6 +975,14 @@ window.IB = window.IB || {};
 
   UI.syncSettings = function () {
     const s = IB.doc.doc.settings;
+    /* 笔锋：把设置灌进 ink，并点亮对应档位。老文档没有这个字段 -> 按关闭处理 */
+    const flav = s.inkFlavor == null ? 0 : Number(s.inkFlavor);
+    if (IB.ink && IB.ink.setFlavor) IB.ink.setFlavor(flav);
+    const fv = $('#flavorVal');
+    if (fv) fv.textContent = flav <= 0 ? '关闭' : (flav < 0.8 ? '轻' : '标准');
+    $$('#flavorPick button').forEach(function (b) {
+      b.classList.toggle('active', Math.abs(parseFloat(b.dataset.flavor) - flav) < 0.01);
+    });
     $('#curveSlider').value = s.pressureCurve;
     $('#curveVal').textContent = Number(s.pressureCurve).toFixed(2);
     $('#smoothSlider').value = s.smoothing;
@@ -975,14 +1117,66 @@ window.IB = window.IB || {};
   };
 
   /* ---------------- 弹窗 ---------------- */
-  function openModal(title, html) {
+  function openModal(title, html, cls) {
     $('#modalTitle').textContent = title;
     $('#modalBody').innerHTML = html;
+    $('#modal').className = 'modal' + (cls ? ' ' + cls : '');
     $('#modalMask').classList.add('show');
   }
   UI.modal = openModal;
   function closeModal() { $('#modalMask').classList.remove('show'); }
   UI.closeModal = closeModal;
+
+  /* ---------------- 快捷键一览 ---------------- */
+  /* 键位本来就散在 ui.js / tools.js / shapes.js 三处，与其让用户自己摸，
+     不如摊开一页看清楚。注意：这里必须和真实注册保持一致，改键位时同步改这里。 */
+  function keyMod() { return /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '') ? '\u2318' : 'Ctrl'; }
+  UI.showShortcuts = function () {
+    const M = keyMod();
+    const groups = [
+      { t: '拿起工具', rows: [
+        ['画笔', 'B'], ['马克笔', 'M'], ['荧光笔', 'H'], ['橡皮', 'E'],
+        ['套索', 'L'], ['平移画布', 'V'], ['文字', 'T'], ['胶带', 'G'],
+        ['图形', 'S'], ['思维导图', 'N'], ['换下一支笔', 'X']
+      ] },
+      { t: '书写与画布', rows: [
+        ['笔变细 / 变粗', '[   ]'],
+        ['临时抓手（按住不放）', 'Space'],
+        ['放大 / 缩小', M + ' + / −'],
+        ['整页塞进视野', M + ' 0'],
+        ['上一页 / 下一页', 'PgUp PgDn'],
+        ['换页面模板', '1 – 5'],
+        ['长按笔身唤出形状环', '按住 0.4 秒']
+      ] },
+      { t: '编辑', rows: [
+        ['撤销', M + ' Z'],
+        ['重做', M + ' ⇧ Z'],
+        ['删除选中', 'Delete'],
+        ['微移选中（⇧ 加大步长）', '方向键'],
+        ['导图：加子节点 / 加同级', 'Tab / Enter'],
+        ['退出当前状态', 'Esc']
+      ] },
+      { t: '文件与界面', rows: [
+        ['保存', M + ' S'],
+        ['导出', M + ' E'],
+        ['笔记本列表', M + ' B'],
+        ['设置面板', M + ' ,  或  \\'],
+        ['帧率 HUD', M + ' ⇧ H'],
+        ['全屏', 'F11'],
+        ['快捷键说明', '?']
+      ] }
+    ];
+    const html = '<div class="keys-wrap">' + groups.map(function (g) {
+      return '<section><h4>' + g.t + '</h4>' + g.rows.map(function (r) {
+        return '<div class="krow"><span>' + r[0] + '</span><kbd>' + r[1] + '</kbd></div>';
+      }).join('') + '</section>';
+    }).join('') + '</div>' +
+      '<p class="hint" style="margin-top:14px">' + (M === '\u2318'
+        ? 'Windows 上把 ⌘ 换成 Ctrl，⇧ 换成 Shift。'
+        : 'macOS 上把 Ctrl 换成 ⌘，Shift 换成 ⇧。') +
+      ' 单键快捷键在输入文字时不生效，不会打断你打字。</p>';
+    openModal('快捷键', html, 'modal-keys');
+  };
 
   /* ---------------- 进度浮层 ----------------
      导入导出都是长流水线（一页页渲染、一页页压图），中间必须反复把主线程让出来，
@@ -1919,6 +2113,13 @@ window.IB = window.IB || {};
       if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25); return; }
       if (mod && e.key === '-') { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8); return; }
 
+      /* 快捷键说明：Shift+/ 就是 ?，另配一个 ⌘/ 给不习惯按 Shift 的人 */
+      if (e.key === '?' || (mod && e.key === '/')) {
+        e.preventDefault();
+        UI.showShortcuts();
+        return;
+      }
+
       const k = e.key.toLowerCase();
       if (k === 'b') { IB.tools.setTool('pen'); }
       else if (k === 'm') { IB.tools.setTool('marker'); }
@@ -1953,6 +2154,7 @@ window.IB = window.IB || {};
         return;
       }
       else if (e.key === 'Escape') {
+        if ($('#modalMask').classList.contains('show')) { closeModal(); return; }
         if (ring) { closeRing(); return; }
         if (IB.shapes && IB.shapes.isEditing()) { IB.shapes.commitEdit(); return; }
         if (IB.shapes && IB.shapes.selection()) { IB.shapes.clear(); return; }

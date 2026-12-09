@@ -1681,3 +1681,88 @@ body.zen.layout-xo .hud { left: 14px; bottom: 10px; }
   body.layout-xo .pagestrip { flex: 0 0 88px; width: 88px; }
   body.layout-xo .page-card, body.layout-xo .page-add { width: 62px; height: 84px; }
 }
+
+/* ============================================================
+   快捷键一览（? 或 ⌘/ 打开）
+   ============================================================ */
+.modal.modal-keys { width: min(780px, 92vw); max-height: 86vh; }
+.keys-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 34px;
+}
+.keys-wrap section { min-width: 0; }
+.keys-wrap h4 {
+  margin: 0 0 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  text-transform: none;
+}
+.krow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.krow:last-child { border-bottom: none; }
+.krow > span { color: var(--text); opacity: 0.86; }
+.krow kbd {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .keys-wrap { grid-template-columns: 1fr; gap: 16px; }
+}
+
+/* ============================================================
+   边缘悬停唤出（body.edge-live）
+   工具栏本来就是浮层，滑出去不影响布局；页面条原本是占位的
+   flex 项，这里改成覆盖式绝对定位，画布顺势铺满，只重算一次尺寸。
+   ============================================================ */
+body.edge-live .pagestrip {
+  position: absolute;
+  z-index: 44;
+  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1);
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.52);
+}
+body.edge-live.layout-classic .pagestrip {
+  left: 0; right: 0; bottom: 0; top: auto;
+  height: 96px; width: auto;
+  transform: translateY(103%);
+}
+body.edge-live.layout-classic .pagestrip.peek { transform: translateY(0); }
+body.edge-live.layout-xo .pagestrip {
+  left: 0; top: 0; bottom: 0; right: auto;
+  width: 108px; height: auto;
+  transform: translateX(-103%);
+}
+body.edge-live.layout-xo .pagestrip.peek { transform: translateX(0); }
+
+body.edge-live .toolbar {
+  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.2s;
+}
+body.edge-live.layout-xo .toolbar {
+  transform: translateX(-50%) translateY(calc(-100% - 20px));
+}
+body.edge-live.layout-xo .toolbar.peek { transform: translateX(-50%); }
+body.edge-live.layout-classic .toolbar {
+  transform: translateY(-50%) translateX(calc(-100% - 24px));
+}
+body.edge-live.layout-classic .toolbar.peek { transform: translateY(-50%); }
+
+/* 面板滑出时，弹层（颜色/粗细/缩放）跟着它走，别被裁掉 */
+body.edge-live .pagestrip.peek,
+body.edge-live .toolbar.peek { pointer-events: auto; }

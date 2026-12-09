@@ -37,6 +37,7 @@ window.IB = window.IB || {};
     highlighterColor: '#FFD84D',
     showHud: false,
     bgColor: '#1B1713',       // 画布底色（纸张之外的那圈背景），可自定义
+    inkFlavor: 0,             // 笔锋强度 0 = 关（宽度只听压感）/ 0.45 轻 / 1 标准
     feelPreset: 'normal',     // precise | normal | smooth —— 一键手感
     touchDrawing: true        // 关掉触控手势时，手指也不落笔（防掌托）
   };
