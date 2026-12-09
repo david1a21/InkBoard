@@ -83,6 +83,19 @@ window.IB = window.IB || {};
 
   S.createShape = function (kind, cx, cy, opts) {
     opts = opts || {};
+    if (kind === 'image') {
+      /* 图片也当「对象」存：拖动、缩放、置顶、删除、撤销全都复用图形那一套 */
+      const iw = opts.w || 400, ih = opts.h || 300;
+      return {
+        id: U.uid('sh'),
+        kind: 'image',
+        x: Math.round(cx - iw / 2), y: Math.round(cy - ih / 2),
+        w: Math.round(iw), h: Math.round(ih),
+        src: opts.src || '',
+        stroke: 'none', fill: 'none', width: 0, dash: 0,
+        text: '', size: 28, color: '#2B2A26'
+      };
+    }
     const isLine = kind === 'line' || kind === 'arrow';
     const w = isLine ? 280 : 260;
     const h = isLine ? 0 : (kind === 'note' ? 170 : 170);
@@ -194,8 +207,30 @@ window.IB = window.IB || {};
     ctx.restore();
   }
 
+  /* 图片：走 render 的图片缓存，加载完再补一帧，免得第一次是空白 */
+  function drawImageShape(ctx, sh) {
+    const b = S.box(sh);
+    if (!sh.src) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(120,100,80,0.08)';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.restore();
+      return;
+    }
+    const img = IB.render.getImage(sh.src, function () { IB.render.invalidate(); });
+    if (img && img.complete && img.naturalWidth) {
+      ctx.drawImage(img, b.x, b.y, b.w, b.h);
+      return;
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(120,100,80,0.06)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.restore();
+  }
+
   S.drawShape = function (ctx, sh) {
     const b = S.box(sh);
+    if (sh.kind === 'image') { drawImageShape(ctx, sh); return; }
     const isLine = sh.kind === 'line' || sh.kind === 'arrow';
     ctx.save();
     ctx.lineWidth = sh.width || 2.4;
@@ -638,7 +673,7 @@ window.IB = window.IB || {};
       const b = S.box(sh);
       const pad = 4;
       if (pt.x >= b.x - pad && pt.x <= b.x + b.w + pad && pt.y >= b.y - pad && pt.y <= b.y + b.h + pad) {
-        if (penMode && sh.kind !== 'note' && !nearEdge(sh, pt, edgeTol)) continue;
+        if (penMode && sh.kind !== 'note' && sh.kind !== 'image' && !nearEdge(sh, pt, edgeTol)) continue;
         return { type: 'shape', shape: sh };
       }
     }
@@ -715,6 +750,22 @@ window.IB = window.IB || {};
     const sh = S.createShape(kind, cx, cy, opts);
     page.shapes.push(sh);
     S.commitChange(pageIdx, before, '插入图形');
+    S.select(pageIdx, { type: 'shape', shape: sh });
+    IB.doc.touch();
+    IB.doc.scheduleSave();
+    IB.render.invalidate();
+    return sh;
+  };
+
+  /* 往页里放一张图（src 是 dataURL 或 http 地址），返回新对象 */
+  S.addImage = function (pageIdx, cx, cy, src, w, h) {
+    const page = pageOf(pageIdx);
+    if (!page) return null;
+    if (!page.shapes) page.shapes = [];
+    const before = snapOf(page);
+    const sh = S.createShape('image', cx, cy, { src: src, w: w, h: h });
+    page.shapes.push(sh);
+    S.commitChange(pageIdx, before, '插入图片');
     S.select(pageIdx, { type: 'shape', shape: sh });
     IB.doc.touch();
     IB.doc.scheduleSave();

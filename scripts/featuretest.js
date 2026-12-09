@@ -946,6 +946,36 @@ IB.__ft.stepV13 = async function () {
     IB.ui.setLayout('classic');
     await H.wait(200);
 
+    /* 贴图：截图粘贴、文件拖入、按钮选文件，最后都走这一条 */
+    const cvImg = document.createElement('canvas'); cvImg.width = 240; cvImg.height = 140;
+    const ci = cvImg.getContext('2d'); ci.fillStyle = '#C8925A'; ci.fillRect(0, 0, 240, 140);
+    const blobImg = await new Promise(function (res) { cvImg.toBlob(res, 'image/png'); });
+    const beforeImg = (IB.doc.doc.pages[0].shapes || []).length;
+    const shImg = await IB.ui.insertImageBlob(blobImg, 700, 420);
+    await H.wait(140);
+    ok2('图片能贴到页面上', !!shImg && shImg.kind === 'image' && (IB.doc.doc.pages[0].shapes || []).length === beforeImg + 1);
+    ok2('图片按页面宽度限幅', !!shImg && shImg.w <= IB.doc.doc.paper.w * 0.62 + 1, shImg ? Math.round(shImg.w) : 0);
+    IB.shapes.select(IB.doc.pageIndex, { type: 'shape', shape: shImg });
+    IB.tools.copySelection();
+    IB.tools.paste();
+    await H.wait(90);
+    ok2('图片能复制粘贴', (IB.doc.doc.pages[0].shapes || []).length === beforeImg + 2);
+    IB.doc.history.undo(); IB.doc.history.undo();
+    await H.wait(90);
+    ok2('贴图可以撤销干净', (IB.doc.doc.pages[0].shapes || []).length === beforeImg,
+      (IB.doc.doc.pages[0].shapes || []).length - beforeImg);
+
+    /* 复制一页：连内容一起，且和原件互不影响 */
+    const nPg = IB.doc.doc.pages.length;
+    const dup = IB.doc.duplicatePage(0);
+    await H.wait(90);
+    ok2('页面能连内容复制一份', !!dup && IB.doc.doc.pages.length === nPg + 1, IB.doc.doc.pages.length - nPg);
+    ok2('复制出来的内容是独立的', !!dup && dup !== IB.doc.doc.pages[0] &&
+      (dup.ink === undefined || dup.ink !== IB.doc.doc.pages[0].ink));
+    IB.doc.history.undo();
+    await H.wait(80);
+    ok2('复制页面可以撤销', IB.doc.doc.pages.length === nPg, IB.doc.doc.pages.length - nPg);
+
     /* hydrate 会把当前文档整个换掉（D.doc = d），所以存盘往返这一组放到最后测，
        免得后面的断言还拿着旧文档的引用。 */
     pg0.tapes = [{ id: 'rt', x: 20, y: 20, w: 240, h: 60, hidden: 0 }];

@@ -585,6 +585,32 @@ window.IB = window.IB || {};
     return p;
   };
 
+  /* 复制一页：连笔迹、文字、图形、导图一起搬（新 id，互不牵连） */
+  D.duplicatePage = function (idx) {
+    const d = D.doc;
+    const src = d.pages[idx == null ? D.pageIndex : idx];
+    if (!src) return null;
+    const copy = JSON.parse(JSON.stringify(src));
+    (copy.ink && Object.keys(copy.ink)).forEach(function (lid) {
+      (copy.ink[lid] || []).forEach(function (st) { st.id = U.uid('st'); });
+    });
+    (copy.shapes || []).forEach(function (sh) { sh.id = U.uid('sh'); });
+    (copy.minds || []).forEach(function (md) { md.id = U.uid('md'); md._lk = ''; });
+    const at = (idx == null ? D.pageIndex : idx) + 1;
+    const apply = function () { D.doc.pages.splice(at, 0, copy); emit('pages'); emit('invalidate'); };
+    const revert = function () {
+      const i = D.doc.pages.indexOf(copy);
+      if (i >= 0) D.doc.pages.splice(i, 1);
+      D.pageIndex = Math.min(D.pageIndex, D.doc.pages.length - 1);
+      emit('pages'); emit('invalidate');
+    };
+    apply();
+    D.history.push({ label: '复制页面', undo: revert, redo: apply });
+    D.touch();
+    emit('change', { reason: 'page-dup' });
+    return copy;
+  };
+
   D.removePage = function (idx) {
     if (D.doc.pages.length <= 1) return false;
     const p = D.doc.pages[idx];

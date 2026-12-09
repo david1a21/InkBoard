@@ -1142,6 +1142,90 @@ window.IB = window.IB || {};
     return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
   }
 
+  /* ---------------- 复制 / 粘贴 ---------------- */
+  /* 只做"内部剪贴板"：图形、图片、套索选中的笔迹。
+     跨页粘贴也行，坐标原样搬过去再往右下挪一点，看得见挪了。 */
+  let clip = null;
+
+  function deepCopy(o) { return JSON.parse(JSON.stringify(o)); }
+
+  T.copySelection = function () {
+    const sSel = IB.shapes && IB.shapes.selection && IB.shapes.selection();
+    if (sSel && sSel.type === 'shape' && sSel.shape) {
+      clip = { kind: 'shape', data: deepCopy(sSel.shape) };
+      return { kind: 'shape' };
+    }
+    if (selection && selection.strokes && selection.strokes.length) {
+      clip = { kind: 'stroke', data: selection.strokes.map(deepCopy) };
+      return { kind: 'stroke', n: selection.strokes.length };
+    }
+    return null;
+  };
+
+  T.hasClip = function () { return !!clip; };
+
+  T.paste = function () {
+    if (!clip) return false;
+    const idx = IB.doc.pageIndex;
+    const page = IB.doc.page(idx);
+    if (!page) return false;
+
+    if (clip.kind === 'shape') {
+      const before = IB.shapes.beginChange(idx);
+      const cc = deepCopy(clip.data);
+      cc.id = U.uid('sh');
+      cc.x += 26; cc.y += 26;
+      if (!page.shapes) page.shapes = [];
+      page.shapes.push(cc);
+      IB.shapes.commitChange(idx, before, '粘贴');
+      IB.shapes.select(idx, { type: 'shape', shape: cc });
+      /* 连着按 ⌘V 就一路往右下排，不会全叠在同一个地方 */
+      clip.data.x = cc.x; clip.data.y = cc.y;
+      IB.doc.touch(); IB.doc.scheduleSave(); IB.render.invalidate();
+      return true;
+    }
+
+    if (clip.kind === 'stroke') {
+      const layer = IB.doc.activeLayer();
+      if (!layer) return false;
+      if (layer.locked) { IB.ui && IB.ui.toast('当前图层已锁定，先解锁再粘贴'); return false; }
+      page.ink = page.ink || {};
+      const arr = (page.ink[layer.id] = page.ink[layer.id] || []);
+      const added = [];
+      clip.data.forEach(function (src) {
+        const st = deepCopy(src);
+        st.id = U.uid('st');
+        st.points = (st.points || []).map(function (pt) { return { x: pt.x + 26, y: pt.y + 26, p: pt.p, t: pt.t }; });
+        ink.recalcBBox(st); ink.invalidate(st);
+        arr.push(st);
+        added.push(st);
+      });
+      /* 复制源也挪一格，下一次粘贴继续往右下走 */
+      clip.data.forEach(function (st) {
+        (st.points || []).forEach(function (pt) { pt.x += 26; pt.y += 26; });
+      });
+      if (added.length) {
+        IB.doc.history.push({
+          label: '粘贴笔迹',
+          undo: function () {
+            added.forEach(function (st) {
+              const i = arr.indexOf(st);
+              if (i >= 0) arr.splice(i, 1);
+            });
+            IB.render.invalidate();
+          },
+          redo: function () {
+            added.forEach(function (st) { if (arr.indexOf(st) < 0) arr.push(st); });
+            IB.render.invalidate();
+          }
+        });
+      }
+      IB.doc.touch(); IB.doc.scheduleSave(); IB.render.invalidate();
+      return true;
+    }
+    return false;
+  };
+
   /* ---------------- overlay 绘制 ---------------- */
   /* 告诉渲染层本帧 overlay 的占用范围：能局部重绘就局部重绘 */
   T.overlayInfo = function () {

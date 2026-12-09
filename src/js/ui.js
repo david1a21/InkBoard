@@ -1714,6 +1714,13 @@ window.IB = window.IB || {};
       scrollTick = true;
       requestAnimationFrame(function () { scrollTick = false; queueVisible(box); });
     }, { passive: true });
+    /* 右键页面卡：复制 / 删除。复制一页比"新建一页再重画线"省太多事 */
+    box.addEventListener('contextmenu', function (e) {
+      const card = e.target.closest('.page-card');
+      if (!card || card.dataset.book) return;
+      e.preventDefault();
+      openPageMenu(Number(card.dataset.idx), e.clientX, e.clientY);
+    });
     box.addEventListener('dblclick', function (e) {
       const card = e.target.closest('.page-card');
       if (!card || card.dataset.book) return;
@@ -1726,6 +1733,59 @@ window.IB = window.IB || {};
       });
     });
   }
+
+  let pageMenuEl = null;
+  function closePageMenu() {
+    if (pageMenuEl && pageMenuEl.parentNode) pageMenuEl.parentNode.removeChild(pageMenuEl);
+    pageMenuEl = null;
+  }
+  function openPageMenu(idx, x, y) {
+    closePageMenu();
+    const el = document.createElement('div');
+    el.className = 'page-menu';
+    const mk = function (label, fn) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        closePageMenu();
+        fn();
+      });
+      el.appendChild(b);
+    };
+    mk('复制这一页', function () {
+      IB.doc.duplicatePage(idx);
+      UI.updatePageInfo();
+      UI.renderPages();
+      if (UI.booksInvalidate) UI.booksInvalidate();
+    });
+    mk('新建一页', function () {
+      IB.doc.addPage(idx);
+      UI.updatePageInfo();
+      UI.renderPages();
+    });
+    el.appendChild(document.createElement('div')).className = 'sep';
+    mk('删除这一页', function () {
+      if (IB.doc.doc.pages.length <= 1) { UI.toast('至少保留一页'); return; }
+      IB.doc.removePage(idx);
+      UI.updatePageInfo();
+      UI.renderPages();
+    });
+    document.body.appendChild(el);
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.min(x, window.innerWidth - w - 8) + 'px';
+    el.style.top = Math.min(y, window.innerHeight - h - 8) + 'px';
+    pageMenuEl = el;
+    setTimeout(function () {
+      document.addEventListener('pointerdown', onPageMenuAway, true);
+    }, 0);
+  }
+  function onPageMenuAway(e) {
+    if (pageMenuEl && e.target.closest && e.target.closest('.page-menu')) return;
+    document.removeEventListener('pointerdown', onPageMenuAway, true);
+    closePageMenu();
+  }
+  UI.closePageMenu = closePageMenu;
 
   function thumbWidth() {
     return document.body.classList.contains('layout-xo') ? 196 : 132;
@@ -2286,9 +2346,33 @@ window.IB = window.IB || {};
         return;
       }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); IB.doc.history.redo(); return; }
+      /* 复制 / 粘贴：只能复制"选中的东西"——点中的图形、图片，或者套索圈住的笔迹 */
+      if (mod && e.key.toLowerCase() === 'c') {
+        const r = IB.tools.copySelection();
+        if (r) {
+          e.preventDefault();
+          UI.toast(r.kind === 'stroke' ? ('已复制 ' + r.n + ' 笔') : '已复制，⌘V 贴一份', 1500);
+        }
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'v') {
+        if (IB.tools.paste()) { e.preventDefault(); return; }
+        /* 内部剪贴板是空的：交给 paste 事件去接图片，但别掉到下面的 'v'（平移工具） */
+        return;
+      }
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); IB.doc.saveNow('manual').then(function () { UI.toast('已保存'); }); return; }
       if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); $('#bookDrawer').classList.toggle('open'); UI.refreshBooks(); return; }
       if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport(); return; }
+      /* ⌘⇧D：把当前页连内容复制一份，排在这一页后面 */
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        IB.doc.duplicatePage(IB.doc.pageIndex);
+        UI.updatePageInfo();
+        UI.renderPages();
+        if (UI.booksInvalidate) UI.booksInvalidate();
+        UI.toast('复制了一份，就在这一页后面', 1500);
+        return;
+      }
       if (mod && e.key === '0') { e.preventDefault(); IB.render.fitPage(IB.doc.pageIndex); return; }
       if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25); return; }
       if (mod && e.key === '-') { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8); return; }
@@ -2615,7 +2699,8 @@ window.IB = window.IB || {};
       const hit = IB.shapes.hitAt(pr.page, local);
       if (hit && hit.type === 'shape') {
         IB.shapes.select(pr.index, hit);
-        UI.editShapeText(hit.shape, pr.index);
+        /* 图片没有文字可编辑，双击只当选中，避免弹出一个空输入框 */
+        if (hit.shape.kind !== 'image') UI.editShapeText(hit.shape, pr.index);
         e.preventDefault();
       } else if (hit && hit.type === 'node') {
         IB.shapes.select(pr.index, hit);
@@ -2920,6 +3005,152 @@ window.IB = window.IB || {};
       });
     }
   }
+
+  /* ---------------- 贴图：粘贴 / 拖入 / 选文件 ----------------
+     做题最常干的事就是把题目截图挪到纸上。图片走图形那一套对象：能拖、能缩放、
+     能置顶、能删、能撤销，导出 PDF 时也一起画出去。 */
+  const IMG_MAX_EDGE = 1600;
+
+  function imgTargetSize(pxW, pxH) {
+    const paper = (IB.doc.doc && IB.doc.doc.paper) || { w: 1240, h: 1754 };
+    const maxW = paper.w * 0.62;
+    let w = pxW, h = pxH;
+    const k = Math.min(1, maxW / w);
+    w = Math.round(w * k); h = Math.round(h * k);
+    return { w: Math.max(40, w), h: Math.max(24, h) };
+  }
+
+  function insertImageAt(src, pxW, pxH, clientX, clientY) {
+    const idx = IB.doc.pageIndex;
+    /* 落点：优先用鼠标位置，没有就用视口中心 */
+    const stage = document.getElementById('board');
+    const r = stage ? stage.getBoundingClientRect() : { left: 0, top: 0, width: 1200, height: 800 };
+    const cx0 = clientX == null ? r.left + r.width / 2 : clientX;
+    const cy0 = clientY == null ? r.top + r.height / 2 : clientY;
+    const d = IB.render.screenToDoc(cx0 - r.left, cy0 - r.top);
+    const rect = IB.render.pageRectAt(d.y);
+    const pageIdx = rect ? rect.index : idx;
+    const originY = rect ? rect.y : IB.render.pageOriginY(pageIdx);
+    const local = { x: d.x, y: d.y - originY };
+    const sz = imgTargetSize(pxW, pxH);
+    const sh = IB.shapes.addImage(pageIdx, local.x, local.y, src, sz.w, sz.h);
+    if (sh) {
+      if (IB.ui && IB.ui.toast) IB.ui.toast('图片已放上去了：拖动移动，四角缩放', 1800);
+      IB.render.invalidate();
+    }
+    return sh;
+  }
+
+  /* 压一下体积：长边超 1600 就缩，带透明的存 PNG，其余存 JPEG */
+  function blobToImageSrc(blob) {
+    return new Promise(function (resolve, reject) {
+      const fr = new FileReader();
+      fr.onerror = reject;
+      fr.onload = function () {
+        const img = new Image();
+        img.onerror = reject;
+        img.onload = function () {
+          const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+          const k = Math.min(1, IMG_MAX_EDGE / Math.max(w0, h0));
+          const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          let src;
+          try {
+            src = cv.toDataURL('image/jpeg', 0.86);
+          } catch (_) {
+            src = String(fr.result);
+          }
+          /* JPEG 会把透明区域刷成黑色，带 alpha 的图退回 PNG */
+          resolve({ src: src, w: w, h: h, raw: String(fr.result) });
+        };
+        img.src = String(fr.result);
+      };
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function hasAlphaHint(type) {
+    return /png|webp|gif|svg/i.test(String(type || ''));
+  }
+
+  UI.insertImageBlob = async function (blob, clientX, clientY) {
+    if (!blob) return null;
+    try {
+      const rec = await blobToImageSrc(blob);
+      /* 带透明通道的图，JPEG 会把透明压成黑底，这种情况用原图（PNG） */
+      const src = hasAlphaHint(blob.type) ? rec.raw : rec.src;
+      return insertImageAt(src, rec.w, rec.h, clientX, clientY);
+    } catch (e) {
+      if (UI.toast) UI.toast('这张图读不出来，换一张试试');
+      return null;
+    }
+  };
+
+  function typingNow() {
+    const ae = document.activeElement;
+    if (!ae) return false;
+    const tag = (ae.tagName || '').toLowerCase();
+    return tag === 'textarea' || tag === 'input' || ae.isContentEditable;
+  }
+
+  document.addEventListener('paste', function (e) {
+    if (typingNow()) return;
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const items = cd.items || [];
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file' && /^image\//.test(items[i].type)) {
+        const f = items[i].getAsFile();
+        if (f) {
+          e.preventDefault();
+          UI.insertImageBlob(f);
+          return;
+        }
+      }
+    }
+  });
+
+  let dropHot = false;
+  window.addEventListener('dragover', function (e) {
+    if (!e.dataTransfer) return;
+    const types = e.dataTransfer.types || [];
+    if (types.indexOf('Files') < 0) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    dropHot = true;
+  });
+  window.addEventListener('dragleave', function () { dropHot = false; });
+  window.addEventListener('drop', function (e) {
+    if (!e.dataTransfer) return;
+    const files = e.dataTransfer.files || [];
+    if (!files.length) return;
+    e.preventDefault();
+    dropHot = false;
+    let n = 0;
+    for (let i = 0; i < files.length; i++) {
+      if (/^image\//.test(files[i].type)) { UI.insertImageBlob(files[i], e.clientX, e.clientY); n++; }
+    }
+    if (!n && UI.toast) UI.toast('只认图片文件（png / jpg / webp）');
+  });
+
+  (function initImageButton() {
+    const btn = document.getElementById('btnImage');
+    if (!btn) return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    btn.addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', function () {
+      const f = input.files && input.files[0];
+      if (f) UI.insertImageBlob(f);
+      input.value = '';
+    });
+  })();
 
   initUpdateUI();
 
