@@ -841,6 +841,15 @@ details.adv > summary:hover { color: var(--text); }
 }
 .switch-line { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; font-size: 11px; color: #BFB4A4; cursor: pointer; }
 .switch-line input { accent-color: var(--accent); width: 13px; height: 13px; cursor: pointer; }
+/* 软件更新：两行版本号 + 三颗按钮 */
+.upd-line {
+  display: flex; gap: 14px; flex-wrap: wrap;
+  font-size: 11px; color: var(--muted); margin-bottom: 10px;
+}
+.upd-line b { color: var(--text); font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.upd-line b.newer { color: var(--accent); }
+#updStatus.ok { color: #A8D8BD; }
+#updStatus.bad { color: #FF9C9C; }
 #syncStatus.bad { color: #FF9C9C; }
 .ghost-btn:disabled { opacity: 0.45; cursor: default; }
 

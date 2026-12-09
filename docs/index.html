@@ -246,7 +246,7 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.8.2</span>
+    <span class="ver">v1.9.0</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
     <a class="link" href="#shots">界面</a>
@@ -381,6 +381,11 @@
         <p>笔尖按住别动半秒，周围浮出一圈形状：矩形、圆角框、椭圆、三角、菱形、箭头、直线、便签。朝哪个方向甩一下松手就插进去，不用把手从纸上挪开去点工具栏。插好拖八个控制点调大小，<b>框里的字照写不误</b>——笔落下去是字，贴着边框才是挪框。</p>
       </div>
       <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 17h16"/><path d="M4 21h16"/></svg></div>
+        <h3>改一行不用重装</h3>
+        <p>界面是纯 HTML/JS/CSS，所以走<b>文件级热更新</b>：启动时比对一份清单，只下载 sha256 变过的那几个文件，通常十几 KB、一两秒。装过一次之后，界面的改动重启就到位；哪天不满意，点「回滚」立刻回到安装包自带的那版。主程序（窗口、文件读写）动了才需要装新包。</p>
+      </div>
+      <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></div>
         <h3>书签与全文查找</h3>
         <p>重要页打书签，缩略图上亮一个点，书签列表一点就到。查找覆盖所有文字对象、页标题和书签；手写笔迹不做 OCR——本地没有 OCR 引擎，宁可明说也不给假结果。</p>
@@ -460,6 +465,10 @@
       <figure>
         <img src="./media/v18-mind.jpg" alt="思维导图与图形混排" loading="lazy" />
         <figcaption>椭圆、箭头、圆角框直接摆，下面是自动分栏的思维导图；折叠的分支旁边标着还有几条。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/v19-update.jpg" alt="设置面板里的软件更新" loading="lazy" />
+        <figcaption>设置 → 资料 → 软件更新：安装包版本和界面代码版本分开显示，检查到只差一个文件就只下那一个。</figcaption>
       </figure>
       <figure>
         <img src="./media/study.jpg" alt="错题本模板与胶带" loading="lazy" />
@@ -553,13 +562,13 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.8.2-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.8.2-mac-x64.zip</code>（Intel）<br />
+      文件名：<code>InkBoard-1.9.0-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.9.0-mac-x64.zip</code>（Intel）<br />
       解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
       若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      手机端：<code>InkBoard-1.8.2-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
-      iOS 给的是<code>InkBoard-1.8.2-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
+      手机端：<code>InkBoard-1.9.0-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
+      iOS 给的是<code>InkBoard-1.9.0-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
       你可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签一次，7 天续签。
     </p>
   </div>

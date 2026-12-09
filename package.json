@@ -1,7 +1,7 @@
 {
   "name": "inkboard",
   "productName": "InkBoard",
-  "version": "1.8.2",
+  "version": "1.9.0",
   "description": "InkBoard — 为手眼分离而生的数位板矢量手写笔记 (tablet-first vector ink notes with PDF annotation)",
   "main": "main.js",
   "author": {
@@ -20,7 +20,11 @@
     "dist:all": "electron-builder --mac --win --publish never",
     "test:ink": "electron . --writetest --no-sandbox",
     "test:ui": "electron . --uitest --no-sandbox",
-    "test:feature": "electron . --featuretest --no-sandbox"
+    "test:feature": "electron . --featuretest --no-sandbox",
+    "code": "node scripts/make-code-manifest.js",
+    "test:update": "node scripts/updatetest.js",
+    "deploy": "node scripts/make-code-manifest.js && wrangler pages deploy docs --project-name=inkboard --branch=main",
+    "test:sync": "node scripts/synctest.js"
   },
   "devDependencies": {
     "electron": "^31.7.7",
@@ -40,6 +44,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "updater.js",
       "src/**/*",
       "vendor/**/*",
       "build/icon.png",

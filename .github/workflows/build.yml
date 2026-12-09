@@ -48,6 +48,11 @@ jobs:
         run: |
           node scripts/synctest.js | tee /tmp/synctest.log
           grep -q '"summary": "13/13 通过"' /tmp/synctest.log
+      - name: Run hot-update test (code manifest / incremental / rollback)
+        run: |
+          node scripts/make-code-manifest.js | tee /tmp/code.log
+          node scripts/updatetest.js | tee /tmp/updatetest.log
+          grep -q '"summary": "22/22 通过"' /tmp/updatetest.log
       - name: Run v1.2 feature test (brushes / text / fullscreen)
         run: |
           xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --featuretest --no-sandbox \
@@ -152,3 +157,28 @@ jobs:
             artifacts/InkBoard-windows/*
           generate_release_notes: true
           draft: false
+
+  # 4) 站点与界面层代码清单：推到 main 就自动更新，热更新的文件不用跟着打安装包
+  pages:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build code manifest
+        run: node scripts/make-code-manifest.js
+      - name: Deploy to Cloudflare Pages
+        run: |
+          npx -y wrangler@3.99.0 pages deploy docs \
+            --project-name=inkboard --branch=main --commit-dirty=true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify the manifest is actually live
+        run: |
+          sleep 6
+          curl -fsS https://inkboard-8f9.pages.dev/code/manifest.json | tee /tmp/live.json
+          node -e "const m=require('/tmp/live.json');if(!m.files||Object.keys(m.files).length<10)process.exit(1);console.log('live v'+m.version)"

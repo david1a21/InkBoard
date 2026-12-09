@@ -10,6 +10,7 @@ const fsp = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const os = require('node:os');
 const syncMod = require('./src/sync.js');
+const updater = require('./updater.js');
 
 const isMac = process.platform === 'darwin';
 const MAX_BACKUPS = 40;
@@ -414,9 +415,19 @@ function registerProtocol() {
     const url = new URL(req.url);
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
     const target = path.join(__dirname, rel);
-    if (!target.startsWith(__dirname)) return new Response('forbidden', { status: 403 });
+
+    /* 热更新：userData 里覆盖目录有同名文件就用它，没有才回落到安装包。
+       只对 src/ 生效，main.js 这些主进程文件永远从包里走。 */
+    let use = target;
+    if (rel.startsWith('src/')) {
+      const over = path.join(updater.codeDir(dataRoot()), rel);
+      if (over.startsWith(updater.codeDir(dataRoot())) && fs.existsSync(over)) use = over;
+    }
+    if (!use.startsWith(__dirname) && !use.startsWith(updater.codeDir(dataRoot()))) {
+      return new Response('forbidden', { status: 403 });
+    }
     try {
-      return await net.fetch(pathToFileURL(target).toString());
+      return await net.fetch(pathToFileURL(use).toString());
     } catch (e) {
       return new Response('not found: ' + rel, { status: 404 });
     }
@@ -429,6 +440,77 @@ ipcMain.handle('app:info', () => ({
   version: app.getVersion(),
   dataDir: dataRoot()
 }));
+
+/* ---------------- IPC：界面层热更新 ---------------- */
+function updOpts(extra) {
+  return Object.assign({
+    root: dataRoot(),
+    appDir: __dirname,
+    base: (extra && extra.base) || process.env.INKBOARD_UPDATE_BASE || updater.DEFAULT_BASE
+  }, extra || {});
+}
+
+ipcMain.handle('update:state', () => {
+  const st = updater.readState(dataRoot());
+  return {
+    shell: app.getVersion(),
+    code: st.version,
+    codeAt: st.at,
+    codeCount: st.count,
+    active: updater.active(dataRoot()),
+    base: updater.DEFAULT_BASE
+  };
+});
+
+ipcMain.handle('update:check', async (_e, arg) => {
+  try {
+    const plan = await updater.check(updOpts(arg));
+    return {
+      ok: true,
+      version: plan.version,
+      shell: plan.shell,
+      builtAt: plan.builtAt,
+      total: plan.total,
+      changed: plan.changed.map((c) => c.rel),
+      bytes: plan.bytes,
+      applied: plan.applied,
+      upToDate: plan.upToDate
+    };
+  } catch (e) {
+    return { ok: false, msg: String((e && e.message) || e) };
+  }
+});
+
+ipcMain.handle('update:apply', async (_e, arg) => {
+  try {
+    const opts = updOpts(arg);
+    const plan = await updater.check(opts);
+    if (!plan.changed.length) {
+      await updater.apply(opts, plan);
+      return { ok: true, written: 0, bytes: 0, version: plan.version, msg: '已经是最新代码' };
+    }
+    const r = await updater.apply(opts, plan);
+    return { ok: true, written: r.written, bytes: r.bytes, version: plan.version };
+  } catch (e) {
+    return { ok: false, msg: String((e && e.message) || e) };
+  }
+});
+
+ipcMain.handle('update:reset', async () => {
+  try {
+    await updater.reset(dataRoot());
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, msg: String((e && e.message) || e) };
+  }
+});
+
+/* 更新完要重启：保住文档（渲染层会先 flush 一次），然后 relaunch */
+ipcMain.handle('update:restart', () => {
+  try { win.webContents.send('app:flush'); } catch (_) { }
+  setTimeout(() => { app.relaunch(); app.exit(0); }, 700);
+  return { ok: true };
+});
 
 ipcMain.handle('storage:save', async (_e, payload) => {
   await ensureDirs();

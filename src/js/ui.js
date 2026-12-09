@@ -2295,4 +2295,133 @@ window.IB = window.IB || {};
       case 'toggle-strip': UI.toggleStrip(); break;
     }
   };
+  /* ================= 软件更新：界面层热更新 ================= */
+  const UPD_KEY = 'inkboard.update';
+  let updPlan = null;
+  let updReady = false;   // 已经下载完，等重启
+
+  function updPref() {
+    try { return Object.assign({ auto: true }, JSON.parse(localStorage.getItem(UPD_KEY) || '{}')); }
+    catch (_) { return { auto: true }; }
+  }
+  function updSavePref(p) {
+    try { localStorage.setItem(UPD_KEY, JSON.stringify(p)); } catch (_) { }
+  }
+  function updSay(msg, cls) {
+    const el = $('#updStatus');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('ok', 'bad');
+    if (cls) el.classList.add(cls);
+  }
+  function fmtSize(n) {
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+  function cmpVer(a, b) {
+    const pa = String(a || '0').split('.').map(Number);
+    const pb = String(b || '0').split('.').map(Number);
+    for (let i = 0; i < 3; i++) {
+      const x = pa[i] || 0, y = pb[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  UI.paintUpdate = async function () {
+    const b = window.inkboard;
+    if (!b || !b.updateState) { updSay('浏览器模式没有安装包，热更新用不上', ''); return null; }
+    let s = null;
+    try { s = await b.updateState(); } catch (_) { }
+    if (!s) return null;
+    const elShell = $('#updShell');
+    const elCode = $('#updCode');
+    if (elShell) elShell.textContent = 'v' + s.shell;
+    if (elCode) {
+      elCode.textContent = s.code ? 'v' + s.code : '跟随安装包';
+      elCode.classList.toggle('newer', !!s.code && cmpVer(s.code, s.shell) !== 0);
+    }
+    const cb = $('#updAuto');
+    if (cb) cb.checked = !!updPref().auto;
+    return s;
+  };
+
+  UI.checkUpdate = async function (quiet) {
+    const b = window.inkboard;
+    if (!b || !b.updateCheck) return null;
+    if (!quiet) updSay('正在检查…', '');
+    let r = null;
+    try { r = await b.updateCheck({}); } catch (e) { r = { ok: false, msg: String(e.message || e) }; }
+    if (!r || !r.ok) { updSay('检查失败：' + ((r && r.msg) || '原因不明'), 'bad'); return null; }
+    updPlan = r;
+    const st = await UI.paintUpdate();
+    const shellNewer = !!(st && r.shell && cmpVer(r.shell, st.shell) > 0);
+    if (!r.changed.length) {
+      updSay('已是最新界面代码' + (r.applied ? '（v' + r.applied + '）' : ''), 'ok');
+      if (updReady) updReady = false;
+      const btn = $('#btnUpdApply'); if (btn) btn.textContent = '下载并更新';
+      return r;
+    }
+    updSay('有 ' + r.changed.length + ' 个文件可更新，约 ' + fmtSize(r.bytes) +
+      (shellNewer ? '；这一版同时改了主程序，界面可以先更，主程序建议装新包' : ''), shellNewer ? 'bad' : '');
+    return r;
+  };
+
+  UI.applyUpdate = async function () {
+    const b = window.inkboard;
+    if (!b || !b.updateApply) return;
+    if (updReady) { b.updateRestart(); return; }
+    const btn = $('#btnUpdApply');
+    if (btn) btn.disabled = true;
+    updSay('正在下载改动过的文件…', '');
+    let r = null;
+    try { r = await b.updateApply({}); } catch (e) { r = { ok: false, msg: String(e.message || e) }; }
+    if (btn) btn.disabled = false;
+    if (!r || !r.ok) { updSay('更新失败：' + ((r && r.msg) || '原因不明'), 'bad'); return; }
+    await UI.paintUpdate();
+    if (!r.written) { updSay('已经是最新界面代码了', 'ok'); return; }
+    updReady = true;
+    if (btn) btn.textContent = '重启并生效';
+    updSay('已写入 ' + r.written + ' 个文件（' + fmtSize(r.bytes) + '），点「重启并生效」', 'ok');
+  };
+
+  UI.resetUpdate = async function () {
+    const b = window.inkboard;
+    if (!b || !b.updateReset) return;
+    await b.updateReset();
+    await UI.paintUpdate();
+    updSay('已清掉热更新的文件，重启后回到安装包自带的版本', 'ok');
+  };
+
+  function initUpdateUI() {
+    const b = window.inkboard;
+    if (!b || !b.updateState) return;
+    UI.paintUpdate();
+    const p = updPref();
+    if (p.auto) setTimeout(function () { UI.checkUpdate(true); }, 3500);
+
+    const onCheck = $('#btnUpdCheck');
+    if (onCheck) onCheck.addEventListener('click', function () { UI.checkUpdate(false); });
+    const onApply = $('#btnUpdApply');
+    if (onApply) onApply.addEventListener('click', function () { UI.applyUpdate(); });
+    const onReset = $('#btnUpdReset');
+    if (onReset) {
+      onReset.addEventListener('click', function () {
+        if (!confirm('清掉已下载的界面代码，回到安装包自带的那一版？')) return;
+        UI.resetUpdate();
+      });
+    }
+    const onAuto = $('#updAuto');
+    if (onAuto) {
+      onAuto.addEventListener('change', function () {
+        const next = updPref();
+        next.auto = !!onAuto.checked;
+        updSavePref(next);
+      });
+    }
+  }
+
+  initUpdateUI();
+
 })(window.IB);

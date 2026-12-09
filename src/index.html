@@ -373,6 +373,21 @@
               </div>
               <p class="hint" id="syncStatus">未配置 · 笔记始终以本机为准，同步只是多一份备份和跨设备带回</p>
             </div>
+            <h3 style="margin-top:18px">软件更新</h3>
+            <p class="hint" style="margin:-4px 0 8px">界面是纯 HTML/JS/CSS，热更新只下改动过的文件，不用为一行样式重下一百多兆的安装包。</p>
+            <div class="sync-box">
+              <div class="upd-line">
+                <span>安装包 <b id="updShell">—</b></span>
+                <span>界面代码 <b id="updCode">—</b></span>
+              </div>
+              <div class="row-btns wrap">
+                <button class="ghost-btn sm" id="btnUpdCheck">检查</button>
+                <button class="ghost-btn sm primary" id="btnUpdApply">下载并更新</button>
+                <button class="ghost-btn sm" id="btnUpdReset">回滚</button>
+              </div>
+              <label class="switch-line"><input type="checkbox" id="updAuto" checked /><span>启动时检查（只拉清单，不下载）</span></label>
+              <p class="hint" id="updStatus">—</p>
+            </div>
             <p class="hint" id="statLine">—</p>
           </section>
         </div>
