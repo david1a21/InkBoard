@@ -246,7 +246,7 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.6.0</span>
+    <span class="ver">v1.7.0</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
     <a class="link" href="#shots">界面</a>
@@ -362,6 +362,23 @@
       </div>
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v3h16v-3"/></svg></div>
+      <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M4 9h16"/><path d="M9 9v10"/></svg></div>
+        <h3>学习型模板库</h3>
+        <p>除了空白、单行、方格、点阵、坐标系，还有<b>康奈尔笔记</b>（线索栏 + 总结栏）、<b>错题本</b>（题号 / 作答 / 订正三栏）、<b>单词本</b>、<b>五线谱</b>、<b>周课表</b>。换模板只影响底纹，笔迹一个点都不动。</p>
+      </div>
+      <div class="card">
+        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18v8H3z"/><path d="M6 8v8M18 8v8"/></svg></div>
+        <h3>胶带 · 盖住答案自测</h3>
+        <p>拖出一块胶带盖住答案，默写完点一下掀开对答案，再点一下盖回去。胶带能拖动、能整页清掉，跟着笔记一起存盘。</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></div>
+        <h3>书签与全文查找</h3>
+        <p>重要页打书签，缩略图上亮一个点，书签列表一点就到。查找覆盖所有文字对象、页标题和书签；手写笔迹不做 OCR——本地没有 OCR 引擎，宁可明说也不给假结果。</p>
+      </div>
+      <div class="card">
+        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v3h16v-3"/></svg></div>
         <h3>导出 PDF / PNG / PPTX / Word</h3>
         <p>当前页或全部页，一键出 PDF / PNG / <b>PPTX</b> / <b>Word</b>。PPTX 分「按纸张比例」与「16:9 放映」两种；Word 分「页面版」（整页图，笔迹原样）与「文字版」（真文字，打开还能继续改）。全部由内建写出器生成，不装任何外部工具。</p>
       </div>
@@ -427,6 +444,14 @@
       <figure>
         <img src="./media/zen.jpg" alt="全屏沉浸模式" loading="lazy" />
         <figcaption>全屏后 UI 让位给纸面，左侧画笔条保留，右下角一键退出。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/study.jpg" alt="错题本模板与胶带" loading="lazy" />
+        <figcaption>错题本模板（题号 / 作答 / 订正三栏）＋胶带：把答案盖住自己默，点一下掀开对答案。</figcaption>
+      </figure>
+      <figure>
+        <img src="./media/find.jpg" alt="查找与书签面板" loading="lazy" />
+        <figcaption>侧栏「资料」里能全文查找文字、加书签、一键清掉本页胶带。</figcaption>
       </figure>
     </div>
   </div>
@@ -512,13 +537,13 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.6.0-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.6.0-mac-x64.zip</code>（Intel）<br />
+      文件名：<code>InkBoard-1.7.0-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.7.0-mac-x64.zip</code>（Intel）<br />
       解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
       若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      手机端：<code>InkBoard-1.6.0-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
-      iOS 给的是<code>InkBoard-1.6.0-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
+      手机端：<code>InkBoard-1.7.0-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
+      iOS 给的是<code>InkBoard-1.7.0-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
       你可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签一次，7 天续签。
     </p>
   </div>

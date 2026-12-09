@@ -199,6 +199,7 @@ window.IB = window.IB || {};
       return;
     }
     if (T.effectiveTool() === 'lasso') { startLasso(e); return; }
+    if (T.effectiveTool() === 'tape') { startTape(e); return; }
 
     // 已有选择时，先判断是否在拖选择
     if (selection) {
@@ -245,6 +246,7 @@ window.IB = window.IB || {};
       else addLassoPoint(e);
       return;
     }
+    if (mode === 'tape') { dragTape(e); return; }
     if (mode === 'move' || mode === 'scale') { handleSelectionDrag(e); return; }
     if (mode === 'textmove') { handleTextDrag(e); return; }
     if (mode === null) updateHover(e);
@@ -256,6 +258,7 @@ window.IB = window.IB || {};
     if (mode === 'draw') finishStroke();
     else if (mode === 'erase') finishErase();
     else if (mode === 'lasso') finishLasso();
+    else if (mode === 'tape') finishTape(e);
     else if (mode === 'move' || mode === 'scale') finishSelectionDrag();
     else if (mode === 'textmove') finishTextDrag();
     mode = null;
@@ -597,6 +600,104 @@ window.IB = window.IB || {};
   }
 
   /* ---------------- 套索 ---------------- */
+  /* ---------------- 胶带（盖住答案自测） ---------------- */
+  let tapeState = null;
+
+  function curPage() {
+    const d = IB.doc.doc;
+    return d && d.pages ? d.pages[IB.doc.pageIndex] : null;
+  }
+
+  function tapeAt(page, p) {
+    const list = page.tapes || [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const t = list[i];
+      if (p.x >= t.x - 3 && p.x <= t.x + t.w + 3 && p.y >= t.y - 3 && p.y <= t.y + t.h + 3) return t;
+    }
+    return null;
+  }
+
+  function startTape(e) {
+    if (!canWrite()) return;
+    const page = curPage();
+    if (!page) return;
+    const p = docPos(e);
+    if (!page.tapes) page.tapes = [];
+    const hit = tapeAt(page, p);
+    pointerId = e.pointerId;
+    try { stage.setPointerCapture && stage.setPointerCapture(pointerId); } catch (_) { }
+    if (hit) {
+      // 按住已有胶带：轻点=掀开/盖回，拖动=把它挪走
+      tapeState = { mode: 'move', tape: hit, start: p, ox: hit.x, oy: hit.y, moved: 0 };
+    } else {
+      const t = { id: IB.util.uid('tp'), x: p.x, y: p.y, w: 0, h: 0, hidden: false };
+      page.tapes.push(t);
+      tapeState = { mode: 'new', tape: t, start: p, moved: 0 };
+    }
+    mode = 'tape';
+  }
+
+  function dragTape(e) {
+    if (!tapeState) return;
+    const page = curPage();
+    if (!page) return;
+    const p = docPos(e);
+    const dx = p.x - tapeState.start.x, dy = p.y - tapeState.start.y;
+    tapeState.moved = Math.max(tapeState.moved, Math.abs(dx) + Math.abs(dy));
+    if (tapeState.mode === 'new') {
+      const t = tapeState.tape;
+      t.x = Math.min(p.x, tapeState.start.x);
+      t.y = Math.min(p.y, tapeState.start.y);
+      t.w = Math.abs(dx);
+      t.h = Math.abs(dy);
+    } else if (tapeState.moved > 6) {
+      const t = tapeState.tape;
+      t.x = tapeState.ox + dx;
+      t.y = tapeState.oy + dy;
+    }
+    IB.render.invalidate();
+  }
+
+  function finishTape(e) {
+    const page = curPage();
+    const st = tapeState;
+    tapeState = null;
+    if (!page || !st) return;
+    let dirty = false;
+    if (st.mode === 'new') {
+      const t = st.tape;
+      if (t.w < 8 || t.h < 6) {
+        page.tapes = page.tapes.filter(function (x) { return x !== t; });
+        IB.ui && IB.ui.toast && IB.ui.toast('胶带太小了，拖出来一块区域', 2200);
+      } else {
+        dirty = true;
+        IB.ui && IB.ui.toast && IB.ui.toast('贴好了，点一下可以掀开/盖回', 2600);
+      }
+    } else if (st.moved <= 6) {
+      st.tape.hidden = !st.tape.hidden;
+      dirty = true;
+    } else {
+      dirty = true;
+    }
+    if (dirty) {
+      IB.doc.touch();
+      IB.doc.emit('change', { reason: 'tape' });
+      IB.render.invalidate();
+    }
+  }
+
+  /* 删除当前页所有胶带（面板里那个「清掉胶带」用） */
+  T.clearTapes = function () {
+    const page = curPage();
+    if (!page || !page.tapes || !page.tapes.length) return 0;
+    const n = page.tapes.length;
+    page.tapes = [];
+    IB.doc.touch();
+    IB.doc.emit('change', { reason: 'tape' });
+    IB.render.invalidate();
+    return n;
+  };
+
   function startLasso(e) {
     pointerId = e.pointerId;
     mode = 'lasso';

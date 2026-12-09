@@ -204,10 +204,18 @@ window.IB = window.IB || {};
         if (!p.texts[lid] || !p.texts[lid].length) return;
         textOut[lid] = p.texts[lid].map(IB.text.clean);
       });
-      return { id: p.id, w: p.w, h: p.h, template: p.template, bg: p.bg || null, ink: inkOut, texts: textOut };
+      const out = { id: p.id, w: p.w, h: p.h, template: p.template, bg: p.bg || null, ink: inkOut, texts: textOut };
+      if (p.tapes && p.tapes.length) {
+        out.tapes = p.tapes.map(function (t) {
+          return { id: t.id, x: Math.round(t.x * 10) / 10, y: Math.round(t.y * 10) / 10, w: Math.round(t.w * 10) / 10, h: Math.round(t.h * 10) / 10, hidden: t.hidden ? 1 : 0 };
+        });
+      }
+      if (p.bookmark) out.bookmark = 1;
+      if (p.title) out.title = p.title;
+      return out;
     });
     return {
-      v: 16,
+      v: 17,
       app: 'InkBoard',
       id: d.id,
       title: d.title,
@@ -248,6 +256,7 @@ window.IB = window.IB || {};
       }
       d.v = 16;
     }
+    if (d.v < 17) { d.v = 17; }
     if (!d.layers.length) d.layers = defaultLayers();
     d.pages = (data.pages || []).map(function (p) {
       const page = {
@@ -258,7 +267,11 @@ window.IB = window.IB || {};
         template: p.template || d.paper.template || 'blank',
         bg: p.bg || null,
         ink: {},
-        texts: {}
+        texts: {},
+        tapes: (p.tapes || []).map(function (t) {
+          return { id: t.id || U.uid('tp'), x: t.x, y: t.y, w: t.w, h: t.h, hidden: !!t.hidden };
+        }),
+        bookmark: !!p.bookmark
       };
       Object.keys(p.ink || {}).forEach(function (lid) {
         page.ink[lid] = (p.ink[lid] || []).map(ink.fromClean);
@@ -291,7 +304,7 @@ window.IB = window.IB || {};
   }
 
   function newPage(d) {
-    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {}, texts: {} };
+    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {}, texts: {}, tapes: [], bookmark: false };
     d.layers.forEach(function (l) { page.ink[l.id] = []; page.texts[l.id] = []; });
     return page;
   }
@@ -300,7 +313,7 @@ window.IB = window.IB || {};
   D.create = function (opts) {
     opts = opts || {};
     const d = {
-      v: 16,
+      v: 17,
       id: U.uid('doc'),
       title: opts.title || '未命名笔记',
       createdAt: Date.now(),

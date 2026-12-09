@@ -242,6 +242,106 @@ window.IB = window.IB || {};
           ctx.fill();
         }
       }
+    } else if (tpl === 'cornell') {
+      /* 康奈尔笔记：顶部标题行 + 左侧线索栏 + 底部总结栏，学习场景的经典版式 */
+      const mx = p.showMargin ? Math.max(24, Math.min(p.margin || 96, rect.w * 0.4)) : rect.w * 0.26;
+      const topH = Math.max(56, rect.h * 0.09);
+      const botY = rect.y + rect.h - Math.max(90, rect.h * 0.16);
+      ctx.beginPath();
+      for (let y = rect.y + topH + spacing; y < botY - 4; y += spacing) {
+        ctx.moveTo(rect.x + mx + 10, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w - 10, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200,146,90,0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(rect.x + 10, Math.round(rect.y + topH) + 0.5);
+      ctx.lineTo(rect.x + rect.w - 10, Math.round(rect.y + topH) + 0.5);
+      ctx.moveTo(Math.round(rect.x + mx) + 0.5, rect.y + 10);
+      ctx.lineTo(Math.round(rect.x + mx) + 0.5, rect.y + rect.h - 10);
+      ctx.moveTo(rect.x + 10, Math.round(botY) + 0.5);
+      ctx.lineTo(rect.x + rect.w - 10, Math.round(botY) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+    } else if (tpl === 'exam') {
+      /* 错题本：左侧题号窄栏 + 中间作答区 + 右侧订正栏 */
+      const c1 = rect.x + rect.w * 0.12;
+      const c2 = rect.x + rect.w * 0.62;
+      ctx.beginPath();
+      for (let y = rect.y + spacing; y < rect.y + rect.h - 1; y += spacing) {
+        ctx.moveTo(rect.x + 8, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w - 8, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200,146,90,0.5)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(c1) + 0.5, rect.y + 8);
+      ctx.lineTo(Math.round(c1) + 0.5, rect.y + rect.h - 8);
+      ctx.moveTo(Math.round(c2) + 0.5, rect.y + 8);
+      ctx.lineTo(Math.round(c2) + 0.5, rect.y + rect.h - 8);
+      ctx.stroke();
+      ctx.restore();
+    } else if (tpl === 'music') {
+      /* 五线谱：每组五条线，组间留出写歌词/和弦的空间 */
+      const groupH = Math.max(26, spacing * 0.9);
+      const gap = groupH * 2.4;
+      ctx.strokeStyle = 'rgba(150,158,172,0.62)';
+      ctx.lineWidth = 1;
+      for (let gy = rect.y + gap; gy + groupH * 4 < rect.y + rect.h; gy += gap + groupH * 4.6) {
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const y = Math.round(gy + i * groupH) + 0.5;
+          ctx.moveTo(rect.x + 28, y);
+          ctx.lineTo(rect.x + rect.w - 28, y);
+        }
+        ctx.stroke();
+      }
+    } else if (tpl === 'schedule') {
+      /* 周课表：7 列表格 + 横向行线，开学第一页就能用 */
+      const cols = 7;
+      const top = rect.y + Math.max(52, spacing * 1.3);
+      const left = rect.x + 34;
+      const cw = (rect.w - 68) / cols;
+      ctx.beginPath();
+      for (let i = 0; i <= cols; i++) {
+        const x = Math.round(left + i * cw) + 0.5;
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, rect.y + rect.h - 20);
+      }
+      for (let y = top; y < rect.y + rect.h - 18; y += spacing * 1.7) {
+        ctx.moveTo(left, Math.round(y) + 0.5);
+        ctx.lineTo(left + cw * cols, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200,146,90,0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(left, Math.round(top) + 0.5);
+      ctx.lineTo(left + cw * cols, Math.round(top) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+    } else if (tpl === 'vocab') {
+      /* 单词本：中间一条竖向分隔，左写词右写义，行距固定适合背诵打卡 */
+      const mid = rect.x + rect.w * 0.42;
+      ctx.beginPath();
+      for (let y = rect.y + spacing * 1.6; y < rect.y + rect.h - 1; y += spacing * 1.1) {
+        ctx.moveTo(rect.x + 24, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w - 24, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200,146,90,0.5)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(mid) + 0.5, rect.y + 16);
+      ctx.lineTo(Math.round(mid) + 0.5, rect.y + rect.h - 16);
+      ctx.stroke();
+      ctx.restore();
     } else if (tpl === 'axis') {
       ctx.strokeStyle = 'rgba(120,130,150,0.28)';
       ctx.lineWidth = 1;
@@ -510,6 +610,39 @@ window.IB = window.IB || {};
     };
   }
 
+  /* 胶带：盖在笔迹之上的一块「可掀开的条」。手写自测的标准玩法——
+     把答案盖住，自己默完之后点一下掀开对答案。 */
+  function drawTapes(ctx, rects) {
+    const s = R.view.scale;
+    if (s <= 0) return;
+    for (let i = 0; i < rects.length; i++) {
+      const rect = rects[i];
+      const tapes = rect.page.tapes;
+      if (!tapes || !tapes.length) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(rect.x, rect.y, rect.w, rect.h);
+      ctx.clip();
+      for (let j = 0; j < tapes.length; j++) {
+        const t = tapes[j];
+        if (t.hidden) continue;
+        const x = rect.x + t.x, y = rect.y + t.y;
+        // 底：暖一点的纸胶带色，边缘留一点毛边感（两条淡边线）
+        ctx.fillStyle = 'rgba(226,199,154,0.96)';
+        ctx.fillRect(x, y, t.w, t.h);
+        ctx.fillStyle = 'rgba(255,250,235,0.55)';
+        ctx.fillRect(x, y, t.w, Math.max(1, t.h * 0.16));
+        ctx.fillStyle = 'rgba(150,116,74,0.18)';
+        ctx.fillRect(x, y + t.h - Math.max(1, t.h * 0.14), t.w, Math.max(1, t.h * 0.14));
+        ctx.strokeStyle = 'rgba(160,126,84,0.45)';
+        ctx.lineWidth = 1 / s;
+        ctx.strokeRect(x + 0.5 / s, y + 0.5 / s, t.w - 1 / s, t.h - 1 / s);
+      }
+      ctx.restore();
+    }
+  }
+  R.drawTapes = drawTapes;
+
   /* 只画笔迹与文字（纸张已经躺在静态层里） */
   function paintInk(ctx, rects, viewRect) {
     const s = R.view.scale, dpr = R.dpr;
@@ -566,6 +699,7 @@ window.IB = window.IB || {};
         ctx.restore();
       }
     }
+    drawTapes(ctx, rects);
   }
 
   function paintAll(rects, viewRect) {

@@ -698,6 +698,16 @@ window.IB = window.IB || {};
     $('#btnOpenDoc').addEventListener('click', openDoc);
     $('#btnImportPdf').addEventListener('click', importPdf);
     if ($('#btnImportWord')) $('#btnImportWord').addEventListener('click', importDocx);
+    if ($('#findInput')) {
+      $('#findInput').addEventListener('input', function () { UI.renderFind(); });
+    }
+    if ($('#btnBookmark')) $('#btnBookmark').addEventListener('click', toggleBookmark);
+    if ($('#btnBookmarks')) $('#btnBookmarks').addEventListener('click', listBookmarks);
+    if ($('#btnTapeClear')) $('#btnTapeClear').addEventListener('click', function () {
+      const n = IB.tools.clearTapes ? IB.tools.clearTapes() : 0;
+      UI.toast(n ? '清掉了 ' + n + ' 条胶带' : '这一页没有胶带', 2200);
+      UI.renderPages();
+    });
     $('#modalClose').addEventListener('click', closeModal);
     $('#modalMask').addEventListener('click', function (e) { if (e.target.id === 'modalMask') closeModal(); });
   }
@@ -1175,6 +1185,86 @@ window.IB = window.IB || {};
     return (dt.getMonth() + 1) + '月' + dt.getDate() + '日';
   }
 
+  /* ---------------- 全文查找 / 书签（v1.7） ---------------- */
+  /* 只搜「文字对象 + 页标题 + 书签」，不做手写 OCR —— 本地没有任何 OCR 引擎，
+     假装能做只会给出错误结果。手写部分靠胶带自测和缩略图找。 */
+  UI.searchDoc = function (q) {
+    const out = [];
+    const doc = IB.doc.doc;
+    if (!doc || !q) return out;
+    const needle = q.toLowerCase();
+    doc.pages.forEach(function (p, i) {
+      const hit = { index: i, title: '', lines: [], bookmark: !!p.bookmark };
+      if (p.title && p.title.toLowerCase().indexOf(needle) >= 0) hit.title = p.title;
+      doc.layers.forEach(function (l) {
+        (p.texts && p.texts[l.id] || []).forEach(function (t) {
+          const txt = String(t.text || '');
+          if (txt.toLowerCase().indexOf(needle) >= 0) {
+            const at = txt.toLowerCase().indexOf(needle);
+            hit.lines.push(txt.slice(Math.max(0, at - 12), at + needle.length + 26).replace(/\n/g, ' '));
+          }
+        });
+      });
+      if (hit.title || hit.lines.length) out.push(hit);
+    });
+    return out;
+  };
+
+  function markHtml(text, q) {
+    const esc = escapeHtml(text);
+    if (!q) return esc;
+    const safeQ = escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return esc.replace(new RegExp(safeQ, 'gi'), function (m) { return '<em>' + m + '</em>'; });
+  }
+
+  UI.renderFind = function () {
+    const box = $('#findList');
+    if (!box) return;
+    const input = $('#findInput');
+    const q = input ? input.value.trim() : '';
+    box.innerHTML = '';
+    if (!q) return;
+    const hits = UI.searchDoc(q);
+    if (!hits.length) {
+      box.innerHTML = '<p class="hint" style="padding:6px 2px">没找到包含「' + escapeHtml(q) + '」的文字。手写笔迹不会进搜索结果。</p>';
+      return;
+    }
+    hits.slice(0, 40).forEach(function (h) {
+      const row = document.createElement('button');
+      row.className = 'find-row';
+      const label = h.title ? markHtml(h.title, q) : markHtml(h.lines[0] || '', q);
+      row.innerHTML = '<b>' + (h.index + 1) + '</b><span>' + label + '</span>';
+      row.addEventListener('click', function () { goPage(h.index); });
+      box.appendChild(row);
+    });
+  };
+
+  function toggleBookmark() {
+    const page = IB.doc.doc.pages[IB.doc.pageIndex];
+    if (!page) return;
+    page.bookmark = !page.bookmark;
+    IB.doc.touch();
+    IB.doc.emit('change', { reason: 'bookmark' });
+    UI.renderPages();
+    UI.toast(page.bookmark ? '已加书签（第 ' + (IB.doc.pageIndex + 1) + ' 页）' : '已取消书签', 2200);
+  }
+
+  function listBookmarks() {
+    const doc = IB.doc.doc;
+    const rows = [];
+    doc.pages.forEach(function (p, i) { if (p.bookmark) rows.push({ i: i, t: p.title }); });
+    if (!rows.length) { UI.toast('还没有书签。翻到想记的页，点「书签本页」', 3000); return; }
+    openModal('书签', '<p>共 ' + rows.length + ' 个书签，点一行跳过去：</p>' +
+      '<div class="find-list" style="max-height:340px">' +
+      rows.map(function (r) {
+        return '<button class="find-row" data-goto="' + r.i + '"><b>' + (r.i + 1) + '</b><span>' +
+          escapeHtml(r.t || '第 ' + (r.i + 1) + ' 页') + '</span></button>';
+      }).join('') + '</div>');
+    $$('#modalBody [data-goto]').forEach(function (b) {
+      b.onclick = function () { closeModal(); goPage(parseInt(b.dataset.goto, 10)); };
+    });
+  }
+
   UI.renderPages = function () {
     const box = $('#pageList');
     if (!box) return;
@@ -1187,6 +1277,7 @@ window.IB = window.IB || {};
       card.dataset.idx = i;
       card.title = (p.title || '第 ' + (i + 1) + ' 页') + '（双击改名）';
       card.innerHTML = '<img alt="" />' +
+        (p.bookmark ? '<span class="pc-mark" title="这一页有书签"></span>' : '') +
         (p.title ? '<span class="pc-title">' + escapeHtml(p.title) + '</span>' : '') +
         '<span class="pc-num">' + (i + 1) + '</span>' +
         (doc.pages.length > 1 ? '<span class="pc-del" title="删除本页">×</span>' : '');
@@ -1691,6 +1782,7 @@ window.IB = window.IB || {};
       else if (k === 'l') { IB.tools.setTool('lasso'); }
       else if (k === 'v') { IB.tools.setTool('pan'); }
       else if (k === 't') { IB.tools.setTool('text'); }
+      else if (k === 'g') { IB.tools.setTool('tape'); }
       else if (k === 'x') {
         const list = IB.tools.INK_TOOLS;
         const cur = list.indexOf(IB.tools.isInkTool(IB.tools.effectiveTool()) ? IB.tools.effectiveTool() : 'pen');

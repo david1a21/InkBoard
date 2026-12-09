@@ -709,6 +709,51 @@ IB.__ft.stepV13 = async function () {
     ok2('没配置地址时同步直接返回提示（不崩）', r0.ok === false && !!r0.msg);
     IB.cloud.save({ url: '', username: '', password: '', enabled: false });
     ok2('清空配置后回到未启用', IB.cloud.cfg().enabled === false);
+
+    // ⑤ v1.7：模板库 / 胶带 / 书签 / 查找
+    IB.doc.setPageTemplate(0, 'cornell');
+    ok2('康奈尔模板能设置到页面', IB.doc.doc.pages[0].template === 'cornell', IB.doc.doc.pages[0].template);
+    IB.doc.setPageTemplate(0, 'exam');
+    ok2('错题本模板能设置到页面', IB.doc.doc.pages[0].template === 'exam');
+
+    const pg0 = IB.doc.doc.pages[0];
+    pg0.tapes = [];
+    IB.tools.setTool('tape');
+    IB.render.layout();
+    IB.render.setView(1, 0, 0);
+    await H.wait(120);
+    const baseEl = document.getElementById('base');
+    const BR = baseEl.getBoundingClientRect();
+    const pfire = function (type, x, y) {
+      baseEl.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, composed: true,
+        clientX: BR.left + x, clientY: BR.top + y,
+        pointerId: 9, pointerType: 'mouse', isPrimary: true,
+        button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.5
+      }));
+    };
+    pfire('pointerdown', 260, 300); pfire('pointermove', 420, 380); pfire('pointerup', 420, 380);
+    ok2('胶带能拖出一块区域', pg0.tapes.length === 1 && pg0.tapes[0].w > 100,
+      pg0.tapes[0] ? { w: Math.round(pg0.tapes[0].w), h: Math.round(pg0.tapes[0].h) } : null);
+    pfire('pointerdown', 340, 340); pfire('pointerup', 340, 340);
+    ok2('点一下胶带能掀开（自测看答案）', pg0.tapes[0] && pg0.tapes[0].hidden === true);
+    pfire('pointerdown', 340, 340); pfire('pointerup', 340, 340);
+    ok2('再点一下能盖回去', pg0.tapes[0] && pg0.tapes[0].hidden === false);
+    ok2('清掉胶带可用', IB.tools.clearTapes() === 1 && pg0.tapes.length === 0);
+
+    IB.doc.addText(0, IB.doc.activeLayerId, IB.text.create({ x: 140, y: 200, w: 600, text: 'v17 查找用的文字 abc', size: 28 }));
+    const found = IB.ui.searchDoc('abc');
+    ok2('全文查找能搜到文字对象', found.length === 1 && found[0].lines.length > 0, { hits: found.length });
+    ok2('查不到时返回空结果', IB.ui.searchDoc('zzz-not-here').length === 0);
+
+    /* hydrate 会把当前文档整个换掉（D.doc = d），所以存盘往返这一组放到最后测，
+       免得后面的断言还拿着旧文档的引用。 */
+    pg0.tapes = [{ id: 'rt', x: 20, y: 20, w: 240, h: 60, hidden: 0 }];
+    pg0.bookmark = true;
+    const round = IB.doc.hydrate(IB.doc.serialize());
+    ok2('胶带能存盘并读回', round.pages[0].tapes.length === 1 && round.pages[0].tapes[0].w === 240);
+    ok2('书签能存盘并读回', round.pages[0].bookmark === true);
+    IB.tools.setTool('pen');
   } catch (e) {
     V.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
   }

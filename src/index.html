@@ -89,6 +89,9 @@
         <button class="tool" data-tool="lasso" title="套索 · L">
           <svg viewBox="0 0 24 24"><path d="M12 4c4.4 0 8 2.5 8 5.6 0 3-3.6 5.4-8 5.4-1 0-2-.1-2.9-.4C7.6 16.7 6 18.4 4.6 19.4c.3-1.6.4-3.1.4-4.6C4.4 13.6 4 12.1 4 9.6 4 6.5 7.6 4 12 4z"/></svg>
         </button>
+        <button class="tool" data-tool="tape" title="胶带（盖住答案自测）· G">
+          <svg viewBox="0 0 24 24"><path d="M3 8h18v8H3z"/><path d="M6 8v8M18 8v8"/><path d="M3 11h18"/></svg>
+        </button>
         <button class="tool" data-tool="pan" title="平移 · 空格">
           <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg>
         </button>
@@ -245,6 +248,11 @@
               <button data-tpl="grid" class="tpl"><i class="tpl-grid"></i><span>方格</span></button>
               <button data-tpl="dot" class="tpl"><i class="tpl-dot"></i><span>点阵</span></button>
               <button data-tpl="axis" class="tpl"><i class="tpl-axis"></i><span>坐标系</span></button>
+              <button data-tpl="cornell" class="tpl"><i class="tpl-cornell"></i><span>康奈尔</span></button>
+              <button data-tpl="exam" class="tpl"><i class="tpl-exam"></i><span>错题本</span></button>
+              <button data-tpl="vocab" class="tpl"><i class="tpl-vocab"></i><span>单词本</span></button>
+              <button data-tpl="music" class="tpl"><i class="tpl-music"></i><span>五线谱</span></button>
+              <button data-tpl="schedule" class="tpl"><i class="tpl-schedule"></i><span>周课表</span></button>
             </div>
             <div class="field">
               <label><span>行距</span><b id="spacingVal">46</b></label>
@@ -297,6 +305,16 @@
               <button class="ghost-btn sm" id="btnBooks">笔记本与页面（⌘B）</button>
               <button class="ghost-btn sm" id="btnImportPdf">导入 PDF</button>
               <button class="ghost-btn sm" id="btnImportWord">导入 Word</button>
+            </div>
+            <h3 style="margin-top:18px">查找</h3>
+            <div class="find-box">
+              <input id="findInput" type="text" spellcheck="false" placeholder="搜文字、页标题、书签…" />
+              <div class="find-list" id="findList"></div>
+            </div>
+            <div class="row-btns wrap">
+              <button class="ghost-btn sm" id="btnBookmark">书签本页</button>
+              <button class="ghost-btn sm" id="btnBookmarks">书签列表</button>
+              <button class="ghost-btn sm" id="btnTapeClear">清掉本页胶带</button>
             </div>
             <h3 style="margin-top:16px">导出与文件</h3>
             <div class="row-btns wrap">

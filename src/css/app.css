@@ -280,6 +280,36 @@ html, body {
   background-size: 2px 100%, 100% 2px; background-position: center, center;
   background-color: #FBF9F3; border: 1px solid #E3DDCE;
 }
+.tpl-cornell {
+  background-image: linear-gradient(#C8925A, #C8925A), linear-gradient(90deg, #C8925A, #C8925A),
+                    linear-gradient(#C8925A, #C8925A), repeating-linear-gradient(#FBF9F3 0 4px, #DBD5C6 4px 5px);
+  background-size: 100% 1px, 1px 100%, 100% 1px, 100% 100%;
+  background-position: 0 7px, 26% 0, 0 calc(100% - 7px), 0 0;
+  background-repeat: no-repeat; border: 1px solid #E3DDCE;
+}
+.tpl-exam {
+  background-image: linear-gradient(90deg, #C8925A, #C8925A), linear-gradient(90deg, #C8925A, #C8925A),
+                    repeating-linear-gradient(#FBF9F3 0 4px, #DBD5C6 4px 5px);
+  background-size: 1px 100%, 1px 100%, 100% 100%;
+  background-position: 12% 0, 62% 0, 0 0;
+  background-repeat: no-repeat; border: 1px solid #E3DDCE;
+}
+.tpl-vocab {
+  background-image: linear-gradient(90deg, #C8925A, #C8925A), repeating-linear-gradient(#FBF9F3 0 3px, #DBD5C6 3px 4px);
+  background-size: 1px 100%, 100% 100%;
+  background-position: 42% 0, 0 0;
+  background-repeat: no-repeat; border: 1px solid #E3DDCE;
+}
+.tpl-music {
+  background-image: repeating-linear-gradient(#FBF9F3 0 2px, #A8B0BE 2px 3px);
+  background-size: 100% 15px; background-position: 0 5px;
+  background-color: #FBF9F3; border: 1px solid #E3DDCE;
+}
+.tpl-schedule {
+  background-image: repeating-linear-gradient(90deg, #FBF9F3 0 4px, #C8925A 4px 5px),
+                    repeating-linear-gradient(#FBF9F3 0 5px, #DBD5C6 5px 6px);
+  border: 1px solid #E3DDCE;
+}
 .tpl span { font-size: 9.5px; }
 .tpl:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); }
 .tpl.active { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -1293,3 +1323,29 @@ body.writing .icon-btn { transition: none !important; }
   font-size: 10.5px; color: #A79B88; font-variant-numeric: tabular-nums;
 }
 .prog-note { color: #7E7365; }
+
+/* ---- 查找 / 书签（v1.7） ---- */
+.find-box { margin: 0 0 8px; }
+.find-box input {
+  width: 100%; height: 30px; border-radius: 8px; padding: 0 9px;
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  font-size: 12px; outline: none;
+}
+.find-box input:focus { border-color: var(--accent); }
+.find-list { margin-top: 6px; max-height: 190px; overflow: auto; }
+.find-list:empty { display: none; }
+.find-row {
+  display: flex; align-items: baseline; gap: 7px; width: 100%;
+  padding: 6px 7px; border: none; border-radius: 7px; text-align: left;
+  background: transparent; color: #D9D0C2; font-size: 11.5px; cursor: pointer;
+  line-height: 1.45;
+}
+.find-row:hover { background: rgba(200, 146, 90, 0.14); }
+.find-row b { color: var(--accent-2); font-weight: 600; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.find-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #AFA69A; }
+.find-row em { color: var(--accent); font-style: normal; }
+.page-card .pc-mark {
+  position: absolute; top: 3px; left: 3px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(0,0,0,.35);
+  pointer-events: none;
+}
