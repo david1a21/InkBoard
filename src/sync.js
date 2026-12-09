@@ -280,6 +280,11 @@ async function runCF(cfg, localDocs, opts) {
     const r = remoteById.get(String(d.id));
     const localAt = Number(d.updatedAt) || 0;
     if (!r) {
+      /* 远端清单里没这本，两种可能：真没有，或者 —— KV 的 list 索引有几十秒延迟，
+         刚传完的这本还没进清单。所以先按 key 直接探一下（单键读是实时的），
+         探到而且内容一样就当没变，别重复上传一遍。 */
+      const peek = await cfFetch(cfg, 'GET', cfBase(cfg) + '/' + encodeURIComponent(String(d.id) + CF_TAG), null);
+      if (peek.status === 200 && String(peek.text).trim() === String(d.json).trim()) { stats.same++; continue; }
       if (await putDoc(d)) stats.up++;
       continue;
     }

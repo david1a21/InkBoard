@@ -2,10 +2,18 @@ name = "inkboard-sync"
 main = "index.js"
 compatibility_date = "2026-12-01"
 
-# R2 桶：先 `npx wrangler r2 bucket create inkboard-sync`
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "inkboard-sync"
+# ---- 存储：Workers KV（默认，免费版就能用，不需要绑卡）----
+# 已经建好了，id 就是下面这个；换账号的话重新 `wrangler kv namespace create inkboard-sync-kv`
+[[kv_namespaces]]
+binding = "KV"
+id = "7ed88978d2424171b1f0b9e3070489db"
+
+# ---- 存储：R2（可选，要账户绑支付方式才能开）----
+# 想换成 R2 的话把下面两行取消注释、再 `wrangler r2 bucket create inkboard-sync`；
+# 代码优先用 KV，把上面 [[kv_namespaces]] 那三行删掉就轮到 R2。
+# [[r2_buckets]]
+# binding = "BUCKET"
+# bucket_name = "inkboard-sync"
 
 # 口令不要写在文件里，用命令配：
 #   npx wrangler secret put SYNC_TOKEN

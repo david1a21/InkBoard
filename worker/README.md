@@ -1,53 +1,76 @@
-# InkBoard 云同步后端（Cloudflare R2 + Worker）
+# InkBoard 云同步后端（Cloudflare Workers KV）
 
-Cloudflare 没有「笔记同步」这种现成产品，但它有两个正好够用的零件：
+Cloudflare 没有「笔记同步」这种现成产品，但它有两块砖正好能拼出来。这里默认走 **Workers KV**，因为它是唯一**不用绑银行卡**就能用的存储。
 
-- **R2**：对象存储，10GB 存储免费、**出站流量永久免费**、A 类操作 100 万次/月、B 类 1000 万次/月
-- **Workers**：跑一个小函数，免费计划 10 万请求/天
+| 方案 | 免费额度 | 要绑卡吗 | 结论 |
+|---|---|---|---|
+| **Workers KV** | 1GB 存储、10 万读/天、1000 写/天 | **不用** | ✅ 默认用这个 |
+| R2 | 10GB 存储、出站流量免费 | **要**（免费额度也得绑支付方式，不能绕过） | 有卡再考虑 |
+| D1 | 5GB、500 万行读/天 | 不用 | 单行 1MB 装不下大笔记，没选 |
 
-一本笔记就是一个 `.inkboard.json` 对象，读写都走这个 Worker。个人用量远远碰不到免费额度，笔记也只存在你自己的账号里。
+一本笔记就是一个 `.inkboard.json` 键，读写都走这个接口。个人用量（一天同步几次）远远碰不到限额，笔记也只存在你自己的账号里。
 
-## 三步搭好
+## 两种挂法，选一个
 
-前提：Cloudflare 账号里先**启用一次 R2**（Dashboard → R2 → 点 Enable，需要绑卡验证，但免费额度内不扣钱）。
+### A. 挂在 Pages 站点上（推荐，国内能通）
+
+`*.workers.dev` 在中国大陆经常被 DNS 污染（解析到一个完全不相关的 IP，curl 直接超时），`*.pages.dev` 一般能正常访问。所以项目里放了 `functions/api/[[path]].js`，把同一套逻辑挂到 Pages 的 `/api` 下面：
+
+```bash
+# 1. 建 KV（输出里有一行 id，填进 wrangler.toml 的 [[kv_namespaces]]）
+npx wrangler kv namespace create inkboard-sync-kv
+
+# 2. 设口令
+npx wrangler secret put SYNC_TOKEN
+
+# 3. 在 Pages 项目里也配上这个 KV 绑定和 SYNC_TOKEN
+#    （Dashboard → Workers & Pages → 你的项目 → Settings → Functions → KV namespace bindings）
+#    或者用 API：把 deployment_configs.production.kv_namespaces 设成 {"KV":{"namespace_id":"<id>"}}
+
+# 4. 回到项目根目录部署站点，functions/ 会被一起打包
+npx wrangler pages deploy docs --project-name=<你的项目> --branch=main
+```
+
+地址就是站点地址加 `/api`：
+
+```
+https://<你的项目>.pages.dev/api
+```
+
+### B. 单独部署成 Worker
 
 ```bash
 cd worker
-
-# 1. 建桶
-npx wrangler r2 bucket create inkboard-sync
-
-# 2. 设口令（自己随便编一串长的，别用 123456）
-npx wrangler secret put SYNC_TOKEN
-
-# 3. 部署
 npx wrangler deploy
 ```
 
-部署完会得到一个地址，形如：
+得到 `https://inkboard-sync.<你的子域>.workers.dev`。墙内不通就换 A。
 
-```
-https://inkboard-sync.your-name.workers.dev
-```
+## 填进 InkBoard
 
-把这个地址和刚才的 `SYNC_TOKEN` 填进 InkBoard：设置 → 资料 → 云同步 → 切到 **Cloudflare**。
+设置 → 资料 → 云同步 → 切到 **Cloudflare**，填「同步地址」和「同步口令」，先点**测试连接**再点**立即同步**。
 
 ## 接口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/list` | 列出所有笔记对象 |
+| GET | `/list` | 列出所有笔记（`{items:[{key,size,mtime}]}`） |
 | GET | `/<id>.inkboard.json` | 读一本 |
 | PUT | `/<id>.inkboard.json` | 写一本（上限 20MB） |
 | DELETE | `/<id>.inkboard.json` | 删一本 |
 
-所有请求都要带 `Authorization: Bearer <SYNC_TOKEN>`，否则 401。
+所有请求都要带 `Authorization: Bearer <SYNC_TOKEN>`，否则 401。KV 没有文件修改时间，所以写入时把 `mtime` / `size` 塞进了每个键的 metadata。
 
-## 为什么不直接用 KV / D1
+## 两个需要知道的行为
 
-- **KV** 免费只有 1000 次写/天，而且写入有延迟，同步这种「写完就要读到」的场景不合适
-- **D1** 是 SQL，为存几个 JSON 文件引入建表和迁移不划算
-- **R2** 是对象存储，key 直接对应笔记文件名，最贴合
+- **`/list` 有几十秒延迟。** KV 的列表索引是最终一致的（单键读是实时的）。所以刚上传的笔记本，另一台设备最多要等半分钟才在清单里看到。客户端已经处理了：上传前会先按 key 直接探一次，内容一样就不重复上传。
+- **同一个键每秒只能写一次。** 同步有 20 秒节流，碰不到这个限制；真碰到了 KV 会返回 429。
+
+## 代码在哪
+
+- `core.js` —— 全部逻辑，KV / R2 两套存储在 `pickStore()` 里自动识别（有 `env.KV` 就用 KV，否则用 `env.BUCKET`）
+- `index.js` —— Worker 入口，四行
+- `../functions/api/[[path]].js` —— Pages 入口，剥掉 `/api` 前缀后交给同一份 `core.js`
 
 ## 想换别的后端？
 

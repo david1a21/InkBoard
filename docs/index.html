@@ -246,7 +246,7 @@
   <div class="wrap">
     <img src="./icon.png" alt="InkBoard" />
     <span class="name">InkBoard</span>
-    <span class="ver">v1.8.0</span>
+    <span class="ver">v1.8.1</span>
     <span class="spacer"></span>
     <a class="link" href="#features">功能</a>
     <a class="link" href="#shots">界面</a>
@@ -408,7 +408,7 @@
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 18.5A4.5 4.5 0 0 1 7 9.6a5.6 5.6 0 0 1 10.7 1.6A3.7 3.7 0 0 1 17.5 18.5Z"/></svg></div>
         <h3>云同步（WebDAV）</h3>
-        <p>两条路：一是用你自己网盘里的 WebDAV 目录（坚果云、群晖、Nextcloud）；二是 Cloudflare——自己的 R2 桶加一个几十行的 Worker，免费额度就够个人用，笔记只存在你自己账号里。<b>覆盖前会先比内容</b>，只是时间戳不同不会白覆盖一遍；判断真冲突时旧的先备份；可以开「保存后自动同步」，20 秒内只跑一次。</p>
+        <p>两条路：一是用你自己网盘里的 WebDAV 目录（坚果云、群晖、Nextcloud）；二是 Cloudflare——自己的 Workers KV 加一个几十行的接口，<b>不用绑银行卡</b>，1GB 免费空间和每天十万次读对个人足够，笔记只存在你自己账号里。<b>覆盖前会先比内容</b>，只是时间戳不同不会白覆盖一遍；判断真冲突时旧的先备份；可以开「保存后自动同步」，20 秒内只跑一次。</p>
       </div>
       <div class="card">
         <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></div>
@@ -553,13 +553,13 @@
       </a>
     </div>
     <p class="hint">
-      文件名：<code>InkBoard-1.8.0-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.8.0-mac-x64.zip</code>（Intel）<br />
+      文件名：<code>InkBoard-1.8.1-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.8.1-mac-x64.zip</code>（Intel）<br />
       解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
       安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
       <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
       若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      手机端：<code>InkBoard-1.8.0-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
-      iOS 给的是<code>InkBoard-1.8.0-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
+      手机端：<code>InkBoard-1.8.1-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
+      iOS 给的是<code>InkBoard-1.8.1-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
       你可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签一次，7 天续签。
     </p>
   </div>

@@ -356,13 +356,13 @@
               </label>
             </div>
             <div class="sync-box" data-when="cf" hidden>
-              <label class="field"><span>Worker 地址</span>
-                <input id="syncCfUrl" type="text" spellcheck="false" placeholder="https://inkboard-sync.xxx.workers.dev" />
+              <label class="field"><span>同步地址</span>
+                <input id="syncCfUrl" type="text" spellcheck="false" placeholder="https://你的项目.pages.dev/api" />
               </label>
               <label class="field"><span>同步口令</span>
                 <input id="syncCfToken" type="password" spellcheck="false" placeholder="部署时设的 SYNC_TOKEN" />
               </label>
-              <p class="hint" style="margin:2px 0 0">自己的 R2 桶 + 一个几十行的 Worker，<b>免费额度就够个人用</b>（10GB 存储、出站流量不要钱）。项目里带了 <code>worker/</code> 目录，三条命令就能搭好，笔记只存在你自己的账号里。</p>
+              <p class="hint" style="margin:2px 0 0">自己的 Cloudflare 账号 + 一个几十行的接口，存在 Workers KV 里，<b>免费额度（1GB、每天 10 万次读）足够个人用</b>，不用绑卡。项目里带 <code>worker/</code> 和 <code>functions/</code>，几条命令就搭好，笔记只在你自己的账号里。</p>
             </div>
             <div class="sync-box" style="border:none;padding-top:0;margin-top:6px">
               <label class="switch-line"><input type="checkbox" id="syncAuto" /><span>保存后自动同步（20 秒内只跑一次）</span></label>

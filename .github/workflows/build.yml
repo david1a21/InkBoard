@@ -44,6 +44,10 @@ jobs:
           xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --uitest --no-sandbox \
             --user-data-dir=/tmp/ink-uitest | tee /tmp/uitest.log
           grep -q '"summary": "25/25 通过"' /tmp/uitest.log
+      - name: Run cloud sync test (WebDAV + Cloudflare backends)
+        run: |
+          node scripts/synctest.js | tee /tmp/synctest.log
+          grep -q '"summary": "13/13 通过"' /tmp/synctest.log
       - name: Run v1.2 feature test (brushes / text / fullscreen)
         run: |
           xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --featuretest --no-sandbox \
