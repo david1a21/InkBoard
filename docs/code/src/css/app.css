@@ -2,7 +2,13 @@
  * 深色外壳 + 暖白纸张，工具面板全部为浮层，画布占满窗口。
  */
 :root {
+  /* 主题：整套外壳颜色都在这一组变量里，换主题只换这组值（见 body[data-theme]） */
   --bg: #12100E;
+  --tb-1: #1B1815;
+  --tb-2: #171411;
+  --shell-1: #1C1917;
+  --shell-2: #171411;
+  --paper: #FFFDF7;
   --panel: #1A1714;
   --panel-2: #221E1A;
   --panel-3: #2B2620;
@@ -42,7 +48,7 @@ html, body {
   align-items: center;
   gap: 10px;
   padding: 0 14px 0 92px;
-  background: linear-gradient(180deg, #1B1815 0%, #171411 100%);
+  background: linear-gradient(180deg, var(--tb-1) 0%, var(--tb-2) 100%);
   border-bottom: 1px solid var(--line);
   position: relative;
   z-index: 30;
@@ -52,7 +58,7 @@ html, body {
 .tb-right { margin-left: auto; -webkit-app-region: no-drag; }
 .brand {
   display: flex; align-items: center; gap: 7px;
-  font-weight: 650; letter-spacing: 0.3px; font-size: 13.5px; color: #EAE1D2;
+  font-weight: 650; letter-spacing: 0.3px; font-size: 13.5px; color: var(--text);
 }
 .brand .logo { color: var(--accent); font-size: 15px; }
 .doc-title {
@@ -86,7 +92,7 @@ html, body {
   width: 30px; height: 30px;
   display: grid; place-items: center;
   border-radius: 9px; border: none;
-  background: transparent; color: #C9BFB0;
+  background: transparent; color: color-mix(in srgb, var(--text) 78%, transparent);
   cursor: pointer; transition: 0.15s;
   -webkit-app-region: no-drag;
 }
@@ -106,7 +112,7 @@ html, body {
 }
 .ghost-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; border-color: rgba(255, 255, 255, 0.14); }
 .ghost-btn.sm { height: 28px; padding: 0 10px; font-size: 11.5px; }
-.ghost-btn.active { background: var(--accent-soft); border-color: rgba(200, 146, 90, 0.5); color: #F2DEC4; }
+.ghost-btn.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 52%, transparent); color: var(--accent-2); }
 
 .page-indicator { font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: baseline; }
 .page-indicator b { color: var(--text); font-weight: 600; }
@@ -145,7 +151,7 @@ html, body {
   width: 54px;
   padding: 8px 0;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
-  background: rgba(26, 23, 20, 0.86);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
   backdrop-filter: blur(18px) saturate(160%);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -156,12 +162,12 @@ html, body {
   width: 38px; height: 38px;
   display: grid; place-items: center;
   border: none; border-radius: 11px;
-  background: transparent; color: #A99E8E; cursor: pointer;
+  background: transparent; color: var(--muted); cursor: pointer;
   transition: 0.15s; position: relative;
 }
 .tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
-.tool:hover { background: rgba(255, 255, 255, 0.07); color: #EDE4D5; }
-.tool.active { background: var(--accent-soft); color: var(--accent-2); box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.35); }
+.tool:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+.tool.active { background: var(--accent-soft); color: var(--accent-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
 .tool.active::before {
   content: ''; position: absolute; left: -9px; top: 50%; transform: translateY(-50%);
   width: 3px; height: 16px; border-radius: 3px; background: var(--accent);
@@ -209,7 +215,7 @@ html, body {
   width: 268px;
   overflow-y: auto;
   padding: 6px 14px 18px;
-  background: rgba(25, 22, 19, 0.9);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
   backdrop-filter: blur(20px) saturate(150%);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -340,7 +346,7 @@ html, body {
   flex: 1; height: 24px; border: none; border-radius: 6px;
   background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; transition: 0.15s;
 }
-.segmented button.active { background: var(--accent-soft); color: #F2DEC4; }
+.segmented button.active { background: var(--accent-soft); color: var(--accent-2); }
 
 .switch { display: flex; align-items: flex-start; gap: 9px; margin: 10px 0; cursor: pointer; }
 .switch input { display: none; }
@@ -354,15 +360,15 @@ html, body {
 }
 .switch input:checked + .track { background: var(--accent); }
 .switch input:checked + .track::after { transform: translateX(15px); }
-.switch .label { font-size: 11.5px; color: #D2C8B8; line-height: 1.35; }
-.switch .label small { display: block; font-size: 10px; color: #807566; margin-top: 2px; }
+.switch .label { font-size: 11.5px; color: color-mix(in srgb, var(--text) 86%, transparent); line-height: 1.35; }
+.switch .label small { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
 
 /* ---------------- HUD ---------------- */
 .hud {
   position: absolute; left: 16px; bottom: 14px;
   display: flex; gap: 14px; align-items: center;
   padding: 7px 13px; border-radius: 11px;
-  background: rgba(20, 18, 15, 0.82);
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
   border: 1px solid var(--line);
   backdrop-filter: blur(12px);
   font-size: 10.5px; color: var(--muted);
@@ -460,17 +466,17 @@ html, body {
   position: relative;
   flex: 0 0 auto;
   width: 54px; height: 76px;
-  border-radius: 6px;
-  background: #FFFDF7;
-  border: 1.5px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  border-radius: 7px;
+  background: var(--paper, #FFFDF7);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.30);
   cursor: pointer;
   overflow: hidden;
   transition: 0.15s;
   padding: 0;
 }
-.page-card:hover { transform: translateY(-2px); border-color: rgba(224, 179, 124, 0.6); }
-.page-card.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(200, 146, 90, 0.45), 0 6px 16px rgba(0, 0, 0, 0.5); }
+.page-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.page-card.active { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent), 0 6px 16px rgba(0, 0, 0, 0.5); }
 .page-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .page-card .pc-num {
   position: absolute; left: 0; right: 0; bottom: 0;
@@ -612,7 +618,7 @@ html, body {
   z-index: 90;
   padding: 10px;
   border-radius: 14px;
-  background: rgba(28, 25, 22, 0.97);
+  background: color-mix(in srgb, var(--panel-2) 97%, transparent);
   border: 1px solid var(--line);
   box-shadow: 0 22px 50px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(22px) saturate(150%);
@@ -731,7 +737,7 @@ html, body {
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px;
   padding: 8px 11px; border-radius: 13px;
-  background: rgba(26, 23, 20, 0.97);
+  background: color-mix(in srgb, var(--panel) 97%, transparent);
   border: 1px solid var(--line);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(18px);
@@ -746,7 +752,7 @@ html, body {
 .textbar .tb-group { display: flex; align-items: center; gap: 3px; }
 .text-size-val { font-size: 11.5px; color: #D6CCBC; min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
 .textbar .mini-btn { width: 26px; height: 26px; font-size: 11.5px; }
-.textbar .mini-btn.active { background: var(--accent-soft); color: #F2DEC4; box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.45); }
+.textbar .mini-btn.active { background: var(--accent-soft); color: var(--accent-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .mini-btn.strong { font-weight: 800; }
 .mini-btn.italic { font-style: italic; font-family: Georgia, serif; }
 .mini-swatch {
@@ -790,10 +796,10 @@ body.zen .hud { left: 12px; bottom: 10px; }
 body.no-strip .pagestrip { display: none !important; }
 .switch-row {
   display: flex; align-items: center; gap: 9px;
-  font-size: 12.5px; color: #D6CCBC; cursor: pointer; user-select: none;
+  font-size: 12.5px; color: color-mix(in srgb, var(--text) 88%, transparent); cursor: pointer; user-select: none;
   padding: 5px 0;
 }
-.switch-row input { width: 14px; height: 14px; accent-color: #C8925A; cursor: pointer; }
+.switch-row input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
 details.adv { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
 details.adv > summary {
   font-size: 12px; color: var(--muted); cursor: pointer; list-style: none;
@@ -885,7 +891,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 
 /* 浮层更"玻璃"一点 */
 .popover {
-  background: rgba(28, 25, 22, 0.92);
+  background: color-mix(in srgb, var(--panel-2) 93%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   backdrop-filter: blur(18px) saturate(140%);
   box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
@@ -929,7 +935,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 
 /* ---------- 顶栏 ---------- */
 .titlebar {
-  background: linear-gradient(180deg, #1C1917 0%, #171411 100%);
+  background: linear-gradient(180deg, var(--shell-1) 0%, var(--shell-2) 100%);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 18px rgba(0, 0, 0, 0.22);
 }
@@ -987,7 +993,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 /* ---------- 弹层 ---------- */
 .popover {
   border-radius: 16px;
-  background: rgba(28, 25, 22, 0.97);
+  background: color-mix(in srgb, var(--panel-2) 97%, transparent);
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow-3), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
   backdrop-filter: blur(26px) saturate(170%);
@@ -1237,7 +1243,7 @@ input[type='range'] {
 .panel,
 .textbar,
 .modal {
-  background: rgba(28, 25, 22, 0.94);
+  background: color-mix(in srgb, var(--panel-2) 94%, transparent);
   border-color: var(--warm-edge-2);
 }
 .popover {
@@ -1273,37 +1279,37 @@ body.writing .icon-btn { transition: none !important; }
 :root {
   --muted: #A79B88;
 }
-.icon-btn { color: #CFC5B4; }
-.icon-btn:hover { background: rgba(255, 246, 232, 0.08); color: #FFF8EC; }
-.chip-btn { color: #C6BBA9; }
-.chip-btn:hover { background: rgba(255, 246, 232, 0.08); color: #FFF8EC; }
-.tool { color: #B6AA96; }
-.tool:hover { color: #F4E9D7; }
-.toolbar { background: linear-gradient(180deg, #2B2521 0%, #1F1B18 100%); }
-.titlebar { background: linear-gradient(180deg, #221E1A 0%, #1B1714 100%); }
-.hud { background: rgba(30, 26, 22, 0.94); }
-.hud-item i { color: #8C8071; }
-.hud-item b { color: #EFE3D0; }
+.icon-btn { color: color-mix(in srgb, var(--text) 78%, transparent); }
+.icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.chip-btn { color: color-mix(in srgb, var(--text) 76%, transparent); }
+.chip-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.tool { color: color-mix(in srgb, var(--text) 66%, var(--muted)); }
+.tool:hover { color: var(--text); }
+.toolbar { background: linear-gradient(180deg, var(--shell-1) 0%, var(--shell-2) 100%); }
+.titlebar { background: linear-gradient(180deg, var(--shell-1) 0%, var(--tb-2) 100%); }
+.hud { background: color-mix(in srgb, var(--panel) 94%, transparent); }
+.hud-item i { color: var(--muted); }
+.hud-item b { color: var(--text); }
 .page-card .pc-num { color: #16130F; }
-.panel h3, .panel-sec h3 { color: #A79B88; }
+.panel h3, .panel-sec h3 { color: var(--muted); }
 
 /* ---------- v1.5 层级：面板要比画布亮一档，界面才有前后 ---------- */
 :root { --line: rgba(255, 246, 232, 0.09); }
-.titlebar { background: linear-gradient(180deg, #2B251E 0%, #241F19 100%); border-bottom: 1px solid rgba(0, 0, 0, 0.45); }
-.toolbar { background: linear-gradient(180deg, #2F2821 0%, #241F19 100%); border: 1px solid rgba(255, 246, 232, 0.10); }
-.pagestrip { background: #231E18; border-top: 1px solid rgba(0, 0, 0, 0.5); }
-.hud { background: rgba(40, 34, 27, 0.95); border: 1px solid rgba(255, 246, 232, 0.10); }
-.panel, .popover, .textbar, .modal { background: rgba(47, 40, 32, 0.96); }
+.titlebar { background: linear-gradient(180deg, var(--tb-1) 0%, var(--tb-2) 100%); border-bottom: 1px solid rgba(0, 0, 0, 0.45); }
+.toolbar { background: linear-gradient(180deg, var(--shell-1) 0%, var(--shell-2) 100%); border: 1px solid var(--line); }
+.pagestrip { background: var(--shell-2); border-top: 1px solid rgba(0, 0, 0, 0.5); }
+.hud { background: color-mix(in srgb, var(--panel-2) 95%, transparent); border: 1px solid var(--line); }
+.panel, .popover, .textbar, .modal { background: color-mix(in srgb, var(--panel-2) 96%, transparent); }
 
 /* ---------- v1.5 收尾：可读性 ---------- */
 /* 图标原本在这套暖炭底上只剩一团灰影子，提亮到能一眼认出形状 */
-.icon-btn { color: #D5CBBC; }
-.tool { color: #C3B8A7; }
+.icon-btn { color: color-mix(in srgb, var(--text) 82%, transparent); }
+.tool { color: color-mix(in srgb, var(--text) 72%, var(--muted)); }
 .tool:hover { background: rgba(255, 246, 232, 0.07); }
 /* HUD 是给自己看的工程读数，字号抬半档、标签抬一档才不像贴纸 */
 .hud { font-size: 11px; letter-spacing: 0.2px; }
-.hud-item i { color: #A0917E; }
-.hud-item b { color: #F5EADA; }
+.hud-item i { color: var(--muted); }
+.hud-item b { color: var(--text); }
 /* 页面条与画布之间原本是一条硬边界，加一层极淡的内高光让两者像是同一台机器上的两层 */
 .pagestrip { box-shadow: inset 0 1px 0 rgba(255, 246, 232, 0.06); }
 
@@ -1319,15 +1325,15 @@ body.writing .icon-btn { transition: none !important; }
 .prog-card {
   width: 320px; padding: 20px 22px 16px;
   border-radius: 14px;
-  background: rgba(47, 40, 32, 0.97);
+  background: color-mix(in srgb, var(--panel-2) 97%, transparent);
   border: 1px solid rgba(255, 246, 232, 0.12);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
   transform: translateY(6px) scale(0.985);
   transition: transform 0.18s cubic-bezier(0.3, 0.9, 0.3, 1);
 }
 .prog-mask.show .prog-card { transform: none; }
-.prog-title { font-size: 13px; font-weight: 650; color: #F2E8D8; letter-spacing: 0.2px; }
-.prog-step { margin-top: 6px; font-size: 11.5px; color: #A79B88; min-height: 16px; }
+.prog-title { font-size: 13px; font-weight: 650; color: var(--text); letter-spacing: 0.2px; }
+.prog-step { margin-top: 6px; font-size: 11.5px; color: var(--muted); min-height: 16px; }
 .prog-track {
   margin-top: 14px; height: 5px; border-radius: 3px;
   background: rgba(255, 246, 232, 0.09); overflow: hidden;
@@ -1867,3 +1873,175 @@ body.edge-live .ps-tabs { display: flex; }
 }
 .page-menu button:hover { background: rgba(200, 146, 90, 0.18); color: #F3E6D5; }
 .page-menu .sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+
+/* ============================================================
+   界面配色（1.9.8）：一套变量管住整个外壳——标题栏、工具条、页面条、
+   面板、边框、强调色全跟着走，不再是"只换纸、壳不动"。
+   ============================================================ */
+body[data-theme="indigo"] {
+  --paper: #FCFCFE;
+  --bg: #0E1118;
+  --tb-1: #181C26;
+  --tb-2: #141821;
+  --shell-1: #1A1F2B;
+  --shell-2: #151922;
+  --panel: #171B24;
+  --panel-2: #1E2330;
+  --panel-3: #262C3B;
+  --line: rgba(160, 185, 255, 0.10);
+  --text: #E6EAF4;
+  --muted: #8C94A8;
+  --accent: #6C8BD6;
+  --accent-2: #9BB2F0;
+  --accent-soft: rgba(108, 139, 214, 0.16);
+}
+body[data-theme="pine"] {
+  --paper: #FBFBF5;
+  --bg: #0C1210;
+  --tb-1: #15201B;
+  --tb-2: #111A16;
+  --shell-1: #18241F;
+  --shell-2: #131C18;
+  --panel: #151D19;
+  --panel-2: #1B2621;
+  --panel-3: #232F29;
+  --line: rgba(160, 220, 190, 0.09);
+  --text: #E4EDE7;
+  --muted: #8A9B92;
+  --accent: #5FA37F;
+  --accent-2: #8FCBA9;
+  --accent-soft: rgba(95, 163, 127, 0.16);
+}
+body[data-theme="graphite"] {
+  --paper: #F7F7F5;
+  --bg: #101112;
+  --tb-1: #1B1D1F;
+  --tb-2: #16181A;
+  --shell-1: #202325;
+  --shell-2: #191B1D;
+  --panel: #1A1C1E;
+  --panel-2: #212426;
+  --panel-3: #2A2E31;
+  --line: rgba(255, 255, 255, 0.08);
+  --text: #E9EBEC;
+  --muted: #969CA1;
+  --accent: #8E99A6;
+  --accent-2: #C2CBD6;
+  --accent-soft: rgba(154, 166, 178, 0.16);
+}
+body[data-theme="sakura"] {
+  --paper: #FFF8F7;
+  --bg: #14100F;
+  --tb-1: #221A1B;
+  --tb-2: #1B1516;
+  --shell-1: #261D1E;
+  --shell-2: #1D1617;
+  --panel: #201A1A;
+  --panel-2: #281F20;
+  --panel-3: #322729;
+  --line: rgba(255, 205, 215, 0.10);
+  --text: #F1E6E7;
+  --muted: #A79397;
+  --accent: #D08C9B;
+  --accent-2: #EBB6C1;
+  --accent-soft: rgba(208, 140, 155, 0.16);
+}
+
+/* ---------- 界面配色选择器（1.9.8） ---------- */
+.theme-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.theme-dot {
+  width: 34px;
+  height: 30px;
+  border-radius: 9px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  position: relative;
+  padding: 0;
+  transition: transform .14s ease, box-shadow .14s ease;
+}
+.theme-dot:hover { transform: translateY(-1px); }
+.theme-dot.active {
+  box-shadow: 0 0 0 2px var(--accent), 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+.theme-dot i {
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.22);
+}
+.theme-dot::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 4px;
+  border-radius: 0 0 8px 8px;
+  background: var(--dot-paper, #FFFDF7);
+  opacity: 0.95;
+}
+.theme-name {
+  font-size: 10.5px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 4px;
+}
+.theme-cell { display: flex; flex-direction: column; align-items: center; }
+
+/* ============================================================
+   视觉打磨（1.9.8）：让常驻界面有"一块真文具"的层次感
+   ============================================================ */
+
+/* 顶栏：与画布之间拉一条极细的分界，避免糊成一片 */
+.titlebar { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.03); }
+
+/* 工具条：上缘一道高光 + 更实的落影，像压在桌上的实心条，别像飘着的塑料片 */
+.toolbar {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+.tool { transition: background .14s ease, color .14s ease, transform .12s ease; }
+.tool:active { transform: scale(0.94); }
+.tool.active { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent); }
+
+/* 页面条：比画布再深一点，像书桌旁的凹槽，卡片才浮得出来 */
+.pagestrip { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+body.layout-xo .pagestrip { background: color-mix(in srgb, var(--shell-2) 82%, #000 18%); }
+body.layout-xo .pagestrip { border-right: 1px solid var(--line); }
+
+/* 页卡：抬起来时有实在的重量，选中不是"贴一圈描边"而是印了个章 */
+.page-card { transition: transform .16s cubic-bezier(.2,.8,.3,1), box-shadow .16s ease, border-color .16s ease; }
+.page-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), 0 14px 26px rgba(0, 0, 0, 0.42);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.page-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 38%, transparent),
+    0 10px 24px rgba(0, 0, 0, 0.45);
+}
+.page-card.active::after {
+  content: '';
+  position: absolute; left: 0; top: 8px; bottom: 8px;
+  width: 2.5px; border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.page-add { border-radius: 8px; transition: 0.15s; }
+.page-add:hover { background: var(--accent-soft); }
+
+/* 设置面板：段落之间留白更松，标题更克制，像排版好的说明书 */
+.panel-sec { padding: 16px 0; }
+.panel-sec h3 { font-size: 10.5px; letter-spacing: 1.1px; opacity: 0.9; }
+.panel-sec .field + .field { margin-top: 10px; }
+.hint { line-height: 1.55; }
+
+/* 滚动条：细一点、圆一点，暗色界面里不跳出来 */
+::-webkit-scrollbar-thumb { border-radius: 6px; background: rgba(255, 255, 255, 0.14); }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
+
+/* 强调色统一从变量走（以前这里写死暖铜，换主题就露馅） */
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); }

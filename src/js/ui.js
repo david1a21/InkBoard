@@ -38,6 +38,7 @@ window.IB = window.IB || {};
   let toastTimer = null;
 
   UI.init = function () {
+    UI.applyTheme();
     buildSwatches();
     buildBgRow();
     buildBrushGrids();
@@ -104,6 +105,96 @@ window.IB = window.IB || {};
   }
 
   /* ---------------- 画布底色 ---------------- */
+  /* ---------------- 界面配色（1.9.8） ----------------
+     一套主题 = 壳色 + 强调色 + 纸色 + 画布底色。以前"画布底色"只动画布，
+     标题栏/工具条/面板纹丝不动，看着像换了张纸却还是同一个屋子；
+     现在换主题是整屋子一起换。纸色仍可按文档单独微调，以文档里的为准。 */
+  const THEMES = [
+    { id: 'copper', name: '暖铜', accent: '#C8925A', paper: '#FFFDF7', bg: '#12100E' },
+    { id: 'indigo', name: '靛蓝', accent: '#6C8BD6', paper: '#FCFCFE', bg: '#0E1118' },
+    { id: 'pine', name: '松绿', accent: '#5FA37F', paper: '#FBFBF5', bg: '#0C1210' },
+    { id: 'graphite', name: '石墨', accent: '#9AA6B2', paper: '#F7F7F5', bg: '#101112' },
+    { id: 'sakura', name: '樱粉', accent: '#D08C9B', paper: '#FFF8F7', bg: '#14100F' }
+  ];
+  const THEME_KEY = 'inkboard.theme';
+  UI.theme = 'copper';
+
+  function themeOf(id) {
+    for (let i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) return THEMES[i];
+    return THEMES[0];
+  }
+
+  function paintTheme(id) {
+    UI.theme = id;
+    if (id && id !== 'copper') document.body.dataset.theme = id;
+    else document.body.removeAttribute('data-theme');
+  }
+
+  function buildThemeRow() {
+    const box = $('#themeRow');
+    if (!box) return;
+    box.innerHTML = '';
+    THEMES.forEach(function (t) {
+      const cell = document.createElement('div');
+      cell.className = 'theme-cell';
+      const b = document.createElement('button');
+      b.className = 'theme-dot';
+      b.dataset.theme = t.id;
+      b.title = t.name;
+      /* 小样：壳色打底 + 中间一点强调色 + 底边一条纸色细线，
+         三种颜色同时露一眼，比纯色圆点更能看出"这套是什么调子" */
+      b.style.background = t.bg;
+      b.style.color = t.accent;
+      b.style.setProperty('--dot-paper', t.paper);
+      b.appendChild(document.createElement('i'));
+      b.addEventListener('click', function () { UI.setTheme(t.id); });
+      const n = document.createElement('div');
+      n.className = 'theme-name';
+      n.textContent = t.name;
+      cell.appendChild(b);
+      cell.appendChild(n);
+      box.appendChild(cell);
+    });
+  }
+
+  function syncThemeRow() {
+    $$('#themeRow .theme-dot').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.theme === UI.theme);
+    });
+  }
+
+  /* 启动恢复：只还原外观，绝不碰文档里的纸色 */
+  UI.applyTheme = function () {
+    let id = 'copper';
+    try { id = localStorage.getItem(THEME_KEY) || 'copper'; } catch (e) {}
+    paintTheme(themeOf(id).id);
+    buildThemeRow();
+    syncThemeRow();
+  };
+
+  /* 用户主动换主题：外观 + 纸色 + 画布底色一起走，这才叫"换了一整套" */
+  UI.setTheme = function (id) {
+    const t = themeOf(id);
+    paintTheme(t.id);
+    try { localStorage.setItem(THEME_KEY, t.id); } catch (e) {}
+    const doc = IB.doc.doc;
+    if (doc && doc.paper) {
+      doc.paper.color = t.paper;
+      if (doc.settings) doc.settings.bgColor = t.bg;
+      const st = document.getElementById('stage');
+      if (st) st.style.background = t.bg;
+      IB.doc.touch();
+      IB.doc.scheduleSave();
+      IB.render.invalidate();
+      const pc = $('#paperColor');
+      if (pc) pc.value = t.paper;
+      syncBgRow();
+      if (UI.renderLayers) UI.renderLayers();
+    }
+    syncThemeRow();
+    UI.toast('配色换成「' + t.name + '」了：外壳、纸张、底色一起变的');
+  };
+
   const BG_PRESETS = [
     { c: '#12141A', n: '深夜' },
     { c: '#1E2430', n: '石墨' },
