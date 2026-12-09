@@ -976,6 +976,43 @@ IB.__ft.stepV13 = async function () {
     await H.wait(80);
     ok2('复制页面可以撤销', IB.doc.doc.pages.length === nPg, IB.doc.doc.pages.length - nPg);
 
+    /* 1.9.10：长按落在对象上是"抓起拖动"，不弹形状环；落空才弹 */
+    const bd2 = document.getElementById('board');
+    const rr2 = bd2.getBoundingClientRect();
+    const peP = function (type, x, y) {
+      bd2.dispatchEvent(new PointerEvent(type, {
+        clientX: rr2.left + x, clientY: rr2.top + y, pointerId: 21, pointerType: 'pen',
+        pressure: 0.7, bubbles: true, cancelable: true, isPrimary: true,
+        buttons: type === 'pointerup' ? 0 : 1, button: 0
+      }));
+    };
+    const ringEl = document.getElementById('shapeRing');
+    const ringOpen = function () { return !!(ringEl && !ringEl.hidden && !ringEl.classList.contains('hidden')); };
+    IB.tools.setTool('pen');
+    peP('pointerdown', 620, 700); peP('pointermove', 680, 706); peP('pointerup', 680, 706);
+    await H.wait(120);
+    const lid3 = IB.doc.activeLayerId;
+    const list3 = IB.doc.doc.pages[IB.doc.pageIndex].ink[lid3];
+    const heldStroke = list3[list3.length - 1];
+    const hx0 = heldStroke.points[0].x;
+    peP('pointerdown', 650, 703);
+    await H.wait(680);
+    ok2('长按笔迹不会弹形状环', ringOpen() === false);
+    const heldSel = IB.tools.getSelection();
+    ok2('长按笔迹会把它抓在手里', !!heldSel && heldSel.strokes.length === 1, heldSel ? heldSel.strokes.length : 0);
+    peP('pointermove', 730, 760);
+    await H.wait(80);
+    ok2('长按之后的拖动真的动了笔迹', Math.abs(heldStroke.points[0].x - hx0) > 40,
+      Math.round(heldStroke.points[0].x - hx0));
+    peP('pointerup', 730, 760);
+    await H.wait(120);
+
+    peP('pointerdown', 1100, 830);
+    await H.wait(680);
+    ok2('空白处长按仍然弹形状环', ringOpen() === true);
+    peP('pointerup', 1100, 830);
+    await H.wait(150);
+
     /* 1.9.9：滚轮别穿透 UI 层、选中改色、页面排序、清空本页 */
     const panelEl = document.getElementById('panel');
     panelEl.classList.remove('hidden');

@@ -333,6 +333,10 @@ window.IB = window.IB || {};
       return;
     }
     if (mode === 'tape') { dragTape(e); return; }
+    if (mode === 'holdshape') {
+      if (IB.shapes && IB.shapes.onMove) IB.shapes.onMove(e, docPos(e));
+      return;
+    }
     if (mode === 'move' || mode === 'scale') { handleSelectionDrag(e); return; }
     if (mode === 'textmove') { handleTextDrag(e); return; }
     if (mode === null) updateHover(e);
@@ -346,6 +350,7 @@ window.IB = window.IB || {};
       if (IB.ui && IB.ui.shapeRingRelease) IB.ui.shapeRingRelease();
       return;
     }
+    if (mode === 'holdshape') mode = null;
     if (IB.shapes && IB.shapes.busy()) {
       IB.shapes.onUp(e, docPos(e));
       pointerId = null;
@@ -530,12 +535,106 @@ window.IB = window.IB || {};
         if (m > moved) moved = m;
       }
       if (moved > 7) return;                    // 已经在画了，不是长按
+      /* 长按落在已经有的东西上：抓起它拖，而不是叫形状环。
+         以前笔尖按在笔迹/图形/图片上不动半秒，只会冒出一圈形状，
+         想挪一下刚写的字反而没辙——"按住抓着走"才是手的直觉。 */
+      if (grabAt(e, { x: holdStart.x, y: holdStart.y })) return;
       live = null;                              // 把这一笔丢掉：不能留一个墨点
       mode = 'hold';
       IB.render.invalidateLive();
       if (IB.ui && IB.ui.openShapeRing) IB.ui.openShapeRing(holdStart.cx, holdStart.cy);
     }, 520);
   }
+  /* ---- 长按抓起：笔尖压住某个对象不动半秒，就当手指把它捏住了 ---- */
+  function segDist(p, a, b) {
+    const vx = b.x - a.x, vy = b.y - a.y;
+    const len2 = vx * vx + vy * vy;
+    if (!len2) return Math.hypot(p.x - a.x, p.y - a.y);
+    let t = ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (a.x + t * vx), p.y - (a.y + t * vy));
+  }
+
+  /* 笔尖下最近的一条笔迹（当前页当前图层），容差按屏幕像素折算 */
+  function strokeAt(d) {
+    const page = IB.doc.page();
+    const arr = IB.doc.ink(page, IB.doc.activeLayerId) || [];
+    const tol = 12 / Math.max(0.2, IB.render.view.scale);
+    let best = null, bestD = Infinity;
+    for (let i = 0; i < arr.length; i++) {
+      const st = arr[i];
+      if (!st || st.brush === 'eraser') continue;
+      const b = st.bbox;
+      if (!b) continue;
+      if (d.x < b.x - tol || d.x > b.x + b.w + tol || d.y < b.y - tol || d.y > b.y + b.h + tol) continue;
+      const pts = st.points || [];
+      if (pts.length === 1) {
+        const dd = Math.hypot(d.x - pts[0].x, d.y - pts[0].y);
+        if (dd < bestD) { bestD = dd; best = st; }
+        continue;
+      }
+      for (let k = 1; k < pts.length; k++) {
+        const dd = segDist(d, pts[k - 1], pts[k]);
+        if (dd < bestD) { bestD = dd; best = st; }
+      }
+    }
+    return bestD <= tol ? best : null;
+  }
+
+  function grabAt(e, d) {
+    if (!canWrite()) return false;
+
+    /* 1) 图形 / 思维导图 / 图片：直接交给 shapes 接管，它会自己选中并进入拖动 */
+    if (IB.shapes && IB.shapes.onDown && IB.shapes.hitAt) {
+      /* 这里**不**走 penMode：笔握着时"只有边框才算命中"是为了不挡手写，
+         可长按半秒是明确的抓取意图，框内部也该抓得住。 */
+      const hit = IB.shapes.hitAt(IB.doc.page(), d, { penMode: false, scale: IB.render.view.scale });
+      if (hit) {
+        live = null;
+        IB.render.invalidateLive();
+        mode = 'holdshape';
+        pointerId = e.pointerId;
+        if (IB.shapes.onDown(e, d, IB.doc.pageIndex, { penMode: false })) {
+          document.body.style.cursor = 'grabbing';
+          IB.ui && IB.ui.toast && IB.ui.toast('抓住了，拖到想放的位置');
+          return true;
+        }
+        mode = 'draw';
+        return false;
+      }
+    }
+
+    /* 2) 文字：跟 Option 拖文字走同一套 */
+    const tt = hitTextAt(d);
+    if (tt) {
+      live = null;
+      IB.render.invalidateLive();
+      pointerId = e.pointerId;
+      mode = 'textmove';
+      dragState = { kind: 'text', text: tt, start: d, ox: tt.x, oy: tt.y, moved: 0 };
+      document.body.style.cursor = 'grabbing';
+      return true;
+    }
+
+    /* 3) 笔迹：把它选起来再拖，顺手把小工具条也叫出来 */
+    const st = strokeAt(d);
+    if (st) {
+      live = null;
+      IB.render.invalidateLive();
+      selection = {
+        pageIdx: IB.doc.pageIndex,
+        layerId: IB.doc.activeLayerId,
+        strokes: [st],
+        bbox: U.bboxOfStrokes([st])
+      };
+      notifySelection();
+      startSelectionDrag(e, 'move');
+      IB.ui && IB.ui.toast && IB.ui.toast('抓住这一笔了 · 拖动移动 / 上方小条改色');
+      return true;
+    }
+    return false;
+  }
+
   T.clearHold = clearHold;
   T.holdStart = function () { return holdStart; };
 
@@ -1009,6 +1108,16 @@ window.IB = window.IB || {};
   function finishSelectionDrag() {
     if (!dragState) return;
     const snap = dragState.snapshot;
+    /* 长按抓起来但没挪：别塞一条"移动了 0 像素"的撤销记录 */
+    let changed = false;
+    for (let i = 0; i < snap.length && !changed; i++) {
+      const s0 = snap[i], st = s0.stroke;
+      const p0 = s0.points[0], p1 = st.points && st.points[0];
+      if (!p1) continue;
+      if (Math.abs(p1.x - p0.x) > 0.01 || Math.abs(p1.y - p0.y) > 0.01 ||
+        Math.abs(st.size - s0.size) > 0.001) changed = true;
+    }
+    if (!changed) { dragState = null; return; }
     const after = snap.map(function (s) {
       return { stroke: s.stroke, points: s.stroke.points.map(function (p) { return { x: p.x, y: p.y, p: p.p, t: p.t }; }), size: s.stroke.size, bbox: Object.assign({}, s.stroke.bbox) };
     });
