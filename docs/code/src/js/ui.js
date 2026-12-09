@@ -1611,7 +1611,16 @@ window.IB = window.IB || {};
      切换按钮放在条头，两态各自记住。 */
   UI.stripMode = 'pages';
   UI.setStripMode = function (m) {
+    const prev = UI.stripMode;
     UI.stripMode = m === 'books' ? 'books' : 'pages';
+    if (UI.stripMode === 'books' && prev !== 'books') {
+      let seen = '';
+      try { seen = localStorage.getItem('inkboard.stripHint') || ''; } catch (_) { }
+      if (!seen) {
+        UI.toast('这一列现在是笔记本列表，点哪本切哪本');
+        try { localStorage.setItem('inkboard.stripHint', '1'); } catch (_) { }
+      }
+    }
     try { localStorage.setItem('inkboard.stripMode', UI.stripMode); } catch (_) { }
     $$('#stripTabs .ps-tab').forEach(function (b) {
       b.classList.toggle('active', b.dataset.strip === UI.stripMode);

@@ -1772,23 +1772,34 @@ body.edge-live .toolbar.peek { pointer-events: auto; }
    ============================================================ */
 .ps-tabs {
   display: flex;
-  gap: 3px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   width: 100%;
   padding: 0;
 }
 .ps-tab {
-  flex: 1 1 0;
-  min-width: 0;
+  width: 26px;
   height: 21px;
+  display: grid;
+  place-items: center;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  font-size: 10px;
   font-family: inherit;
-  letter-spacing: 0.02em;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
+}
+.ps-tab svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .ps-tab:hover { background: rgba(255, 246, 232, 0.06); color: var(--text); }
 .ps-tab.active {
@@ -1796,8 +1807,9 @@ body.edge-live .toolbar.peek { pointer-events: auto; }
   border-color: rgba(200, 146, 90, 0.34);
   color: var(--accent-2);
 }
-body.layout-xo .ps-head { padding: 6px 6px 7px; margin-bottom: 6px; }
-body.layout-xo .ps-tab { height: 20px; font-size: 9.5px; padding: 0; }
+body.layout-xo .ps-head { justify-content: center; padding: 6px 0 7px; margin-bottom: 6px; }
+body.layout-xo .ps-tabs { flex-direction: row; gap: 5px; flex: 1 1 auto; width: auto; }
+body.layout-xo .ps-tab { flex: 1 1 0; width: auto; height: 22px; }
 body.no-strip .ps-tabs { display: none; }
 body.edge-live .ps-tabs { display: flex; }
 
@@ -1815,6 +1827,7 @@ body.edge-live .ps-tabs { display: flex; }
 .page-card.book-mini .bm-name {
   font-size: 9px;
   line-height: 11px;
+  word-break: break-word;
   color: #3A3630;
   font-weight: 600;
   display: -webkit-box;
