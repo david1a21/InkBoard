@@ -109,10 +109,21 @@
   <div class="sheet sync" id="syncSheet">
     <div class="sheet-head"><b>云同步</b><button class="mini ghost" data-close>关闭</button></div>
     <div class="form">
-      <label>服务器地址<input id="sUrl" type="text" placeholder="https://dav.jianguoyun.com/dav/" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
-      <label>远端文件夹<input id="sDir" type="text" placeholder="InkBoard" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
-      <label>账号<input id="sUser" type="text" placeholder="邮箱" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
-      <label>密码<input id="sPass" type="password" placeholder="应用密码" /></label>
+      <div class="seg" id="sProvider">
+        <button data-p="webdav" class="on">网盘 WebDAV</button>
+        <button data-p="cf">Cloudflare</button>
+      </div>
+      <div id="sDavFields">
+        <label>服务器地址<input id="sUrl" type="text" placeholder="https://dav.jianguoyun.com/dav/" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+        <label>远端文件夹<input id="sDir" type="text" placeholder="InkBoard" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+        <label>账号<input id="sUser" type="text" placeholder="邮箱" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+        <label>密码<input id="sPass" type="password" placeholder="应用密码" /></label>
+      </div>
+      <div id="sCfFields" hidden>
+        <label>同步地址<input id="sCfUrl" type="text" placeholder="https://xxx.pages.dev/api" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+        <label>同步口令<input id="sCfToken" type="password" placeholder="服务端的 SYNC_TOKEN" /></label>
+        <div class="note" style="margin:6px 0 0">存在自己的 Workers KV 里，不用绑卡。</div>
+      </div>
       <div class="btnrow">
         <button class="ghost" id="btnTest">测试连接</button>
         <button class="primary" id="btnSaveCfg">保存</button>

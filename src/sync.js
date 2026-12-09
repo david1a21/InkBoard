@@ -129,7 +129,7 @@ async function test(cfg) {
  */
 async function run(cfg, localDocs, opts) {
   if (cfg.provider === 'cf') return runCF(cfg, localDocs, opts);
-  const stats = { up: 0, down: 0, same: 0, conflict: 0, remoteNewer: 0, localNewer: 0, errors: [] };
+  const stats = { up: 0, down: 0, same: 0, conflict: 0, remoteNewer: 0, localNewer: 0, stale: 0, errors: [] };
   await ensureDir(cfg, cfg.dirUrl);
   const remote = await listDir(cfg, cfg.dirUrl);
   const remoteById = new Map();
@@ -261,7 +261,7 @@ async function cfTest(cfg) {
 }
 
 async function runCF(cfg, localDocs, opts) {
-  const stats = { up: 0, down: 0, same: 0, conflict: 0, remoteNewer: 0, localNewer: 0, errors: [] };
+  const stats = { up: 0, down: 0, same: 0, conflict: 0, remoteNewer: 0, localNewer: 0, stale: 0, errors: [] };
   const remote = await cfList(cfg);
   const remoteById = new Map();
   remote.forEach(function (r) { remoteById.set(String(r.id), r); });
@@ -314,6 +314,8 @@ async function runCF(cfg, localDocs, opts) {
   for (const r of remote) {
     if (localById.has(String(r.id))) continue;
     const got = await cfFetch(cfg, 'GET', cfBase(cfg) + '/' + encodeURIComponent(String(r.id) + CF_TAG), null);
+    /* 404 = 这本其实已经被删了，只是 KV 的清单索引还没跟上；不是错误，静静跳过 */
+    if (got.status === 404) { stats.stale = (stats.stale || 0) + 1; continue; }
     if (got.status >= 400) { stats.errors.push('下载 ' + r.name + ' 失败 HTTP ' + got.status); continue; }
     let ok = true;
     try { JSON.parse(got.text); } catch (_) { ok = false; }

@@ -232,7 +232,7 @@
   /* ---------------- 同步 ---------------- */
   async function doSync(manual) {
     const c = IB.msync.cfg();
-    if (!c.enabled) { openSheet('syncSheet'); fillSyncForm(); M.toast('先在设置里填服务器和账号'); return; }
+    if (!c.enabled) { openSheet('syncSheet'); fillSyncForm(); M.toast(c.provider === 'cf' ? '先在设置里填同步地址和口令' : '先在设置里填服务器和账号'); return; }
     M.toast('正在同步…', 6000);
     paintSyncNote('正在同步…');
     const r = await IB.msync.run(c);
@@ -251,22 +251,38 @@
   }
   M.doSync = doSync;
 
+  function paintProvider(p) {
+    $$('#sProvider button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.p === p);
+    });
+    $('#sDavFields').hidden = p !== 'webdav';
+    $('#sCfFields').hidden = p !== 'cf';
+  }
+
   function fillSyncForm() {
     const c = IB.msync.cfg();
+    paintProvider(c.provider || 'webdav');
     $('#sUrl').value = c.url || '';
     $('#sDir').value = c.dir || 'InkBoard';
     $('#sUser').value = c.username || '';
     $('#sPass').value = c.password || '';
+    $('#sCfUrl').value = c.cfUrl || '';
+    $('#sCfToken').value = c.cfToken || '';
   }
 
   function saveSyncForm() {
+    const p = ($('#sProvider .on') || {}).dataset ? $('#sProvider .on').dataset.p : 'webdav';
     const c = IB.msync.save({
+      provider: p,
       url: $('#sUrl').value.trim(),
       dir: $('#sDir').value.trim() || 'InkBoard',
       username: $('#sUser').value.trim(),
-      password: $('#sPass').value
+      password: $('#sPass').value,
+      cfUrl: $('#sCfUrl').value.trim(),
+      cfToken: $('#sCfToken').value.trim()
     });
-    paintSyncNote(c.enabled ? '已保存，可以点「测试连接」或「立即同步」' : '还差服务器地址或账号');
+    const ok = '已保存，可以点「测试连接」或「立即同步」';
+    paintSyncNote(c.enabled ? ok : (c.provider === 'cf' ? '还差同步地址或口令' : '还差服务器地址或账号'));
     return c;
   }
 
@@ -396,6 +412,12 @@
     $('#btnSync').addEventListener('click', function () { doSync(true); });
     $('#btnSyncNow').addEventListener('click', function () { closeSheets(); doSync(true); });
     $('#btnSyncCfg').addEventListener('click', function () { fillSyncForm(); openSheet('syncSheet'); });
+    $$('#sProvider button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        paintProvider(b.dataset.p);
+        IB.msync.save({ provider: b.dataset.p });
+      });
+    });
     $('#btnTest').addEventListener('click', async function () {
       const c = saveSyncForm();
       $('#sNote').textContent = '正在连接…';
@@ -405,7 +427,7 @@
     });
     $('#btnSaveCfg').addEventListener('click', function () {
       const c = saveSyncForm();
-      M.toast(c.enabled ? '设置已保存' : '还差地址或账号', 2400);
+      M.toast(c.enabled ? '设置已保存' : (c.provider === 'cf' ? '还差同步地址或口令' : '还差地址或账号'), 2400);
     });
     $$('#booksSheet [data-close], #moreSheet [data-close], #syncSheet [data-close]').forEach(function (b) {
       b.addEventListener('click', closeSheets);

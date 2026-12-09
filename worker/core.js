@@ -40,7 +40,11 @@ function kvStore(ns) {
       const out = [];
       let cursor;
       do {
-        const page = await ns.list({ cursor: cursor, limit: 1000 });
+        /* cursor 第一次不能传：传 undefined 会被底层当成字符串 "undefined"，
+           从那个游标之后开始查 → 永远返回空列表（踩过一次）。 */
+        const opt = { limit: 1000 };
+        if (cursor) opt.cursor = cursor;
+        const page = await ns.list(opt);
         for (const k of page.keys) {
           const m = k.metadata || {};
           out.push({ key: k.name, size: Number(m.size) || 0, mtime: Number(m.mtime) || 0 });
@@ -77,7 +81,9 @@ function r2Store(bucket) {
       const out = [];
       let cursor;
       do {
-        const page = await bucket.list({ cursor: cursor, limit: 1000 });
+        const opt = { limit: 1000 };
+        if (cursor) opt.cursor = cursor;
+        const page = await bucket.list(opt);
         for (const o of page.objects) {
           out.push({ key: o.key, size: o.size, mtime: o.uploaded ? new Date(o.uploaded).getTime() : 0 });
         }

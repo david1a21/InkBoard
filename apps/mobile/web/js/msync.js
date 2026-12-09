@@ -13,7 +13,12 @@
   const M = (IB.msync = {});
 
   M.defaults = function () {
-    return { url: '', dir: 'InkBoard', username: '', password: '', enabled: false, lastAt: 0, lastMsg: '' };
+    return {
+      provider: 'webdav',            // 'webdav' | 'cf'
+      url: '', dir: 'InkBoard', username: '', password: '',
+      cfUrl: '', cfToken: '',        // Cloudflare 后端：同步地址（.../api）+ 同步口令
+      enabled: false, lastAt: 0, lastMsg: ''
+    };
   };
 
   M.cfg = function () {
@@ -25,7 +30,9 @@
 
   M.save = function (patch) {
     const next = Object.assign(M.cfg(), patch || {});
-    next.enabled = !!(next.url && next.username);
+    next.enabled = next.provider === 'cf'
+      ? !!(next.cfUrl && next.cfToken)
+      : !!(next.url && next.username);
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (_) { }
     return next;
   };
@@ -112,6 +119,69 @@
     }
   }
 
+  /* ---------- Cloudflare 后端（和桌面端 src/sync.js 的 cf 分支同一套协议）----------
+   * 地址形如 https://xxx.pages.dev/api 或 https://inkboard-sync.xxx.workers.dev
+   * 服务端把清单/读/写都放在这一个前缀下，认证只要 Bearer 口令。 */
+  function cfBase(c) { return trim(c.cfUrl); }
+
+  async function cfFetch(c, method, url, body, extra) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(function () { ctrl.abort(); }, 20000);
+    try {
+      const h = Object.assign({ Authorization: 'Bearer ' + String(c.cfToken || '') }, extra || {});
+      const res = await fetch(url, {
+        method: method,
+        headers: h,
+        body: body == null ? undefined : body,
+        signal: ctrl.signal
+      });
+      const text = await res.text().catch(function () { return ''; });
+      if (res.status === 401 || res.status === 403) {
+        throw new Error('同步口令不对（HTTP ' + res.status + '）：和服务端配的 SYNC_TOKEN 要一致');
+      }
+      return { status: res.status, text: text };
+    } finally { clearTimeout(timer); }
+  }
+
+  async function cfList(c) {
+    const r = await cfFetch(c, 'GET', cfBase(c) + '/list', null);
+    if (r.status >= 400) throw new Error('列清单失败 HTTP ' + r.status);
+    let d;
+    try { d = JSON.parse(r.text || '{}'); } catch (_) { throw new Error('返回的不是 JSON，地址可能指到了别处'); }
+    return (Array.isArray(d.items) ? d.items : []).map(function (o) {
+      const key = String(o.key || '');
+      return {
+        name: key,
+        id: key.endsWith(TAG) ? key.slice(0, -TAG.length) : key,
+        mtime: Number(o.mtime) || 0
+      };
+    }).filter(function (o) { return o.id; });
+  }
+
+  /* 把两种后端收成同一个三件套：list / get(name) / put(name, text) */
+  function iface(c) {
+    if (c.provider === 'cf') {
+      return {
+        cf: true,
+        list: function () { return cfList(c); },
+        get: function (name) { return cfFetch(c, 'GET', cfBase(c) + '/' + encodeURIComponent(name), null); },
+        put: function (name, text) {
+          return cfFetch(c, 'PUT', cfBase(c) + '/' + encodeURIComponent(name), text,
+            { 'Content-Type': 'application/json; charset=utf-8' });
+        }
+      };
+    }
+    return {
+      cf: false,
+      list: function () { return listDir(c); },
+      get: function (name) { return dav(c, 'GET', dirUrl(c) + '/' + encodeURIComponent(name), null); },
+      put: function (name, text) {
+        return dav(c, 'PUT', dirUrl(c) + '/' + encodeURIComponent(name), text,
+          { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+    };
+  }
+
   M.errorText = function (e) {
     const m = String((e && e.message) || e || '出错');
     if (/abort/i.test(m)) return '连接超时，检查网络或服务器地址';
@@ -121,8 +191,14 @@
 
   M.test = async function (cfg) {
     const c = cfg || M.cfg();
-    if (!c.url) return { ok: false, msg: '先填服务器地址' };
     try {
+      if (c.provider === 'cf') {
+        if (!cfBase(c)) return { ok: false, msg: '先填同步地址（.../api）' };
+        if (!c.cfToken) return { ok: false, msg: '先填同步口令' };
+        const items = await cfList(c);
+        return { ok: true, msg: '连接正常 · 远端已有 ' + items.length + ' 本笔记' };
+      }
+      if (!c.url) return { ok: false, msg: '先填服务器地址' };
       await ensureDir(c);
       const items = await listDir(c);
       return { ok: true, msg: '连接正常 · 远端已有 ' + items.length + ' 本笔记' };
@@ -133,12 +209,14 @@
 
   M.run = async function (cfg) {
     const c = cfg || M.cfg();
-    if (!c.url) return { ok: false, msg: '还没配置云同步' };
+    const isCf = c.provider === 'cf';
+    if (isCf ? !cfBase(c) : !c.url) return { ok: false, msg: '还没配置云同步' };
+    const api = iface(c);
     const stats = { up: 0, down: 0, same: 0, errors: [] };
     try {
       if (IB.doc && IB.doc.dirty) await IB.doc.saveNow('sync');
-      await ensureDir(c);
-      const remote = await listDir(c);
+      if (!api.cf) await ensureDir(c);
+      const remote = await api.list();
       const rmap = new Map();
       remote.forEach(function (r) { rmap.set(String(r.id), r); });
 
@@ -151,21 +229,32 @@
         if (!r) {
           const data = await IB.storage.load(meta.id);
           if (!data) continue;
-          const put = await dav(c, 'PUT', dirUrl(c) + '/' + encodeURIComponent(meta.id + TAG),
-            JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8' });
+          const txt = JSON.stringify(data);
+          /* KV 的 list 索引有几十秒延迟，刚传完的那本可能还没进清单。
+             先按 key 直接探一次（单键读是实时的），内容一样就别重传。 */
+          if (api.cf) {
+            let peek = null;
+            try { peek = await api.get(meta.id + TAG); } catch (_) { }
+            if (peek && peek.status === 200 && String(peek.text).trim() === txt.trim()) { stats.same++; continue; }
+          }
+          const put = await api.put(meta.id + TAG, txt);
           if (put.status >= 400) stats.errors.push('上传《' + meta.title + '》失败 ' + put.status);
           else stats.up++;
           continue;
         }
         if (localAt > r.mtime + 2000) {
           const data = await IB.storage.load(meta.id);
-          const put = await dav(c, 'PUT', dirUrl(c) + '/' + encodeURIComponent(meta.id + TAG),
-            JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8' });
+          const put = await api.put(meta.id + TAG, JSON.stringify(data));
           if (put.status >= 400) stats.errors.push('上传《' + meta.title + '》失败 ' + put.status);
           else stats.up++;
         } else if (r.mtime > localAt + 2000) {
-          const got = await dav(c, 'GET', dirUrl(c) + '/' + encodeURIComponent(r.name), null);
+          const got = await api.get(r.name);
           if (got.status >= 400) { stats.errors.push('下载《' + meta.title + '》失败 ' + got.status); continue; }
+          /* 远端时间戳更新常常只是「刚刚上传过」的错觉，先比内容 */
+          if (api.cf) {
+            const mine = await IB.storage.load(meta.id);
+            if (mine && String(got.text).trim() === JSON.stringify(mine).trim()) { stats.same++; continue; }
+          }
           try {
             const data = JSON.parse(got.text);
             await IB.storage.save(data);
@@ -181,7 +270,8 @@
       for (let i = 0; i < remote.length; i++) {
         const r = remote[i];
         if (localIds.has(String(r.id))) continue;
-        const got = await dav(c, 'GET', dirUrl(c) + '/' + encodeURIComponent(r.name), null);
+        const got = await api.get(r.name);
+        if (got.status === 404) continue;   // 已被删、清单索引没跟上，跳过
         if (got.status >= 400) { stats.errors.push('下载 ' + r.name + ' 失败 ' + got.status); continue; }
         try {
           const data = JSON.parse(got.text);

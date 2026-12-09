@@ -230,6 +230,14 @@ input[type='range']::-webkit-slider-thumb {
 
 /* 同步表单 */
 .form { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
+
+/* 两段式切换：网盘 / Cloudflare */
+.seg { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: #0D0F14; border: 1px solid var(--line); }
+.seg button {
+  flex: 1; height: 36px; border-radius: 10px; border: 0; background: transparent;
+  color: #7C8496; font-size: 12.5px; font-family: inherit; letter-spacing: 0.2px;
+}
+.seg button.on { background: rgba(200, 146, 90, 0.16); color: #E8C79A; }
 .form label { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--muted); }
 .form input {
   height: 42px; padding: 0 12px; border-radius: 12px;
