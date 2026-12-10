@@ -176,6 +176,8 @@ window.IB = window.IB || {};
   function onDown(e) {
     if (e.pointerType === 'pen') T.penSeen = true;
     stageRect = null;
+    /* 落笔这一刻画面必须是清楚的（拖动后的预览是糊的），顺手把手停后的重绘提前做掉 */
+    if (IB.render.flushPreview) IB.render.flushPreview();
 
     if (onUI(e)) return;          // 点在界面上：交给按钮/滑块自己处理
 
@@ -1267,9 +1269,16 @@ window.IB = window.IB || {};
     const r = rect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
     if (e.ctrlKey || e.metaKey) {
+      // 触控板捏合和鼠标滚轮的量级差着一个数量级：捏合一次只推几像素，
+      // 滚轮一格就是 100~120。以前共用 0.012 的系数，滚轮刚好、触控板几乎不动。
+      // 现在按这一下的幅度分开取系数，两种设备每一下的手感才差不多。
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16;
+      else if (e.deltaMode === 2) dy *= 100;
+      const k = Math.abs(dy) < 30 ? 0.022 : 0.0115;
       // 限幅：触控板惯性 / 鼠标一格 120 都可能让指数爆掉（一次 ×4），
       // 视图会被甩到空白处，看起来就是「放大到一定程度画面全没了」。
-      const factor = U.clamp(Math.exp(-e.deltaY * 0.012), 0.62, 1.7);
+      const factor = U.clamp(Math.exp(-dy * k), 0.62, 1.7);
       IB.render.zoomAt(px, py, factor);
     } else if (e.shiftKey) {
       IB.render.panBy(-e.deltaY, 0);

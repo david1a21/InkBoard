@@ -29,6 +29,19 @@ window.IB = window.IB || {};
 
   let base, bctx, live, lctx;
   let dirtyBase = true, dirtyLive = true;
+
+  /* ---- 视图变换预览 ----
+     平移和缩放以前每次都 R.invalidate()，等于把整屏重新画一遍：
+     桌面渐变、噪点、每页模板线条、所有笔迹全都重来一次。一页几千笔的时候
+     滚一下滚轮就是一次几百毫秒的重绘，手感自然黏。
+     现在的做法：视图一变，先把上一帧画面按新的缩放/位移「拉」过去，
+     一帧只花一次 drawImage；手停下来 140ms 再老老实实重绘一遍换清晰。
+     拖动过程中看到的是略微模糊的旧画面，停下立刻变锐。 */
+  let snapCv = null;            // 上一帧真实画面（与 base 同尺寸的像素副本）
+  let snapView = null;          // 拍下那张画面时的视图参数
+  let previewDirty = false;
+  let previewTimer = 0;
+  const PREVIEW_MS = 140;
   const imgCache = new Map();
   let lastFrame = 0, frames = 0, fpsAcc = 0;
 
@@ -67,6 +80,7 @@ window.IB = window.IB || {};
       c.style.width = w + 'px';
       c.style.height = h + 'px';
     });
+    snapView = null;            // 尺寸变了，旧快照不能再用
     R.invalidate();
   };
 
@@ -120,11 +134,67 @@ window.IB = window.IB || {};
     R.view.scale = U.clamp(R.view.scale, R.minScale, R.maxScale);
   }
 
+  /* 把当前画面拷贝一份，记下当时的视图参数 */
+  function grabSnap() {
+    if (!base || !base.width) return;
+    if (!snapCv) snapCv = document.createElement('canvas');
+    if (snapCv.width !== base.width || snapCv.height !== base.height) {
+      snapCv.width = base.width; snapCv.height = base.height;
+    }
+    const g = snapCv.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, snapCv.width, snapCv.height);
+    g.drawImage(base, 0, 0);
+    snapView = { scale: R.view.scale, x: R.view.x, y: R.view.y };
+  }
+
+  /* 视图变了：先只挂预览，等手停下再重绘 */
+  function markPreview() {
+    if (!snapView || !snapCv) { R.invalidate(); R.invalidateLive(); return; }
+    previewDirty = true;
+    /* live 层是「正在写的这一笔」，坐标跟着视图走，预览期间先清掉，下一帧会重画 */
+    if (lctx) {
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.clearRect(0, 0, live.width, live.height);
+      liveSeq = -1; liveN = -1; liveVk = ''; liveBox = null;
+      dirtyLive = true;
+    }
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(function () {
+      previewTimer = 0;
+      previewDirty = false;
+      dirtyBase = true;
+    }, PREVIEW_MS);
+  }
+
+  /* 落笔、翻页、导出这类「不能拿模糊画面凑合」的时刻，把预览立刻换成真画面 */
+  R.flushPreview = function () {
+    if (!previewDirty && !previewTimer) return;
+    clearTimeout(previewTimer); previewTimer = 0;
+    previewDirty = false;
+    dirtyBase = true;
+  };
+
+  function drawPreview() {
+    previewDirty = false;
+    if (!snapCv || !snapView || !base.width) { dirtyBase = true; return; }
+    const f = R.view.scale / snapView.scale;
+    const dx = (R.view.x - snapView.x * f) * R.dpr;
+    const dy = (R.view.y - snapView.y * f) * R.dpr;
+    const W = base.width, H = base.height;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.fillStyle = R.bgNow || '#1B1713';
+    bctx.fillRect(0, 0, W, H);
+    bctx.imageSmoothingEnabled = true;
+    bctx.imageSmoothingQuality = 'low';
+    bctx.drawImage(snapCv, dx, dy, W * f, H * f);
+    R.frameMs = 0;
+  }
+
   R.setView = function (scale, x, y) {
     R.view.scale = scale; R.view.x = x; R.view.y = y;
     applyView();
-    R.invalidate();
-    R.invalidateLive();
+    markPreview();
     IB.doc.emit('view');
   };
 
@@ -148,7 +218,7 @@ window.IB = window.IB || {};
   }
   R.ensurePageVisible = ensurePageVisible;
 
-  R.zoomAt = function (px, py, factor) {
+  R.zoomAt = function (px, py, factor, hard) {
     const v = R.view;
     const before = R.screenToDoc(px, py);
     const next = U.clamp(v.scale * factor, R.minScale, R.maxScale);
@@ -156,26 +226,28 @@ window.IB = window.IB || {};
     v.scale = next;
     v.x = px - before.x * next;
     v.y = py - before.y * next;
-    R.invalidate(); R.invalidateLive();
+    markPreview();
+    if (hard) R.flushPreview();   // 按钮/快捷键点一下，要立刻清楚，不留糊帧
     ensurePageVisible();
     IB.doc.emit('view');
   };
 
-  R.setZoom = function (scale, center) {
+  R.setZoom = function (scale, center, hard) {
     const cx = center ? center.x : R.cssW / 2;
     const cy = center ? center.y : R.cssH / 2;
     const before = R.screenToDoc(cx, cy);
     R.view.scale = U.clamp(scale, R.minScale, R.maxScale);
     R.view.x = cx - before.x * R.view.scale;
     R.view.y = cy - before.y * R.view.scale;
-    R.invalidate(); R.invalidateLive();
+    markPreview();
+    if (hard) R.flushPreview();
     ensurePageVisible();
     IB.doc.emit('view');
   };
 
   R.panBy = function (dx, dy) {
     R.view.x += dx; R.view.y += dy;
-    R.invalidate(); R.invalidateLive();
+    markPreview();
     IB.doc.emit('view');
   };
 
@@ -758,6 +830,8 @@ window.IB = window.IB || {};
     dirtyInk.clear();
     R.frameMs = U.now() - t0;
     dirtyBase = false;
+    previewDirty = false;
+    grabSnap();                 // 这一帧是清楚的，留作下次拖动的底板
   };
 
   R.invalidateInk = function (idx) {
@@ -913,6 +987,9 @@ window.IB = window.IB || {};
     if (dirtyBase) {
       R.renderBaseNow();
       if (holdLive) { holdLive = false; clearLiveLayer(); }
+    } else if (previewDirty) {
+      /* 平移/缩放中的轻量帧：把上一帧整块拉过去，不做任何内容重绘 */
+      drawPreview();
     } else if (dirtyInk.size) {
       /* 只有某几页的笔迹变了（荧光笔 / 橡皮这类的隔离合成）：局部贴回 + 局部重画。
          以前这里走的是整屏重绘，一页笔记写一行荧光笔就要重铺整个窗口。 */

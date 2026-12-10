@@ -583,10 +583,10 @@ window.IB = window.IB || {};
     $$('#zoomPop [data-z]').forEach(function (b) {
       b.addEventListener('click', function () {
         const z = b.dataset.z;
-        if (z === 'in') IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25);
-        else if (z === 'out') IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8);
+        if (z === 'in') IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25, true);
+        else if (z === 'out') IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8, true);
         else if (z === 'fit') IB.render.fitPage(IB.doc.pageIndex);
-        else if (z === '100') IB.render.setZoom(1);
+        else if (z === '100') IB.render.setZoom(1, null, true);
         closePops();
       });
     });
@@ -685,6 +685,7 @@ window.IB = window.IB || {};
     IB.render.centerOnPage(idx);
     IB.tools.syncPage && IB.tools.syncPage();
     UI.updatePageInfo();
+    if (UI.updateAddButtons) UI.updateAddButtons(IB.doc.doc);
     IB.doc.emit('change', { reason: 'page' });
   }
   UI.goPage = goPage;
@@ -2263,6 +2264,38 @@ window.IB = window.IB || {};
     card.querySelector('.pc-del').style.display = doc.pages.length > 1 ? '' : 'none';
   }
 
+  /* 「新页」永远在；「续纸」只在当前页确实有模板时才出现。
+     一张空白纸的页，续纸和新页产出的东西一模一样——并排摆两个按钮，
+     只会让人对着它猜"到底差在哪"。有模板时按钮直接写"续方格""续单行本"，
+     一眼就知道续的是什么。 */
+  const TPL_NAME = {
+    line: '单行本', grid: '方格', dot: '点阵', axis: '坐标系',
+    cornell: '康奈尔', exam: '错题本', vocab: '单词本', music: '五线谱', schedule: '周课表'
+  };
+
+  function updateAddButtons(doc) {
+    const box = $('#pageList');
+    if (!doc || !box) return;
+    const cur = doc.pages[IB.doc.pageIndex];
+    const tpl = cur && cur.template && cur.template !== 'blank' ? cur.template : '';
+    let cont = box.querySelector('.page-add.cont');
+    if (!tpl) {
+      if (cont) cont.remove();
+      return;
+    }
+    if (!cont) {
+      cont = document.createElement('button');
+      cont.className = 'page-add cont';
+      cont.innerHTML = '<svg viewBox="0 0 24 24"><rect x="8" y="6" width="10" height="13" rx="1.6"/><path d="M6 9v11a1.6 1.6 0 0 0 1.6 1.6H15"/><path d="M11 10.5h4M11 13.5h4"/></svg><span class="pa-label"></span>';
+      cont.addEventListener('click', addSheetAfterCurrent);
+      box.appendChild(cont);
+    }
+    const name = TPL_NAME[tpl] || '同款';
+    cont.querySelector('.pa-label').textContent = '续' + name;
+    cont.title = '再来一张' + name + '：模板跟这一页一样，接着往下写';
+  }
+  UI.updateAddButtons = updateAddButtons;
+
   UI.renderPages = function () {
     const box = $('#pageList');
     if (!box) return;
@@ -2292,19 +2325,12 @@ window.IB = window.IB || {};
       add.className = 'page-add';
       add.innerHTML = '<svg viewBox="0 0 24 24"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13 3v6h6"/><path d="M12 12v6M9 15h6"/></svg>' +
         '<span class="pa-label">新页</span>';
-      add.title = '新建一页（干净的白纸，不沿用这一页的格式）';
+      add.title = '新建一页空白纸（不沿用这一页的格式）';
       add.addEventListener('click', addPageAfterCurrent);
       box.appendChild(add);
-
-      const addSheet = document.createElement('button');
-      addSheet.className = 'page-add cont';
-      addSheet.innerHTML = '<svg viewBox="0 0 24 24"><rect x="8" y="6" width="10" height="13" rx="1.6"/><path d="M6 9v11a1.6 1.6 0 0 0 1.6 1.6H15"/><path d="M11 10.5h4M11 13.5h4"/></svg>' +
-        '<span class="pa-label">续纸</span>';
-      addSheet.title = '续一张纸（沿用这一页的模板：行线、方格、错题本…）';
-      addSheet.addEventListener('click', addSheetAfterCurrent);
-      box.appendChild(addSheet);
       cards = Array.prototype.slice.call(box.querySelectorAll('.page-card'));
     }
+    updateAddButtons(doc);
 
     const cur = box.querySelector('.page-card.active');
     if (cur && cur.scrollIntoView) {
@@ -2885,8 +2911,8 @@ window.IB = window.IB || {};
         return;
       }
       if (mod && e.key === '0') { e.preventDefault(); IB.render.fitPage(IB.doc.pageIndex); return; }
-      if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25); return; }
-      if (mod && e.key === '-') { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8); return; }
+      if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25, true); return; }
+      if (mod && e.key === '-') { e.preventDefault(); IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8, true); return; }
 
       /* 快捷键说明：Shift+/ 就是 ?，另配一个 ⌘/ 给不习惯按 Shift 的人 */
       if (e.key === '?' || (mod && e.key === '/')) {
@@ -3010,6 +3036,7 @@ window.IB = window.IB || {};
     IB.doc.on('change', function (ev) {
       UI.updatePageInfo();
       if (ev && (ev.reason === 'page' || ev.reason === 'page-add' || ev.reason === 'page-remove')) UI.renderPages();
+      if (ev && ev.reason === 'template' && UI.updateAddButtons) UI.updateAddButtons(IB.doc.doc);
     });
   }
 
@@ -3344,8 +3371,8 @@ window.IB = window.IB || {};
       case 'undo': IB.doc.history.undo(); break;
       case 'redo': IB.doc.history.redo(); break;
       case 'delete': if (IB.tools.deleteSelection()) UI.renderLayers(); break;
-      case 'zoom-in': IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25); break;
-      case 'zoom-out': IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8); break;
+      case 'zoom-in': IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 1.25, true); break;
+      case 'zoom-out': IB.render.zoomAt(IB.render.cssW / 2, IB.render.cssH / 2, 0.8, true); break;
       case 'zoom-fit': IB.render.fitPage(IB.doc.pageIndex); break;
       case 'prev-page': goPage(IB.doc.pageIndex - 1); break;
       case 'next-page': goPage(IB.doc.pageIndex + 1); break;

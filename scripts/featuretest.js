@@ -1245,9 +1245,11 @@ IB.__ft.stepV13 = async function () {
     IB.ui.renderPages();
     await H.wait(150);
     const paAdd = document.querySelectorAll('#pageList .page-add');
-    ok2('页面条末尾有「新页」和「续纸」两个按钮',
+    /* 这一页是方格模板，所以续纸按钮会带模板名（「续方格」）；
+       空白页上它整个不出现——那种页续出来的东西和新页一模一样。 */
+    ok2('页面条末尾：空白页只有「新页」，有模板时多一个「续××」',
       paAdd.length === 2 &&
-      /新页/.test(paAdd[0].textContent) && /续纸/.test(paAdd[1].textContent),
+      /新页/.test(paAdd[0].textContent) && /^续/.test(paAdd[1].textContent.trim()),
       Array.prototype.map.call(paAdd, function (b) { return b.textContent.trim(); }));
 
     /* 撤销/重做：清干净栈再单独验一步，别让前面的删除记录搅局 */
@@ -1262,6 +1264,18 @@ IB.__ft.stepV13 = async function () {
     IB.doc.history.redo();
     await H.wait(120);
     ok2('重做又把它放回来', IB.doc.doc.pages.length === n1 + 1, IB.doc.doc.pages.length);
+
+    /* 空白页上的「续纸」必须收起来：那种页续出来的东西和新页完全一样 */
+    const keepTpl = IB.doc.doc.pages[IB.doc.pageIndex].template;
+    IB.doc.setPageTemplate(IB.doc.pageIndex, 'blank');
+    await H.wait(140);
+    const paAddBlank = document.querySelectorAll('#pageList .page-add');
+    ok2('空白页上「续××」自动收起，只留「新页」', paAddBlank.length === 1, paAddBlank.length);
+    IB.doc.setPageTemplate(IB.doc.pageIndex, keepTpl);
+    await H.wait(140);
+    const paAddBack = document.querySelectorAll('#pageList .page-add');
+    ok2('换回方格模板后「续方格」又出来了', paAddBack.length === 2 &&
+      /续方格/.test(paAddBack[1].textContent), paAddBack.length);
 
     IB.ui.setLayout('classic');
 

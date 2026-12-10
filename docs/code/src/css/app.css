@@ -2206,6 +2206,8 @@ body.layout-xo .page-add { width: 74px; }
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 .page-add.cont { color: color-mix(in srgb, var(--text) 46%, transparent); border-color: rgba(var(--hi-rgb), 0.16); }
+/* 续纸按钮要放下「续方格」「续坐标系」这种三字标签，给点呼吸位 */
+.page-add.cont .pa-label { letter-spacing: 0; padding: 0 4px; text-align: center; white-space: nowrap; }
 .page-add.cont:hover { color: var(--accent-2); border-color: color-mix(in srgb, var(--accent) 46%, transparent); }
 
 /* ============================================================
