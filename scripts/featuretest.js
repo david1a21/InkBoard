@@ -1194,6 +1194,51 @@ IB.__ft.stepV13 = async function () {
       { mode: IB.ui.stripMode, html: (document.getElementById('pageList') || {}).innerHTML ? String(document.getElementById('pageList').innerHTML).slice(0, 120) : 'empty' });
     ok2('当前笔记本在列表里高亮',
       !!document.querySelector('#pageList .book-mini.active'));
+    /* 笔记本卡右键：改名 / 删除 就地能做 */
+    (function () {
+      const card = document.querySelector('#pageList .book-mini');
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      card.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, clientX: r.left + 12, clientY: r.top + 12
+      }));
+    })();
+    await H.wait(160);
+    (function () {
+      const cm = document.getElementById('ctxMenu');
+      const txt = cm ? cm.textContent : '';
+      ok2('笔记本卡右键能叫出改名和删除', !!cm && !cm.hidden && txt.indexOf('重命名') >= 0 && txt.indexOf('删除笔记本') >= 0, { txt: txt });
+      document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    })();
+    await H.wait(120);
+
+    /* 抽屉里：改名/删除按钮常显（不再是悬停才出现） */
+    IB.ui.refreshBooks();
+    await H.wait(200);
+    (function () {
+      const act = document.querySelector('#bookList .book-row .bk-act');
+      const btns = document.querySelectorAll('#bookList .book-row .bk-act .mini-btn');
+      ok2('抽屉里每本都有改名与删除按钮，且默认就可见',
+        btns.length >= 2 && !!act && parseFloat(getComputedStyle(act).opacity) > 0.3,
+        { btns: btns.length, op: act ? getComputedStyle(act).opacity : 'none' });
+    })();
+    document.getElementById('bookDrawer').classList.remove('open');
+
+    /* 历史备份：说清占用与上限，并给出清理入口 */
+    IB.ui.handleMenu('backups');
+    await H.wait(300);
+    (function () {
+      const mb = document.getElementById('modalBody');
+      const txt = mb ? mb.textContent : '';
+      ok2('历史备份弹窗交代保留上限（40 份 / 200 MB）', txt.indexOf('40 份') >= 0 && txt.indexOf('200 MB') >= 0, { txt: txt.slice(0, 120) });
+      const hasRow = document.querySelectorAll('#modalBody [data-bk]').length > 0;
+      const trimBtn = !!document.querySelector('#modalBody [data-bktrim]');
+      ok2('有备份时给出占用总量与「只留最近 10 份」', !hasRow || (txt.indexOf('占用') >= 0 && trimBtn), { hasRow: hasRow, trim: trimBtn });
+      const btn = document.getElementById('modalClose');
+      if (btn) btn.click();
+    })();
+    await H.wait(160);
+
     IB.ui.setStripMode('pages');
     await H.wait(240);
     ok2('切回页面后恢复页面卡',

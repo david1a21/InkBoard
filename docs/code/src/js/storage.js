@@ -75,10 +75,58 @@ window.IB = window.IB || {};
     return true;
   };
 
+  /* 备份清单：一律返回「数组 + 挂在数组上的 total/count/dir」，
+     老版本安装包只回一个数组，这里做兼容。 */
   S.backups = async function (id) {
-    if (S.native) return window.inkboard.backups(id);
+    if (S.native) {
+      const r = await window.inkboard.backups(id);
+      if (Array.isArray(r)) {
+        const t = r.reduce(function (n, b) { return n + (b.size || 0); }, 0);
+        r.total = t; r.count = r.length; r.dir = '';
+        return r;
+      }
+      const items = (r && r.items) || [];
+      items.total = (r && r.total) || 0;
+      items.count = (r && r.count) || items.length;
+      items.dir = (r && r.dir) || '';
+      return items;
+    }
     const arr = JSON.parse(localStorage.getItem(LS_KEY + 'backups.' + id) || '[]');
-    return arr.map(function (b, i) { return { name: '第 ' + (i + 1) + ' 份', at: b.at, size: b.json.length, inline: b.json }; });
+    const out = arr.map(function (b, i) { return { name: '第 ' + (i + 1) + ' 份', at: b.at, size: b.json.length, inline: b.json }; });
+    out.total = out.reduce(function (n, b) { return n + b.size; }, 0);
+    out.count = out.length;
+    out.dir = 'localStorage';
+    return out;
+  };
+
+  /* 主进程版本够新才有这两个动作：老安装包里没有，界面上就不显示那个按钮 */
+  S.canPruneBackups = function () { return !!(S.native && window.inkboard.backupsTrim); };
+
+  S.backupsTrim = async function (id, keep) {
+    if (S.canPruneBackups()) return window.inkboard.backupsTrim(id, keep);
+    if (!S.native) {
+      const key = LS_KEY + 'backups.' + id;
+      const arr = JSON.parse(localStorage.getItem(key) || '[]');
+      localStorage.setItem(key, JSON.stringify(arr.slice(0, Math.max(1, keep || 10))));
+      return { count: Math.min(arr.length, keep || 10), total: 0 };
+    }
+    return null;
+  };
+
+  S.backupsPurge = async function (id) {
+    if (S.native && window.inkboard.backupsPurge) return window.inkboard.backupsPurge(id);
+    if (!S.native) { localStorage.removeItem(LS_KEY + 'backups.' + id); return { count: 0, total: 0 }; }
+    return null;
+  };
+
+  S.reveal = function (id) {
+    if (S.native && window.inkboard.reveal) return window.inkboard.reveal(id);
+    return Promise.resolve(false);
+  };
+
+  S.revealBackups = function (id) {
+    if (S.native && window.inkboard.revealBackups) return window.inkboard.revealBackups(id);
+    return Promise.resolve('');
   };
 
   S.restore = async function (ref) {

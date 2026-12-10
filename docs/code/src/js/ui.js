@@ -1556,9 +1556,24 @@ window.IB = window.IB || {};
 
   /* ---------------- 备份 / 导入导出 ---------------- */
   async function showBackups() {
-    const list = await IB.storage.backups(IB.doc.doc.id);
-    if (!list.length) { openModal('历史备份', '<p>还没有历史备份。每次自动保存都会同时生成一份快照，最多保留 40 份。</p>'); return; }
-    let html = '<p style="color:#8B93A5">共 ' + list.length + ' 份，点击「恢复」会载入该版本（当前内容会先保存一份备份）。</p>';
+    const id = IB.doc.doc.id;
+    const list = await IB.storage.backups(id);
+    const total = list.total || 0;
+    const canPrune = IB.storage.canPruneBackups && IB.storage.canPruneBackups();
+    const head = '<p style="color:#8B93A5">' +
+      (list.length
+        ? '共 ' + (list.count || list.length) + ' 份 · 占用 ' + U.fmtBytes(total) +
+          (canPrune ? '（单个笔记本最多 40 份、总量 200 MB，超了会自动淘汰最旧的）' : '')
+        : '还没有历史备份。每次自动保存会顺手留一份快照，同一本 4 分钟最多一份；单个笔记本最多 40 份、总量 200 MB，超了自动淘汰最旧的。') +
+      '</p>';
+    const tools = (canPrune && list.length)
+      ? '<div class="row-btns" style="margin:2px 0 10px">' +
+        '<button class="ghost-btn sm" data-bktrim="10">只留最近 10 份</button>' +
+        '<button class="ghost-btn sm" data-bkopen="1">打开备份文件夹</button>' +
+        '<button class="ghost-btn sm danger" data-bkpurge="1">全部清掉</button></div>'
+      : '';
+    if (!list.length) { openModal('历史备份', head); return; }
+    let html = head + tools;
     list.forEach(function (b, i) {
       html += '<div class="bk-row"><div class="grow"><b>' + U.fmtTime(b.at) + '</b><small>' + U.fmtBytes(b.size) + '</small></div>' +
         '<button class="ghost-btn sm" data-bk="' + i + '">恢复</button></div>';
@@ -1580,6 +1595,21 @@ window.IB = window.IB || {};
         }
       });
     });
+    const t = $('#modalBody [data-bktrim]');
+    if (t) t.onclick = async function () {
+      const r = await IB.storage.backupsTrim(id, 10);
+      UI.toast('已清理，剩 ' + ((r && r.count) || 0) + ' 份' + (r && r.total ? ' · ' + U.fmtBytes(r.total) : ''));
+      closeModal();
+      setTimeout(showBackups, 60);
+    };
+    const o = $('#modalBody [data-bkopen]');
+    if (o) o.onclick = function () { IB.storage.revealBackups(id); };
+    const pg = $('#modalBody [data-bkpurge]');
+    if (pg) pg.onclick = async function () {
+      await IB.storage.backupsPurge(id);
+      UI.toast('这本笔记本的历史备份已清空');
+      closeModal();
+    };
   }
 
   async function exportDoc() {
@@ -1738,9 +1768,20 @@ window.IB = window.IB || {};
         if (b.id === curId) { $('#bookDrawer').classList.remove('open'); return; }
         IB.app.openNotebook(b.id);
       });
+      /* 右键同一套动作：抽屉里、笔记本条上都能叫出来，不用去找那两个小按钮 */
+      row.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+        bookMenu(e.clientX, e.clientY, b);
+      });
       box.appendChild(row);
     });
   };
+
+  /* 笔记本的右键菜单：改名 / 删除 / 在本子所在位置看看 */
+  function bookMenu(x, y, b) {
+    UI.openCtxMenu(x, y, 'book', { book: b });
+  }
+  UI.bookMenu = bookMenu;
 
   function renameBook(b) {
     UI.promptModal('重命名笔记本', b.title || '未命名笔记', async function (v) {
@@ -1764,8 +1805,10 @@ window.IB = window.IB || {};
 
   function deleteBook(b) {
     const cur = b.id === IB.doc.doc.id;
+    const prune = IB.storage.canPruneBackups && IB.storage.canPruneBackups();
     openModal('删除笔记本', '<p>确定删除「' + escapeHtml(b.title || '未命名笔记') + '」？</p>' +
-      '<p class="hint">这本笔记本里的所有页面和笔迹会一起删掉，历史备份仍保留在数据目录里。</p>' +
+      '<p class="hint">这本笔记本里的所有页面和笔迹会一起删掉，' +
+      (prune ? '它的历史备份也一并清掉，磁盘上不留东西。' : '历史备份仍保留在数据目录里。') + '</p>' +
       '<div class="row-btns"><button class="ghost-btn" data-del="no">取消</button>' +
       '<button class="ghost-btn danger" data-del="yes">删除</button></div>');
     $$('#modalBody [data-del]').forEach(function (btn) {
@@ -1960,6 +2003,12 @@ window.IB = window.IB || {};
       card.dataset.book = b.id;
       card.innerHTML = '<span class="bm-name">' + escapeHtml(b.title || '未命名笔记') + '</span>' +
         '<span class="pc-num">' + (b.pages || 0) + ' 页</span>';
+      /* 右键＝改名/删除：笔记本条上直接动手，不用先开抽屉 */
+      card.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        bookMenu(e.clientX, e.clientY, b);
+      });
       box.appendChild(card);
     });
     const add = document.createElement('button');
@@ -3348,6 +3397,14 @@ window.IB = window.IB || {};
       sep2.className = 'ctx-sep';
       el.appendChild(sep2);
       el.appendChild(ctxItem('删除节点', 'Del', function () { IB.shapes.removeSelected(); }, true));
+    } else if (kind === 'book' && hit.book) {
+      const b = hit.book;
+      el.appendChild(ctxItem('重命名', '', function () { renameBook(b); }));
+      el.appendChild(ctxItem('在文件夹里显示', '', function () { IB.storage.reveal(b.id); }));
+      const sep = document.createElement('div');
+      sep.className = 'ctx-sep';
+      el.appendChild(sep);
+      el.appendChild(ctxItem('删除笔记本', '', function () { deleteBook(b); }, true));
     } else if (kind === 'shape' && hit.shape) {
       const sh = hit.shape;
       const pi = IB.doc.pageIndex;

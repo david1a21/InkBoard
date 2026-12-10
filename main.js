@@ -9,11 +9,15 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const os = require('node:os');
+const crypto = require('node:crypto');
 const syncMod = require('./src/sync.js');
 const updater = require('./updater.js');
 
 const isMac = process.platform === 'darwin';
+/* 历史备份的两道闸：份数 + 体积。
+   只按份数限不够——一本 5MB 的笔记留 40 份就是 200MB，本子越写越大，这个数会一直涨。 */
 const MAX_BACKUPS = 40;
+const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -559,15 +563,53 @@ async function writeMeta(id, data, size) {
 }
 
 /* 备份别每次都写：一份几百 KB 到几 MB，写两遍盘等于保存耗时翻倍。
-   同一本 4 分钟内最多留一份，反而比"每 1.5 秒一份、只留 40 份"能找回更早的版本。 */
+   同一本 4 分钟内最多留一份，反而比"每 1.5 秒一份、只留 40 份"能找回更早的版本。
+   内容跟上一次备份一模一样（只是动了视图/翻页）时干脆不占位。 */
 const BACKUP_MIN_MS = 4 * 60 * 1000;
 const lastBackupAt = new Map();
+const lastBackupHash = new Map();
+
+/* 旧的先走：先保证不超过 40 份，再保证单本备份总量不超过 200MB。
+   至少留 3 份，免得一本特别大的笔记把自己的历史全清光。 */
+async function pruneBackups(dir) {
+  let names = [];
+  try { names = (await fsp.readdir(dir)).filter((f) => f.endsWith('.json')); } catch (_) { return { kept: 0, total: 0 }; }
+  const recs = [];
+  for (const f of names) {
+    try {
+      const st = await fsp.stat(path.join(dir, f));
+      recs.push({ f, size: st.size, t: st.mtimeMs });
+    } catch (_) { }
+  }
+  recs.sort((a, b) => a.t - b.t);
+  let total = recs.reduce((n, r) => n + r.size, 0);
+  let drop = 0;
+  while (recs.length - drop > MAX_BACKUPS) total -= recs[drop++].size;
+  while (total > MAX_BACKUP_BYTES && recs.length - drop > 3) total -= recs[drop++].size;
+  for (let i = 0; i < drop; i++) {
+    try { await fsp.unlink(path.join(dir, recs[i].f)); } catch (_) { }
+  }
+  return { kept: recs.length - drop, total: Math.max(0, total) };
+}
+
+async function backupStats(dir) {
+  let names = [];
+  try { names = (await fsp.readdir(dir)).filter((f) => f.endsWith('.json')); } catch (_) { return { count: 0, total: 0 }; }
+  let total = 0;
+  for (const f of names) {
+    try { total += (await fsp.stat(path.join(dir, f))).size; } catch (_) { }
+  }
+  return { count: names.length, total };
+}
 
 async function writeBackup(id, json) {
   try {
     const now = Date.now();
     if (now - (lastBackupAt.get(id) || 0) < BACKUP_MIN_MS) return null;
+    const h = crypto.createHash('sha1').update(json).digest('hex');
+    if (h === lastBackupHash.get(id)) { lastBackupAt.set(id, now); return null; }
     lastBackupAt.set(id, now);
+    lastBackupHash.set(id, h);
     const dir = path.join(backupsDir(), safeId(id));
     await fsp.mkdir(dir, { recursive: true });
     const ts = new Date();
@@ -576,12 +618,7 @@ async function writeBackup(id, json) {
       p2(ts.getHours()) + p2(ts.getMinutes()) + p2(ts.getSeconds()) + '-' + String(ts.getMilliseconds()).padStart(3, '0') + '.json';
     const file = path.join(dir, name);
     await fsp.writeFile(file, json, 'utf8');
-    // 只保留最近 N 份
-    const list = (await fsp.readdir(dir)).filter((f) => f.endsWith('.json')).sort();
-    while (list.length > MAX_BACKUPS) {
-      const old = list.shift();
-      try { await fsp.unlink(path.join(dir, old)); } catch (_) { }
-    }
+    await pruneBackups(dir);
     return file;
   } catch (e) {
     return null;
@@ -620,9 +657,13 @@ ipcMain.handle('storage:load', async (_e, id) => {
 });
 
 ipcMain.handle('storage:delete', async (_e, id) => {
-  try { await fsp.unlink(path.join(docsDir(), safeId(id) + '.json')); } catch (_) { }
-  try { await fsp.unlink(path.join(metaDir(), safeId(id) + '.json')); } catch (_) { }
-  lastBackupAt.delete(safeId(id));
+  const sid = safeId(id);
+  try { await fsp.unlink(path.join(docsDir(), sid + '.json')); } catch (_) { }
+  try { await fsp.unlink(path.join(metaDir(), sid + '.json')); } catch (_) { }
+  lastBackupAt.delete(sid);
+  lastBackupHash.delete(sid);
+  /* 备份跟着本子一起走：删掉的笔记没人会去翻它的快照，留着只是占盘 */
+  try { await fsp.rm(path.join(backupsDir(), sid), { recursive: true, force: true }); } catch (_) { }
   return true;
 });
 
@@ -631,12 +672,43 @@ ipcMain.handle('storage:backups', async (_e, id) => {
   try {
     const files = (await fsp.readdir(dir)).filter((f) => f.endsWith('.json')).sort().reverse();
     const out = [];
-    for (const f of files.slice(0, 60)) {
+    let total = 0;
+    for (const f of files) {
       const st = await fsp.stat(path.join(dir, f));
-      out.push({ name: f, size: st.size, at: st.mtimeMs, path: path.join(dir, f) });
+      total += st.size;
+      if (out.length < 60) out.push({ name: f, size: st.size, at: st.mtimeMs, path: path.join(dir, f) });
     }
-    return out;
-  } catch (_) { return []; }
+    return { items: out, total: total, count: files.length, dir: dir };
+  } catch (_) { return { items: [], total: 0, count: 0, dir: dir }; }
+});
+
+/* 手动瘦身：只留最近 N 份 / 整本清空。界面上那两行按钮走这里。 */
+ipcMain.handle('storage:backupsTrim', async (_e, payload) => {
+  const p = payload || {};
+  const dir = path.join(backupsDir(), safeId(p.id));
+  const keep = Math.max(1, Math.min(MAX_BACKUPS, Number(p.keep) || 10));
+  try {
+    const files = (await fsp.readdir(dir)).filter((f) => f.endsWith('.json')).sort().reverse();
+    for (const f of files.slice(keep)) {
+      try { await fsp.unlink(path.join(dir, f)); } catch (_) { }
+    }
+  } catch (_) { }
+  return backupStats(dir);
+});
+
+ipcMain.handle('storage:backupsPurge', async (_e, id) => {
+  const dir = path.join(backupsDir(), safeId(id));
+  try { await fsp.rm(dir, { recursive: true, force: true }); } catch (_) { }
+  lastBackupHash.delete(safeId(id));
+  return { count: 0, total: 0 };
+});
+
+/* 把备份目录直接摊在文件管理器里，用户想自己翻/自己删都行 */
+ipcMain.handle('storage:revealBackups', async (_e, id) => {
+  const dir = path.join(backupsDir(), safeId(id));
+  try { await fsp.mkdir(dir, { recursive: true }); } catch (_) { }
+  await shell.openPath(dir);
+  return dir;
 });
 
 ipcMain.handle('storage:restore', async (_e, file) => {

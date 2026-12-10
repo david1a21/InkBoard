@@ -471,7 +471,7 @@
         </header>
         <div class="book-list" id="bookList"></div>
         <footer class="bd-foot">
-          <span id="bookHint">每个笔记本独立保存，可随时切换</span>
+          <span id="bookHint">悬停或右键任意一本：改名 / 删除。每个笔记本独立保存</span>
         </footer>
       </aside>
 

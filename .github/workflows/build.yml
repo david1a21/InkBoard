@@ -26,7 +26,7 @@ jobs:
         run: |
           xvfb-run -a --server-args="-screen 0 1600x1000x24" npx electron . --selftest --no-sandbox \
             --user-data-dir=/tmp/ink-selftest | tee /tmp/selftest.log
-          grep -q '"summary": "34/34 通过"' /tmp/selftest.log
+          grep -q '"summary": "35/35 通过"' /tmp/selftest.log
       - name: Run PDF import end-to-end test
         run: |
           python3 scripts/make-test-pdf.py /tmp/test.pdf
