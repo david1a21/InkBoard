@@ -566,11 +566,16 @@ window.IB = window.IB || {};
   };
 
   /* ---------------- 页面操作 ---------------- */
-  D.addPage = function (after) {
+  /* after：插在哪一页之后；opt.fresh：这一页是一张全新的空白纸，
+     不沿用当前页的模板（"新建一页"vs"续一张纸"是两件事，别混成一个动作） */
+  D.addPage = function (after, opt) {
     const d = D.doc;
+    const fresh = !!(opt && opt.fresh);
     const idx = after == null ? d.pages.length : after + 1;
     const p = newPage(d);
-    p.template = d.pages[Math.min(idx - 1, d.pages.length - 1)] ? d.pages[Math.min(idx - 1, d.pages.length - 1)].template : 'blank';
+    const prev = d.pages[Math.min(idx - 1, d.pages.length - 1)];
+    p.template = fresh ? 'blank' : (prev ? prev.template : 'blank');
+    if (fresh) { p.bookmark = false; p.title = ''; }
     const apply = function () { D.doc.pages.splice(idx, 0, p); emit('pages'); emit('invalidate'); };
     const revert = function () {
       const i = D.doc.pages.indexOf(p);
@@ -579,7 +584,7 @@ window.IB = window.IB || {};
       emit('pages'); emit('invalidate');
     };
     apply();
-    D.history.push({ label: '新建页面', undo: revert, redo: apply });
+    D.history.push({ label: fresh ? '新建页面' : '续一张纸', undo: revert, redo: apply });
     D.touch();
     emit('change', { reason: 'page-add' });
     return p;

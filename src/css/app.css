@@ -2109,3 +2109,63 @@ body.layout-xo .page-card.drop-after::before {
 }
 body.layout-xo .page-card.drop-before::before { top: -5px; bottom: auto; }
 body.layout-xo .page-card.drop-after::before { bottom: -5px; top: auto; }
+
+/* ---------- 页面条末尾：新页 / 续纸（1.9.11） ---------- */
+.page-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 10px;
+  transition: border-color .15s ease, background .15s ease, transform .15s ease;
+}
+.page-add svg {
+  width: 20px; height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.page-add .pa-label { font-size: 10px; letter-spacing: 0.4px; line-height: 1; }
+.page-add:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.page-add.cont { color: color-mix(in srgb, var(--muted) 92%, transparent); }
+.page-add.cont:hover { color: var(--accent-2); }
+
+/* 1.9.11：新页 / 续纸 做成矮按钮，跟页面卡明显区分，也省竖列空间 */
+.page-add,
+body.layout-xo .page-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 54px;
+  height: 46px;
+  min-height: 46px;
+  border-radius: 8px;
+  font-size: 10px;
+  transition: border-color .15s ease, background .15s ease, color .15s ease, transform .15s ease;
+}
+body.layout-xo .page-add { width: 74px; }
+.page-add svg {
+  width: 19px; height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.page-add .pa-label { font-size: 10px; letter-spacing: 0.4px; line-height: 1; }
+.page-add:not(.cont) {
+  color: color-mix(in srgb, var(--accent) 72%, #fff);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.page-add:not(.cont):hover {
+  color: var(--accent-2);
+  border-color: color-mix(in srgb, var(--accent) 66%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.page-add.cont { color: rgba(255, 255, 255, 0.42); border-color: rgba(255, 255, 255, 0.16); }
+.page-add.cont:hover { color: var(--accent-2); border-color: color-mix(in srgb, var(--accent) 46%, transparent); }

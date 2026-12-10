@@ -1217,6 +1217,54 @@ IB.__ft.stepV13 = async function () {
     ok2('切页/改名不重建页面卡片（同一批 DOM 节点）', cardA === cardB);
     IB.ui.setLayout('classic');
 
+    /* 1.9.11：新建一页（空白） 与 续一张纸（同模板）是两个动作 */
+    IB.ui.setLayout('xo');
+    while (IB.doc.doc.pages.length > 2) IB.doc.removePage(IB.doc.doc.pages.length - 1);
+    IB.ui.goPage(0);
+    IB.doc.setPageTemplate(0, 'grid');
+    IB.doc.doc.pages[0].title = '错题整理';
+    IB.doc.doc.pages[0].bookmark = true;
+    const n0 = IB.doc.doc.pages.length;
+    IB.ui.addPageAfterCurrent();
+    await H.wait(200);
+    const freshPg = IB.doc.doc.pages[1];
+    ok2('「新建一页」出来的是干净的空白纸（不沿用这一页的方格模板）',
+      IB.doc.doc.pages.length === n0 + 1 && freshPg.template === 'blank', freshPg.template);
+    ok2('「新建一页」不带上一页的标题和书签',
+      !freshPg.title && !freshPg.bookmark, { 标题: freshPg.title, 书签: !!freshPg.bookmark });
+    ok2('「新建一页」会跳到刚建的那一页', IB.doc.pageIndex === 1, IB.doc.pageIndex);
+
+    IB.ui.goPage(0);
+    IB.ui.addSheetAfterCurrent();
+    await H.wait(200);
+    const sheetPg = IB.doc.doc.pages[1];
+    ok2('「续一张纸」沿用当前页的方格模板', sheetPg && sheetPg.template === 'grid', sheetPg && sheetPg.template);
+    ok2('「续一张纸」也跳到新纸', IB.doc.pageIndex === 1, IB.doc.pageIndex);
+
+    /* 页面条末尾确实是两个按钮，不是把一件事拆成两处入口 */
+    IB.ui.renderPages();
+    await H.wait(150);
+    const paAdd = document.querySelectorAll('#pageList .page-add');
+    ok2('页面条末尾有「新页」和「续纸」两个按钮',
+      paAdd.length === 2 &&
+      /新页/.test(paAdd[0].textContent) && /续纸/.test(paAdd[1].textContent),
+      Array.prototype.map.call(paAdd, function (b) { return b.textContent.trim(); }));
+
+    /* 撤销/重做：清干净栈再单独验一步，别让前面的删除记录搅局 */
+    IB.doc.history.clear();
+    const n1 = IB.doc.doc.pages.length;
+    IB.ui.addSheetAfterCurrent();
+    await H.wait(150);
+    ok2('续纸之后页数 +1', IB.doc.doc.pages.length === n1 + 1, IB.doc.doc.pages.length);
+    IB.doc.history.undo();
+    await H.wait(120);
+    ok2('撤销把续出来的那张纸收回去了', IB.doc.doc.pages.length === n1, IB.doc.doc.pages.length);
+    IB.doc.history.redo();
+    await H.wait(120);
+    ok2('重做又把它放回来', IB.doc.doc.pages.length === n1 + 1, IB.doc.doc.pages.length);
+
+    IB.ui.setLayout('classic');
+
     IB.tools.setTool('pen');
   } catch (e) {
     V.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));

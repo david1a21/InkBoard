@@ -1032,8 +1032,7 @@ window.IB = window.IB || {};
     });
 
     $('#btnAddPage').addEventListener('click', function () {
-      IB.doc.addPage(IB.doc.pageIndex);
-      goPage(IB.doc.pageIndex + 1);
+      addPageAfterCurrent();
     });
     $('#btnDelPage').addEventListener('click', function () {
       if (IB.doc.doc.pages.length <= 1) { UI.toast('至少保留一页'); return; }
@@ -2015,10 +2014,19 @@ window.IB = window.IB || {};
       UI.renderPages();
       if (UI.booksInvalidate) UI.booksInvalidate();
     });
-    mk('新建一页', function () {
-      IB.doc.addPage(idx);
+    mk('新建一页（空白）', function () {
+      IB.doc.addPage(idx, { fresh: true });
+      goPage(idx + 1);
       UI.updatePageInfo();
       UI.renderPages();
+      UI.toast('新建了一页空白', 1400);
+    });
+    mk('续一张纸（同格式）', function () {
+      IB.doc.addPage(idx);
+      goPage(idx + 1);
+      UI.updatePageInfo();
+      UI.renderPages();
+      UI.toast('续了一张纸，格式跟这一页一样', 1500);
     });
     el.appendChild(document.createElement('div')).className = 'sep';
     mk('清空这一页（保留模板）', function () {
@@ -2170,10 +2178,19 @@ window.IB = window.IB || {};
       for (let i = 0; i < doc.pages.length; i++) box.appendChild(makePageCard(doc.pages[i], i, doc));
       const add = document.createElement('button');
       add.className = 'page-add';
-      add.textContent = '+';
-      add.title = '新建页面';
+      add.innerHTML = '<svg viewBox="0 0 24 24"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13 3v6h6"/><path d="M12 12v6M9 15h6"/></svg>' +
+        '<span class="pa-label">新页</span>';
+      add.title = '新建一页（干净的白纸，不沿用这一页的格式）';
       add.addEventListener('click', addPageAfterCurrent);
       box.appendChild(add);
+
+      const addSheet = document.createElement('button');
+      addSheet.className = 'page-add cont';
+      addSheet.innerHTML = '<svg viewBox="0 0 24 24"><rect x="8" y="6" width="10" height="13" rx="1.6"/><path d="M6 9v11a1.6 1.6 0 0 0 1.6 1.6H15"/><path d="M11 10.5h4M11 13.5h4"/></svg>' +
+        '<span class="pa-label">续纸</span>';
+      addSheet.title = '续一张纸（沿用这一页的模板：行线、方格、错题本…）';
+      addSheet.addEventListener('click', addSheetAfterCurrent);
+      box.appendChild(addSheet);
       cards = Array.prototype.slice.call(box.querySelectorAll('.page-card'));
     }
 
@@ -2189,12 +2206,23 @@ window.IB = window.IB || {};
     queueVisible(box);
   };
 
+  /* 「新建一页」= 一张全新的白纸：不继承当前页的模板，也不带书签/标题。
+     「续一张纸」= 沿用当前页的格式接着写（原来那个 + 的行为）。 */
   function addPageAfterCurrent() {
+    IB.doc.addPage(IB.doc.pageIndex, { fresh: true });
+    goPage(IB.doc.pageIndex + 1);
+    UI.renderPages();
+    UI.toast('新建了一页空白', 1400);
+  }
+  UI.addPageAfterCurrent = addPageAfterCurrent;
+
+  function addSheetAfterCurrent() {
     IB.doc.addPage(IB.doc.pageIndex);
     goPage(IB.doc.pageIndex + 1);
     UI.renderPages();
+    UI.toast('续了一张纸，格式跟这一页一样', 1500);
   }
-  UI.addPageAfterCurrent = addPageAfterCurrent;
+  UI.addSheetAfterCurrent = addSheetAfterCurrent;
 
   /* ---------------- 导出 ---------------- */
   function showExport() {
