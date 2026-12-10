@@ -264,7 +264,24 @@ window.IB = window.IB || {};
       else startErase(e);
       return;
     }
-    if (T.effectiveTool() === 'lasso') { startLasso(e); return; }
+    if (T.effectiveTool() === 'lasso') {
+      /* 已经圈住东西了，那么再用笔按在选区里就是「拖走这一整块」，
+         而不是又画一个套索——不然每次想挪动都得先切回笔，
+         挪完再切回套索，来回按两次工具栏。空白处按下才是重新圈。 */
+      if (selection) {
+        const h = hitSelectionHandle(e);
+        if (h) { startSelectionDrag(e, h); return; }
+        const b = selection.bbox;
+        const p = docPos(e);
+        if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+          startSelectionDrag(e, 'move');
+          return;
+        }
+        clearSelection();
+      }
+      startLasso(e);
+      return;
+    }
     if (T.effectiveTool() === 'tape') { startTape(e); return; }
 
     // 已有选择时，先判断是否在拖选择
@@ -824,6 +841,13 @@ window.IB = window.IB || {};
     return null;
   }
   T.hitTextAt = hitTextAt;
+
+  /* 屏幕坐标（事件里的 clientX/Y）→ 这段文字；给界面上的双击进编辑用 */
+  T.textAtClient = function (cx, cy) {
+    const r = rect();
+    const p = IB.render.screenToDoc(cx - r.left, cy - r.top);
+    return hitTextAt({ x: p.x, y: p.y - IB.render.pageOriginY(IB.doc.pageIndex) });
+  };
 
   function startTextTouch(e) {
     if (!canWrite()) return;

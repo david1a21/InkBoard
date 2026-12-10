@@ -551,7 +551,8 @@ window.IB = window.IB || {};
     return [base.width, base.height, R.view.scale, R.view.x, R.view.y,
       (d.settings && d.settings.bgColor) || '', p.color, p.template,
       p.spacing, p.lineColor, p.margin, p.showMargin, pages,
-      (d.settings && d.settings.flow) || 'paged'].join('~');
+      (d.settings && d.settings.flow) || 'paged',
+      (IB.ui && IB.ui.mode) || 'dark'].join('~');
   }
 
   /* 噪点贴图：只生成一次，之后作为 pattern 平铺。
@@ -586,7 +587,7 @@ window.IB = window.IB || {};
     const viewRect = R.visibleDocRect();
     stCtx.setTransform(1, 0, 0, 1, 0, 0);
     stCtx.clearRect(0, 0, stCanvas.width, stCanvas.height);
-    const bg = (doc.settings && doc.settings.bgColor) || '#1B1713';
+    const bg = (IB.ui && IB.ui.canvasBg) ? IB.ui.canvasBg() : ((doc.settings && doc.settings.bgColor) || '#1B1713');
     stCtx.fillStyle = bg;
     stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
     if (luminance(bg) < 0.45) {

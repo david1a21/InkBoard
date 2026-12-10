@@ -158,6 +158,7 @@
       <!-- 文字：就地编辑器 -->
       <div class="textedit" id="textEditWrap" hidden>
         <textarea id="textEditor" spellcheck="false" placeholder="在这里输入…"></textarea>
+        <i class="te-resize" id="textResize" title="拖我调整折行宽度"></i>
       </div>
 
       <!-- 文字格式条 -->
@@ -171,6 +172,7 @@
         </select>
         <div class="tb-group">
           <button class="mini-btn" id="textSizeDown" title="缩小字号">A−</button>
+          <input type="range" id="textSizeSlider" min="10" max="120" step="1" value="34" title="字号" />
           <span class="text-size-val" id="textSizeVal">34</span>
           <button class="mini-btn" id="textSizeUp" title="放大字号">A+</button>
         </div>
@@ -238,7 +240,8 @@
               <span class="track"></span>
               <span class="label">手绘直线自动变直<small>默认关闭。打开后直线/圆圈/矩形会被自动修正成标准图形</small></span>
             </label>
-            <div class="field" style="margin-top:12px">
+            <h3 class="sec">输入</h3>
+            <div class="field">
               <label>橡皮模式</label>
               <div class="segmented" id="eraserMode">
                 <button data-mode="stroke" class="active">整笔划</button>
@@ -266,21 +269,14 @@
           </section>
 
           <section class="panel-tab" data-tab="page">
-            <h3>界面</h3>
-            <label class="switch-row">
-              <input type="checkbox" id="chkStrip" />
-              <span>显示底部页面缩略条</span>
-            </label>
-            <p class="hint">关掉之后画布下面不再有那一排缩略图，翻页用顶栏的页码或 PageUp / PageDown。</p>
-
-            <h3 style="margin-top:16px">排版方式</h3>
+            <h3>排版方式</h3>
             <label class="switch">
               <input type="checkbox" id="tileToggle" />
               <span class="track"></span>
               <span class="label">平铺模式（一页是一条长卷）<small>不翻页，纸往右无限延伸，写到边上自动再接一张；导出时按纸宽自动切回一页一页</small></span>
             </label>
 
-            <h3 style="margin-top:16px">页面模板</h3>
+            <h3 class="sec">页面模板</h3>
             <div class="template-grid" id="templateGrid">
               <button data-tpl="blank" class="tpl active"><i class="tpl-blank"></i><span>空白</span></button>
               <button data-tpl="line" class="tpl"><i class="tpl-line"></i><span>单行本</span></button>
@@ -303,6 +299,7 @@
               <span class="track"></span>
               <span class="label">左侧页边线<small>像本子那样在左边留一条竖线，写正文不越界</small></span>
             </label>
+            <h3 class="sec">本页</h3>
             <div class="row-btns">
               <button class="ghost-btn sm" id="btnAddPage">新建页面</button>
               <button class="ghost-btn sm" id="btnDelPage">删除本页</button>
@@ -317,57 +314,73 @@
           </section>
 
           <section class="panel-tab" data-tab="look">
-            <h3>界面配色</h3>
+            <h3>明暗</h3>
+            <div class="segmented mode-pick" id="modePick">
+              <button data-mode="dark" class="active">深色</button>
+              <button data-mode="light">浅色</button>
+            </div>
+            <p class="hint">深色是原来那套；浅色把顶栏、工具条、面板、页面条、边框全部换成浅壳配深字，纸张仍然是那张暖白的纸。切换是整套立刻生效，不需要重开。</p>
+
+            <h3 class="sec">强调色</h3>
             <div class="field">
               <div class="theme-row" id="themeRow"></div>
             </div>
-            <p class="hint">选一次，标题栏、工具栏、页面条、面板、边框和选中态一起换，纸张与画布底色也会配成同一套；想单独微调，下面的色盘随时能改。</p>
-            <h3 style="margin-top:16px">画布底色</h3>
-            <div class="field">
-              <div class="bg-row" id="bgRow"></div>
-            </div>
-            <h3 style="margin-top:14px">纸张颜色</h3>
-            <div class="field">
+            <p class="hint">五套强调色只管按钮、滑杆、选中态这些"发亮的地方"。深色浅色下都能用，先挑明暗再挑颜色更顺。</p>
+
+            <h3 class="sec">纸张与画布</h3>
+            <div class="field inline-color">
+              <label><span>纸张颜色</span></label>
               <input type="color" id="paperColor" value="#FFFDF7" class="color-line" />
             </div>
-            <h3 style="margin-top:14px">界面布局</h3>
+            <div class="field">
+              <label><span>画布底色</span></label>
+              <div class="bg-row" id="bgRow"></div>
+            </div>
+
+            <h3 class="sec">界面布局</h3>
             <div class="segmented layout-pick" id="layoutPick">
               <button data-layout="classic" class="active">经典</button>
               <button data-layout="xo">Xournal</button>
             </div>
             <p class="hint">经典：工具栏在左侧竖排，页面缩略图在底部。Xournal 式：笔、颜色、粗细横排到顶部，页面缩略图挪到左边竖排。两套布局各自记住状态，随时切回。</p>
-            <h3 style="margin-top:16px">界面</h3>
-            <label class="switch">
-              <input type="checkbox" id="hudToggle" />
-              <span class="track"></span>
-              <span class="label">显示性能 HUD<small>延迟 / 帧率 / 压感。默认不显示，写东西时别看这些数字</small></span>
+            <label class="switch-row">
+              <input type="checkbox" id="chkStrip" />
+              <span>显示页面缩略条</span>
             </label>
+            <p class="hint">关掉之后画布下方不再有那一排缩略图，翻页用顶栏的页码或 PageUp / PageDown。</p>
+
+            <h3 class="sec">输入与手势</h3>
             <label class="switch">
               <input type="checkbox" id="touchToggle" />
               <span class="track"></span>
               <span class="label">允许触控手势<small>默认关闭，防止手掌误触</small></span>
             </label>
-            <h3 style="margin-top:18px">边缘悬停</h3>
             <label class="switch">
               <input type="checkbox" id="edgeToggle" />
               <span class="track"></span>
-              <span class="label">鼠标贴边唤出面板<small>上边缘唤工具条、左边缘唤选页、下边缘唤选页、右边缘唤笔记本；移开自动收回。默认关闭</small></span>
+              <span class="label">鼠标贴边唤出面板<small>上边缘唤工具条、左/下边缘唤选页、右边缘唤笔记本；移开自动收回</small></span>
             </label>
             <p class="hint">打开后工具条和页面缩略图平时会藏起来，画布铺得更满，鼠标贴到边缘才滑出来。用笔或手指贴边不会触发，写字时不会被抢。</p>
-            <h3 style="margin-top:18px">快捷键</h3>
+            <label class="switch">
+              <input type="checkbox" id="hudToggle" />
+              <span class="track"></span>
+              <span class="label">显示性能 HUD<small>延迟 / 帧率 / 压感。默认不显示，写东西时别看这些数字</small></span>
+            </label>
+
+            <h3 class="sec">快捷键</h3>
             <div class="row-btns wrap">
               <button class="ghost-btn sm" id="btnKeys">查看全部快捷键（?）</button>
             </div>
           </section>
 
           <section class="panel-tab" data-tab="more">
-            <h3>笔记本</h3>
+            <h3>文件</h3>
             <div class="row-btns wrap">
               <button class="ghost-btn sm" id="btnBooks">笔记本与页面（⌘B）</button>
               <button class="ghost-btn sm" id="btnImportPdf">导入 PDF</button>
               <button class="ghost-btn sm" id="btnImportWord">导入 Word</button>
             </div>
-            <h3 style="margin-top:18px">查找</h3>
+            <h3 class="sec">查找与标记</h3>
             <div class="find-box">
               <input id="findInput" type="text" spellcheck="false" placeholder="搜文字、页标题、书签…" />
               <div class="find-list" id="findList"></div>
@@ -377,14 +390,14 @@
               <button class="ghost-btn sm" id="btnBookmarks">书签列表</button>
               <button class="ghost-btn sm" id="btnTapeClear">清掉本页胶带</button>
             </div>
-            <h3 style="margin-top:16px">导出与文件</h3>
+            <h3 class="sec">导出</h3>
             <div class="row-btns wrap">
               <button class="ghost-btn sm primary" id="btnExportAll">导出…</button>
               <button class="ghost-btn sm" id="btnBackups">历史备份</button>
               <button class="ghost-btn sm" id="btnExportDoc">导出 .inkboard</button>
               <button class="ghost-btn sm" id="btnOpenDoc">打开文件</button>
             </div>
-            <h3 style="margin-top:18px">云同步</h3>
+            <h3 class="sec">云同步</h3>
             <p class="hint" style="margin:-4px 0 8px">笔记始终以本机为准，同步只是多一份备份、顺便带到别的设备。两种后端挑一种就行。</p>
             <div class="sync-seg" id="syncProvider">
               <button type="button" data-p="webdav" class="on">WebDAV 网盘</button>
@@ -422,7 +435,7 @@
               </div>
               <p class="hint" id="syncStatus">未配置 · 笔记始终以本机为准，同步只是多一份备份和跨设备带回</p>
             </div>
-            <h3 style="margin-top:18px">软件更新</h3>
+            <h3 class="sec">软件更新</h3>
             <p class="hint" style="margin:-4px 0 8px">界面是纯 HTML/JS/CSS，热更新只下改动过的文件，不用为一行样式重下一百多兆的安装包。</p>
             <div class="sync-box">
               <div class="upd-line">

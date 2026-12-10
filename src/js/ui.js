@@ -260,11 +260,87 @@ window.IB = window.IB || {};
     });
   }
 
+  /* ---------------- 深色 / 浅色（1.10.1） ----------------
+     明暗只换"光和纸的距离"：壳、面板、边框、滚动条、滑杆轨道；
+     强调色仍由五套配色决定。两件事分开，才不会像以前那样
+     "换了个颜色，屋子还是那个屋子"。 */
+  const MODE_KEY = 'inkboard.mode';
+  UI.mode = 'dark';
+  const MODE_LIGHT_BG = {
+    '#1b1713': '#EAE3D5', '#12100e': '#EAE3D5', '#0e1118': '#DEE5F0', '#0c1210': '#E0EADD',
+    '#101112': '#E8EBEE', '#14100f': '#F5EFE6'
+  };
+  const MODE_DARK_BG = {
+    '#E7E2D8': '#12100E', '#DDE3EC': '#0E1118', '#DFE9DC': '#0C1210',
+    '#E6E9EE': '#101112', '#F2EEE3': '#14100F'
+  };
+
+  function paintMode(m) {
+    UI.mode = m === 'light' ? 'light' : 'dark';
+    if (UI.mode === 'light') document.body.dataset.mode = 'light';
+    else document.body.removeAttribute('data-mode');
+    const box = $('#modePick');
+    if (box) {
+      $$('#modePick button').forEach(function (b) {
+        b.classList.toggle('active', (b.dataset.mode || 'dark') === UI.mode);
+      });
+    }
+  }
+
+  UI.setMode = function (m) {
+    paintMode(m);
+    try { localStorage.setItem(MODE_KEY, UI.mode); } catch (e) {}
+    /* 画布底色在浅色下也要跟着浅：深壳配深画布倒还好，浅壳中间嵌一块深色斑就太突兀。
+       这里只改画布那一层，文档里存的值不动——切回深色原样回来。 */
+    applyStageBg();
+    if (UI.syncRanges) UI.syncRanges(document);
+    IB.render.invalidate();
+    UI.toast(UI.mode === 'light' ? '切到浅色了——壳变浅，纸还是那张暖白的' : '切回深色');
+  };
+
+  /* 把任意底色提亮到浅色模式能用（保留色相，往白里混） */
+  function lightened(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return '#E7E2D8';
+    const k = 0.84;
+    const r = parseInt(m[1].slice(0, 2), 16), g = parseInt(m[1].slice(2, 4), 16), b = parseInt(m[1].slice(4, 6), 16);
+    const j = function (v) { return Math.round(v + (255 - v) * k); };
+    return '#' + [j(r), j(g), j(b)].map(function (v) { return ('0' + Math.max(0, Math.min(255, v)).toString(16)).slice(-2); }).join('').toUpperCase();
+  }
+
+  function stageBg() {
+    const doc = IB.doc.doc;
+    const cur = String((doc && doc.settings && doc.settings.bgColor) || '#1B1713');
+    if (UI.mode !== 'light') return cur;
+    return MODE_LIGHT_BG[cur.toLowerCase()] || lightened(cur);
+  }
+
+  function applyStageBg() {
+    const st = document.getElementById('stage');
+    if (st) st.style.background = stageBg();
+  }
+  UI.applyStageBg = applyStageBg;
+  UI.canvasBg = stageBg;
+
+  function bindModePick() {
+    const box = $('#modePick');
+    if (!box) return;
+    box.addEventListener('click', function (e) {
+      const b = e.target.closest('button[data-mode]');
+      if (b) UI.setMode(b.dataset.mode);
+    });
+  }
+
   /* 启动恢复：只还原外观，绝不碰文档里的纸色 */
   UI.applyTheme = function () {
-    let id = 'copper';
-    try { id = localStorage.getItem(THEME_KEY) || 'copper'; } catch (e) {}
+    let id = 'copper', mode = 'dark';
+    try {
+      id = localStorage.getItem(THEME_KEY) || 'copper';
+      mode = localStorage.getItem(MODE_KEY) || 'dark';
+    } catch (e) {}
     paintTheme(themeOf(id).id);
+    paintMode(mode);
+    bindModePick();
     buildThemeRow();
     syncThemeRow();
   };
@@ -278,8 +354,7 @@ window.IB = window.IB || {};
     if (doc && doc.paper) {
       doc.paper.color = t.paper;
       if (doc.settings) doc.settings.bgColor = t.bg;
-      const st = document.getElementById('stage');
-      if (st) st.style.background = t.bg;
+      applyStageBg();
       IB.doc.touch();
       IB.doc.scheduleSave();
       IB.render.invalidate();
@@ -331,8 +406,7 @@ window.IB = window.IB || {};
     IB.doc.setSetting('bgColor', c);
     IB.render.invalidate();
     syncBgRow();
-    const st = document.getElementById('stage');
-    if (st) st.style.background = c;
+    applyStageBg();
   }
 
   function syncBgRow() {
@@ -2451,6 +2525,9 @@ window.IB = window.IB || {};
   function bindTextEditor() {
     const ta = $('#textEditor');
     if (!ta) return;
+    /* 编辑的时候缩一下画布、或者不小心滚了一下，输入框得跟着纸一起动，
+       否则光标框会停在原地、和纸上那行字分家。 */
+    IB.doc.on('view', function () { if (editing) syncEditorBox(); });
     ta.addEventListener('input', function () {
       if (!editing) return;
       editing.text.text = ta.value;
@@ -2478,6 +2555,40 @@ window.IB = window.IB || {};
     $('#textFont').addEventListener('change', function (e) { setTextStyle({ font: e.target.value }); });
     $('#textSizeUp').addEventListener('click', function () { bumpSize(2); });
     $('#textSizeDown').addEventListener('click', function () { bumpSize(-2); });
+    const szr = $('#textSizeSlider');
+    if (szr) szr.addEventListener('input', function () { setSize(Number(szr.value)); });
+
+    /* 拖右下角改折行宽度 */
+    const grip = $('#textResize');
+    if (grip) {
+      let dragW = null;
+      const onGripMove = function (e) {
+        if (!dragW || !editing) return;
+        e.preventDefault();
+        const v = IB.render.view;
+        const w = Math.max(60, Math.round(dragW.w0 + (e.clientX - dragW.x) / Math.max(0.05, v.scale)));
+        editing.text.w = w;
+        syncEditorBox();
+      };
+      const endGrip = function () {
+        if (!dragW) return;
+        dragW = null;
+        document.removeEventListener('pointermove', onGripMove, true);
+        document.removeEventListener('pointerup', endGrip, true);
+        document.removeEventListener('pointercancel', endGrip, true);
+        syncTextBar && syncTextBar();
+      };
+      grip.addEventListener('pointerdown', function (e) {
+        if (!editing) return;
+        e.preventDefault(); e.stopPropagation();
+        dragW = { x: e.clientX, w0: editing.text.w || 420 };
+        /* 挂到 document 上：鼠标/笔滑出手柄那一小块也继续跟手 */
+        document.addEventListener('pointermove', onGripMove, true);
+        document.addEventListener('pointerup', endGrip, true);
+        document.addEventListener('pointercancel', endGrip, true);
+        try { grip.setPointerCapture && grip.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+    }
     $('#textBold').addEventListener('click', function () { setTextStyle({ bold: !editing.text.bold }); });
     $('#textItalic').addEventListener('click', function () { setTextStyle({ italic: !editing.text.italic }); });
     $('#textAlign').addEventListener('click', function (e) {
@@ -2486,6 +2597,30 @@ window.IB = window.IB || {};
     });
     $('#textDelete').addEventListener('click', function () { deleteEditing(); });
     $('#textDone').addEventListener('click', function () { UI.commitTextEditor(); });
+
+    /* 双击一段文字就进编辑——不管当前拿的是笔还是套索。
+       以前只有切到文字工具、点一下才能改字，想改个错字得先换工具。 */
+    let lastTap = { t: 0, x: 0, y: 0 };
+    const stageEl = $('#stage') || $('#board');
+    stageEl.addEventListener('pointerdown', function (e) {
+      if (editing) { lastTap = { t: 0, x: 0, y: 0 }; return; }
+      if (e.button !== 0) return;
+      /* 长按抓手、拖选区、拖图形的起手都不算「点」 */
+      if (e.pointerType === 'pen' && e.pressure > 0 && e.isPrimary === false) return;
+      const now = Date.now();
+      const near = Math.abs(e.clientX - lastTap.x) < 10 && Math.abs(e.clientY - lastTap.y) < 10;
+      if (now - lastTap.t < 340 && near) {
+        lastTap = { t: 0, x: 0, y: 0 };
+        const tt = IB.tools.textAtClient ? IB.tools.textAtClient(e.clientX, e.clientY) : null;
+        if (tt) {
+          e.preventDefault();
+          e.stopPropagation();
+          UI.openTextEditor(tt);
+        }
+        return;
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }, true);
 
     // 点画布别处 = 结束编辑
     const board = $('#board');
@@ -2525,6 +2660,8 @@ window.IB = window.IB || {};
     const t = editing.text;
     $('#textFont').value = t.font || 'system';
     $('#textSizeVal').textContent = Math.round(t.size || 34);
+    const szr2 = $('#textSizeSlider');
+    if (szr2) { szr2.value = Math.round(t.size || 34); if (IB.ui.paintRange) IB.ui.paintRange(szr2); }
     $('#textBold').classList.toggle('active', !!t.bold);
     $('#textItalic').classList.toggle('active', !!t.italic);
     $$('#textAlign button').forEach(function (b) {
@@ -2604,15 +2741,21 @@ window.IB = window.IB || {};
     IB.render.invalidate();
   }
 
-  function bumpSize(delta) {
+  function setSize(next) {
     if (!editing) return;
     const t = editing.text;
-    const next = Math.max(10, Math.min(160, Math.round((t.size || 34) + delta)));
+    next = Math.max(10, Math.min(160, Math.round(next || 34)));
+    if (next === Math.round(t.size || 34)) { syncTextBar(); return; }
     t.size = next;
     IB.doc.doc.settings.sizes.text = next;
     syncEditorBox();
     syncTextBar();
     IB.render.invalidate();
+  }
+
+  function bumpSize(delta) {
+    if (!editing) return;
+    setSize((editing.text.size || 34) + delta);
   }
 
   function deleteEditing() {
@@ -2636,6 +2779,13 @@ window.IB = window.IB || {};
 
     if (ed.isNew) {
       if (!String(t.text || '').trim()) { IB.render.invalidate(); return false; }
+      /* 框子收到文字实际的宽度上（留半个字余量）：
+         不然写三个字也占着 460 宽的透明框，想点它旁边那段空白就会进编辑。 */
+      const mw = IB.text.measure({ size: t.size, font: t.font, bold: t.bold, italic: t.italic, lh: t.lh, w: 0, text: t.text }).w;
+      const fit = Math.ceil(mw + (t.size || 34) * 0.8 + 12);
+      const page = IB.doc.doc.pages[ed.pageIdx];
+      const limit = page ? page.w - t.x - 24 : 460;
+      t.w = Math.max(60, Math.min(t.w || 460, fit, Math.max(60, limit)));
       IB.doc.addText(ed.pageIdx, ed.layerId, t, '插入文字');
     } else {
       const before = ed.before;
@@ -2827,7 +2977,7 @@ window.IB = window.IB || {};
       UI.syncSettings();
       syncBgRow();
       const st = document.getElementById('stage');
-      if (st && IB.doc.doc) st.style.background = IB.doc.doc.settings.bgColor || '#1B1713';
+      if (st && IB.doc.doc) applyStageBg();
       IB.render.invalidate();
     });
     IB.doc.on('history', function () {

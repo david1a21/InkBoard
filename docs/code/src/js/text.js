@@ -142,7 +142,9 @@ window.IB = window.IB || {};
     if (!text) return;
     const size = t.size || T.DEFAULTS.size;
     const lh = T.lineHeight(t);
-    const lines = text.split('\n');
+    /* 用 lines() 而不是 split('\n')：框宽固定时它会按宽度软换行，
+       这样「编辑时看着是三行、提交之后变一长条挤出纸外」的事就不会再发生。 */
+    const lines = T.lines(t);
     ctx.save();
     ctx.font = T.fontCss(t);
     ctx.textBaseline = 'top';
