@@ -319,3 +319,197 @@ input[type='range']::-webkit-slider-thumb {
 .bk { transition: background 0.15s, border-color 0.15s, transform 0.12s; }
 .bk:active { transform: scale(0.99); background: rgba(200, 146, 90, 0.12); }
 .bk.on { box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.18); }
+
+/* ============================================================
+   v1.5 文字笔记优先（手机端主打打字，手写退到次要）
+   打开就是一张纸、一个光标位置，不用先选工具、不用先点纸面。
+   ============================================================ */
+
+:root {
+  --paper: #FFFCF6;
+  --paper-ink: #23201B;
+  --desk: #E9E3D8;
+  --desk-2: #DED6C7;
+  --note-fs: 17px;
+  --vvh: 100vh;
+}
+
+.noteview {
+  position: fixed; inset: 0;
+  height: var(--vvh, 100%);
+  display: none;
+  background:
+    radial-gradient(120% 60% at 50% 0%, var(--desk) 0%, var(--desk-2) 100%);
+  z-index: 10;
+  overflow: hidden;
+}
+body[data-mode='note'] .noteview { display: block; }
+body[data-mode='note'] .stage { display: none; }
+body[data-mode='note'] .hintbar { display: none; }
+
+.note-scroll {
+  position: absolute; inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: calc(var(--safe-t) + 62px) 14px calc(var(--safe-b) + 104px);
+}
+body.kb .note-scroll { padding-bottom: calc(var(--safe-b) + 22px); }
+
+.paper {
+  min-height: calc(var(--vvh, 100vh) - 198px);
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 22px 22px 30px;
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--paper-ink);
+  box-shadow:
+    0 1px 2px rgba(70, 52, 30, 0.10),
+    0 14px 34px -16px rgba(70, 52, 30, 0.34);
+}
+
+#noteInput {
+  display: block;
+  width: 100%;
+  min-height: calc(var(--vvh) - 250px);
+  padding: 0;
+  border: 0; outline: none; resize: none;
+  background: transparent;
+  color: var(--paper-ink);
+  font: inherit;
+  font-size: var(--note-fs);
+  line-height: 1.78;
+  letter-spacing: 0.1px;
+  caret-color: #C8925A;
+  -webkit-user-select: text; user-select: text;
+  touch-action: auto;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#noteInput::placeholder { color: rgba(120, 102, 78, 0.42); }
+
+.note-foot {
+  max-width: 760px;
+  margin: 12px auto 0;
+  padding: 0 6px;
+  display: flex; align-items: center; gap: 7px;
+  font-size: 11.5px; letter-spacing: 0.2px;
+  color: rgba(90, 76, 56, 0.62);
+}
+.note-foot .sepdot { opacity: 0.5; }
+
+/* 底部工具条两套 */
+.dock-set { display: flex; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.dock-set[hidden] { display: none; }
+.dk .glyph {
+  height: 22px; display: flex; align-items: baseline; justify-content: center;
+  font-size: 16px; font-weight: 620; line-height: 22px; letter-spacing: 0;
+}
+.dk .glyph i { font-style: normal; font-size: 12px; margin-left: 1px; }
+
+/* 键盘弹起时把底部条收走，纸让出来 */
+.dock, .toast { transition: transform 0.22s ease, opacity 0.18s ease; }
+body.kb .dock { transform: translateY(130%); opacity: 0; pointer-events: none; }
+body.kb .toast { bottom: calc(var(--safe-b) + 20px); }
+
+/* 深色系统：纸暗一档，别刺眼 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #F4EFE4;
+    --paper-ink: #221F1A;
+    --desk: #211D18;
+    --desk-2: #17140F;
+  }
+  .paper { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 18px 40px -18px rgba(0, 0, 0, 0.7); }
+  .note-foot { color: rgba(240, 232, 216, 0.45); }
+}
+
+/* 笔记模式：顶栏和底部条换成浅色，跟纸一套；深色系统下再翻回去 */
+body[data-mode='note'] .topbar {
+  background: linear-gradient(180deg, rgba(233, 227, 216, 0.98), rgba(233, 227, 216, 0.86) 72%, rgba(233, 227, 216, 0));
+}
+body[data-mode='note'] .tb-title { color: #23201B; }
+body[data-mode='note'] .tb-sub { color: rgba(90, 76, 56, 0.66); }
+body[data-mode='note'] .tb-btn {
+  background: rgba(255, 253, 248, 0.78);
+  border-color: rgba(90, 76, 56, 0.14);
+  color: #3B342A;
+}
+body[data-mode='note'] .tb-btn:active { background: rgba(200, 146, 90, 0.2); }
+body[data-mode='note'] .tb-btn.sync .dot { background: #B5AA97; }
+body[data-mode='note'] .tb-btn.sync .dot.ok { background: #4E9C78; box-shadow: 0 0 0 3px rgba(78, 156, 120, 0.18); }
+body[data-mode='note'] .dock {
+  background: rgba(255, 253, 248, 0.9);
+  border-color: rgba(90, 76, 56, 0.13);
+  box-shadow: 0 10px 28px -12px rgba(70, 52, 30, 0.42), 0 1px 0 rgba(255, 255, 255, 0.7) inset;
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+}
+body[data-mode='note'] .dk { color: #6E614E; }
+body[data-mode='note'] .dk.on { background: rgba(200, 146, 90, 0.18); color: #8A5A2A; }
+body[data-mode='note'] .dk .glyph { color: #4B4235; }
+body[data-mode='note'] .toast {
+  background: rgba(38, 32, 24, 0.9);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #F6EFE2;
+}
+
+@media (prefers-color-scheme: dark) {
+  body[data-mode='note'] .topbar {
+    background: linear-gradient(180deg, rgba(28, 24, 19, 0.98), rgba(28, 24, 19, 0.86) 72%, rgba(28, 24, 19, 0));
+  }
+  body[data-mode='note'] .tb-title { color: #F1E9DA; }
+  body[data-mode='note'] .tb-sub { color: rgba(226, 214, 194, 0.55); }
+  body[data-mode='note'] .tb-btn {
+    background: rgba(48, 42, 34, 0.8);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: #EDE3D2;
+  }
+  body[data-mode='note'] .dock {
+    background: rgba(34, 30, 24, 0.9);
+    border-color: rgba(255, 255, 255, 0.09);
+  }
+  body[data-mode='note'] .dk { color: #A99C87; }
+  body[data-mode='note'] .dk.on { background: rgba(200, 146, 90, 0.22); color: #F2DEC4; }
+  body[data-mode='note'] .dk .glyph { color: #D9CDBA; }
+}
+
+/* 笔记模式下「笔」那一整节没用了，收起来 */
+body[data-mode='note'] #moreSheet .pen-sec { display: none; }
+
+/* 浅色系统里，笔记模式的抽屉也换成纸那一套（深色系统保持原来的深玻璃） */
+@media (prefers-color-scheme: light) {
+  body[data-mode='note'] .sheet {
+    background: linear-gradient(180deg, rgba(252, 250, 245, 0.99), rgba(246, 242, 235, 0.99));
+    border-top-color: rgba(90, 76, 56, 0.14);
+    box-shadow: 0 -18px 50px rgba(70, 52, 30, 0.3);
+  }
+  body[data-mode='note'] .sheet::before { background: rgba(90, 76, 56, 0.18); }
+  body[data-mode='note'] .sheet-head {
+    background: linear-gradient(180deg, rgba(252, 250, 245, 1) 62%, rgba(252, 250, 245, 0));
+  }
+  body[data-mode='note'] .sheet-head b { color: #23201B; }
+  body[data-mode='note'] .sec { border-top-color: rgba(90, 76, 56, 0.12); }
+  body[data-mode='note'] .sec-t { color: rgba(90, 76, 56, 0.62); }
+  body[data-mode='note'] .mini.ghost { background: rgba(90, 76, 56, 0.06); border-color: rgba(90, 76, 56, 0.14); color: #5C5140; }
+  body[data-mode='note'] .tpl { background: rgba(90, 76, 56, 0.05); border-color: rgba(90, 76, 56, 0.14); color: #5C5140; }
+  body[data-mode='note'] .tpl.on { background: rgba(200, 146, 90, 0.18); border-color: rgba(200, 146, 90, 0.5); color: #8A5A2A; }
+  body[data-mode='note'] .ghost { background: rgba(90, 76, 56, 0.05); border-color: rgba(90, 76, 56, 0.14); color: #5C5140; }
+  body[data-mode='note'] .primary { background: rgba(200, 146, 90, 0.22); border-color: rgba(200, 146, 90, 0.5); color: #7A4A1E; }
+  body[data-mode='note'] .note { color: rgba(90, 76, 56, 0.66); }
+  body[data-mode='note'] .sheet-mask { background: rgba(70, 52, 30, 0.26); }
+  body[data-mode='note'] .form input { background: #FFFFFF; border-color: rgba(90, 76, 56, 0.16); color: #23201B; }
+  body[data-mode='note'] .seg { background: #F1ECE2; border-color: rgba(90, 76, 56, 0.14); }
+  body[data-mode='note'] .seg button { color: #6E614E; }
+  body[data-mode='note'] .seg button.on { background: rgba(200, 146, 90, 0.18); color: #8A5A2A; }
+  body[data-mode='note'] .bk { background: rgba(255, 255, 255, 0.7); border-color: rgba(90, 76, 56, 0.12); }
+  body[data-mode='note'] .bk.on { background: rgba(200, 146, 90, 0.14); border-color: rgba(200, 146, 90, 0.45); }
+  body[data-mode='note'] .bk-name { color: #23201B; }
+  body[data-mode='note'] .bk-meta { color: rgba(90, 76, 56, 0.6); }
+  body[data-mode='note'] .bk-del { border-color: rgba(90, 76, 56, 0.14); color: #8A7B64; }
+}
+
+/* 笔记模式下「回到整页」没有意义 */
+body[data-mode='note'] #btnFit { display: none; }

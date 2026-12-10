@@ -1,0 +1,790 @@
+/* InkBoard Mobile - mapp.js
+ * 手机端启动与界面：笔记本、页面、笔、纸张、同步、文字。
+ * 复用桌面端同一套 doc/render/ink，所以笔记文件格式、渲染结果与电脑完全一致。
+ */
+(function (IB) {
+  'use strict';
+  const M = (IB.mui = {});
+  let booted = false;
+
+  const $ = function (sel) { return document.querySelector(sel); };
+  const $$ = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
+
+  const COLORS = ['#22252C', '#C4443B', '#2563C9', '#1F8A5B', '#B4761F', '#6B4BC4'];
+  const BRUSHES = [
+    { id: 'pen', name: '钢笔' },
+    { id: 'fineliner', name: '针管' },
+    { id: 'pencil', name: '铅笔' },
+    { id: 'brushpen', name: '毛笔' },
+    { id: 'marker', name: '马克' },
+    { id: 'highlighter', name: '荧光' }
+  ];
+
+  let toastTimer = null;
+  M.toast = function (msg, ms) {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, ms || 2000);
+  };
+
+  function openSheet(id) {
+    $$('.sheet').forEach(function (s) { if (s.id !== id) s.classList.remove('open'); });
+    const el = document.getElementById(id);
+    if (el) el.classList.add('open');
+    const mask = document.getElementById('sheetMask');
+    if (mask) mask.classList.add('open');
+  }
+  function closeSheets() {
+    $$('.sheet').forEach(function (s) { s.classList.remove('open'); });
+    const mask = document.getElementById('sheetMask');
+    if (mask) mask.classList.remove('open');
+  }
+  // 点遮罩、或者往下拖抽屉，都算关（手机上这两个动作是本能）
+  const maskEl = document.getElementById('sheetMask');
+  if (maskEl) maskEl.addEventListener('click', closeSheets);
+  M.openSheet = openSheet;
+  M.closeSheets = closeSheets;
+
+  /* ---------------- 顶栏 ---------------- */
+  function paintChrome() {
+    const d = IB.doc.doc;
+    if (!d) return;
+    $('#docTitle').textContent = d.title || '未命名笔记';
+    const state = IB.doc.dirty ? '保存中…' : '已保存';
+    if (M.mode === 'note') {
+      const ta = $('#noteInput');
+      const n = ta ? countChars(ta.value) : 0;
+      $('#docSub').textContent = '第 ' + (IB.doc.pageIndex + 1) + ' / ' + d.pages.length + ' 页 · ' + n + ' 字 · ' + state;
+      paintNoteChrome();
+    } else {
+      $('#docSub').textContent = (IB.doc.pageIndex + 1) + ' / ' + d.pages.length + ' 页 · ' + state;
+    }
+    const dot = $('#syncDot');
+    const c = IB.msync.cfg();
+    dot.className = 'dot' + (c.enabled ? (c.lastAt ? ' ok' : '') : '');
+    const s = IB.doc.doc.settings;
+    $('#penDot').style.background = s.color || '#22252C';
+  }
+  M.paintChrome = paintChrome;
+
+  function paintSyncNote(msg, bad) {
+    const el = $('#syncNote');
+    if (el && msg) el.textContent = msg;
+    const s = $('#sNote');
+    if (s && msg) { s.textContent = msg; s.style.color = bad ? '#FF9C9C' : '#6F7789'; }
+    paintChrome();
+  }
+
+  /* ---------------- 更多面板 ---------------- */
+  function buildBrushRow() {
+    const box = $('#brushRow');
+    box.innerHTML = '';
+    BRUSHES.forEach(function (b) {
+      const btn = document.createElement('button');
+      btn.className = 'br' + (IB.doc.doc.settings.brush === b.id ? ' on' : '');
+      btn.textContent = b.name;
+      btn.onclick = function () {
+        IB.doc.setSetting('brush', b.id);
+        IB.tools.setTool(b.id);
+        syncDock();
+        buildBrushRow();
+        // 换了笔，粗细滑块显示这支笔的尺寸
+        const size = IB.doc.doc.settings.sizes[b.id] || 4;
+        $('#sizeRange').value = size;
+        $('#sizeVal').textContent = size;
+        IB.mui.toast('已换成' + b.name);
+      };
+      box.appendChild(btn);
+    });
+  }
+
+  function buildSwatches() {
+    const box = $('#swatchRow');
+    box.innerHTML = '';
+    const cur = IB.doc.doc.settings.color;
+    COLORS.forEach(function (c) {
+      const s = document.createElement('button');
+      s.className = 'sw' + (c.toLowerCase() === String(cur).toLowerCase() ? ' on' : '');
+      s.style.background = c;
+      s.onclick = function () {
+        IB.doc.setSetting('color', c);
+        buildSwatches();
+        paintChrome();
+      };
+      box.appendChild(s);
+    });
+  }
+
+  function syncTplRow() {
+    const tpl = IB.doc.doc.pages[IB.doc.pageIndex].template || 'blank';
+    $$('#tplRow .tpl').forEach(function (b) { b.classList.toggle('on', b.dataset.tpl === tpl); });
+  }
+  M.syncTplRow = syncTplRow;
+
+  function syncDock() {
+    const t = IB.tools.tool;
+    $$('.dk[data-tool]').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === t); });
+    $('#btnUndo').disabled = !IB.doc.history.canUndo();
+  }
+
+  /* ---------------- 笔记本 ---------------- */
+  async function renderBooks() {
+    const box = $('#bookList');
+    const list = await IB.storage.list();
+    box.innerHTML = '';
+    if (!list.length) {
+      box.innerHTML = '<div class="note" style="padding:8px 2px">还没有笔记本，点右上「+ 新建」。</div>';
+      return;
+    }
+    list.forEach(function (b) {
+      const row = document.createElement('div');
+      row.className = 'bk' + (b.id === IB.doc.doc.id ? ' on' : '');
+      const when = b.updatedAt ? new Date(b.updatedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      row.innerHTML = '<div class="bk-main"><div class="bk-name"></div>' +
+        '<div class="bk-meta">' + (b.pages || 0) + ' 页 · ' + when + '</div></div>' +
+        '<button class="bk-del" aria-label="删除"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+      row.querySelector('.bk-name').textContent = b.title || '未命名笔记';
+      row.onclick = async function (e) {
+        if (e.target.closest('.bk-del')) {
+          if (b.id === IB.doc.doc.id) { M.toast('正在用的笔记不能删，先换一本'); return; }
+          await IB.storage.remove(b.id);
+          renderBooks();
+          M.toast('已删除');
+          return;
+        }
+        if (b.id === IB.doc.doc.id) { closeSheets(); return; }
+        await openBook(b.id);
+      };
+      box.appendChild(row);
+    });
+  }
+
+  async function openBook(id) {
+    try {
+      if (IB.doc.dirty) await IB.doc.saveNow('switch');
+      const data = await IB.storage.load(id);
+      if (!data || !data.pages) { M.toast('这本读不出来'); return; }
+      IB.doc.hydrate(data);
+      IB.doc.pageIndex = 0;
+      IB.render.layout();
+      IB.render.fitPage(0);
+      IB.tools.refreshPageY();
+      localStorage.setItem('inkboard.lastId', id);
+      closeSheets();
+      if (M.mode === 'note') { editing = null; loadNote(); }
+      paintChrome();
+      syncTplRow();
+      M.toast('已打开「' + (data.title || '未命名') + '」');
+    } catch (e) {
+      M.toast('打开失败：' + e.message, 3200);
+    }
+  }
+
+  async function newBook() {
+    const title = prompt('给这本笔记起个名字', '未命名笔记');
+    if (title === null) return;
+    if (IB.doc.dirty) await IB.doc.saveNow('new');
+    const d = IB.doc.create({ title: title || '未命名笔记' });
+    await IB.doc.saveNow('create');
+    IB.render.layout();
+    IB.render.fitPage(0);
+    IB.tools.refreshPageY();
+    localStorage.setItem('inkboard.lastId', d.id);
+    closeSheets();
+    if (M.mode === 'note') { editing = null; loadNote(); }
+    paintChrome();
+    M.toast('新建好了，开始写吧');
+  }
+
+  /* ---------------- 文字 ---------------- */
+  let textAnchor = null;
+  function openTextAt(pt) {
+    textAnchor = IB.render.screenToDoc(pt.x, pt.y);
+    const wrap = $('#textWrap');
+    wrap.classList.add('open');
+    const ta = $('#textInput');
+    ta.value = '';
+    setTimeout(function () { ta.focus(); }, 60);
+  }
+  function commitText() {
+    const ta = $('#textInput');
+    const v = ta.value.trim();
+    $('#textWrap').classList.remove('open');
+    ta.blur();
+    if (!v || !textAnchor) { textAnchor = null; return; }
+    const s = IB.doc.doc.settings;
+    const size = Math.max(14, (s.sizes && s.sizes.text) || 30);
+    const rect = IB.render.pageRects[IB.doc.pageIndex];
+    const t = {
+      id: IB.util.uid('tx'),
+      x: textAnchor.x,
+      y: textAnchor.y - (rect ? rect.y : 0) - size * 0.5,
+      text: v,
+      size: size,
+      color: s.color || '#22252C',
+      font: 'system',
+      align: 'left',
+      bold: false,
+      italic: false
+    };
+    IB.doc.addText(IB.doc.pageIndex, IB.doc.activeLayerId, t, '插入文字');
+    IB.tools.setTool('pen');
+    syncDock();
+    IB.render.invalidate();
+    textAnchor = null;
+    M.toast('文字放到纸上了');
+  }
+
+
+  /* ============================================================
+     文字笔记（手机端主入口）
+     手机上记东西九成是打字：打开就是一张纸，光标位置随便点，
+     不用先选工具、不用先点纸面。内容落进桌面端同一套
+     page.texts 结构里（一个打标记的文本块），电脑打开就是排好的文字。
+     ============================================================ */
+  const MODE_KEY = 'inkboard.mmode';
+  const FS_KEY = 'inkboard.noteFs';
+  M.mode = 'note';
+  M.noteFs = 17;
+
+  const NOTE_TAG = true;          // 文本块上的标记，认得出"这段是手机写的整页笔记"
+  const NOTE_SIZE = 34;           // 纸上渲染字号（与桌面端正文一档）
+  const NOTE_LH = 1.5;
+
+  let editing = null;             // { text, layerId, pageIdx, pending }
+  let flushTimer = null;
+  let composing = false;
+
+  function paperOf() { return IB.doc.doc.paper || {}; }
+  function marginX() { return paperOf().margin || 96; }
+
+  function findNoteBlock(pageIdx) {
+    const d = IB.doc.doc;
+    const page = d.pages[pageIdx];
+    if (!page) return null;
+    for (let i = 0; i < d.layers.length; i++) {
+      const lid = d.layers[i].id;
+      const arr = (page.texts && page.texts[lid]) || [];
+      for (let k = 0; k < arr.length; k++) {
+        if (arr[k].mnote) return { text: arr[k], layerId: lid, pageIdx: pageIdx, pending: false };
+      }
+    }
+    return null;
+  }
+
+  /* 这一页已经有桌面端写的文字（可能好几段）：合并成一篇接着写，
+     内容一个都不丢，笔迹和图形一律不动。 */
+  function adoptTexts(pageIdx) {
+    const d = IB.doc.doc;
+    const page = d.pages[pageIdx];
+    if (!page) return null;
+    const all = [];
+    d.layers.forEach(function (L) {
+      const arr = (page.texts && page.texts[L.id]) || [];
+      arr.forEach(function (t) { if (String(t.text || '').trim()) all.push({ t: t, lid: L.id }); });
+    });
+    if (!all.length) return null;
+    all.sort(function (a, b) { return (a.t.y || 0) - (b.t.y || 0); });
+    const first = all[0];
+    if (all.length > 1) {
+      first.t.text = all.map(function (x) { return String(x.t.text || '').trim(); })
+        .filter(function (v) { return v; }).join('\n\n');
+      for (let i = 1; i < all.length; i++) {
+        try { IB.doc.removeText(pageIdx, all[i].lid, all[i].t, '合并文字'); } catch (_) { }
+      }
+      M.toast('这一页原有 ' + all.length + ' 段文字，已经并成一篇');
+    }
+    first.t.mnote = NOTE_TAG;
+    first.t.x = marginX();
+    first.t.y = marginX();
+    first.t.w = Math.max(320, (paperOf().w || 1240) - marginX() * 2);
+    first.t.size = NOTE_SIZE;
+    first.t.lh = NOTE_LH;
+    if (!first.t.font) first.t.font = 'system';
+    IB.doc.touch();
+    IB.doc.scheduleSave(800);
+    try { IB.render.invalidate(); } catch (_) { }
+    return { text: first.t, layerId: first.lid, pageIdx: pageIdx, pending: false };
+  }
+
+  function blankBlock(pageIdx) {
+    const d = IB.doc.doc;
+    const t = {
+      id: IB.util.uid('tx'),
+      mnote: NOTE_TAG,
+      x: marginX(), y: marginX(),
+      w: Math.max(320, (paperOf().w || 1240) - marginX() * 2),
+      text: '',
+      size: NOTE_SIZE,
+      lh: NOTE_LH,
+      color: (d.settings && d.settings.color) || '#22252C',
+      font: 'system', align: 'left', bold: false, italic: false
+    };
+    return { text: t, layerId: d.layers[0].id, pageIdx: pageIdx, pending: true };
+  }
+
+  function noteTarget(pageIdx) {
+    return findNoteBlock(pageIdx) || adoptTexts(pageIdx) || blankBlock(pageIdx);
+  }
+
+  function growPaper(pageIdx, t) {
+    const page = IB.doc.doc.pages[pageIdx];
+    if (!page) return;
+    let lines = 0;
+    try { lines = IB.text.lines(t).length; } catch (_) { lines = String(t.text || '').split('\n').length; }
+    const lineH = (t.size || NOTE_SIZE) * (t.lh || 1.42);
+    const need = Math.round(marginX() * 2 + lines * lineH + 26);
+    const h = Math.max(paperOf().h || 1754, need);
+    if (h !== page.h) page.h = h;
+  }
+
+  function growEditor() {
+    const ta = $('#noteInput');
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = Math.max(ta.scrollHeight, 44) + 'px';
+  }
+
+  function countChars(s) {
+    return String(s || '').replace(/\s+/g, '').length;
+  }
+
+  function paintNoteChrome() {
+    const ta = $('#noteInput');
+    if (!ta) return;
+    const n = IB.doc.doc.pages.length;
+    const w = $('#noteWords'), pg = $('#notePage'), st = $('#noteState');
+    if (w) w.textContent = countChars(ta.value) + ' 字';
+    if (pg) pg.textContent = '第 ' + (IB.doc.pageIndex + 1) + ' / ' + n + ' 页';
+    if (st) st.textContent = IB.doc.dirty ? '保存中…' : '已保存';
+  }
+
+  function flushNote() {
+    if (!editing) return;
+    clearTimeout(flushTimer);
+    const ta = $('#noteInput');
+    const v = ta ? ta.value : '';
+    const ed = editing;
+    const t = ed.text;
+    if (t.text === v) { growPaper(ed.pageIdx, t); return; }
+    if (ed.pending && !v.trim()) return;      // 还空着就先不落库，免得纸上多一个空块
+    t.text = v;
+    if (ed.pending) {
+      IB.doc.addText(ed.pageIdx, ed.layerId, t, '写入笔记');
+      ed.pending = false;
+    }
+    growPaper(ed.pageIdx, t);
+    IB.doc.touch();
+    IB.doc.scheduleSave(1000);
+    try { IB.render.invalidate(); } catch (_) { }
+    paintNoteChrome();
+  }
+
+  function loadNote() {
+    flushNote();
+    const ed = noteTarget(IB.doc.pageIndex);
+    editing = ed;
+    const ta = $('#noteInput');
+    if (ta) ta.value = String(ed.text.text || '');
+    growEditor();
+    paintNoteChrome();
+  }
+  M.loadNote = loadNote;
+  M.flushNote = flushNote;
+
+  function keepCaretVisible() {
+    const ta = $('#noteInput'), sc = $('#noteScroll');
+    if (!ta || !sc) return;
+    const r = ta.getBoundingClientRect();
+    const kb = document.body.classList.contains('kb');
+    const limit = window.innerHeight - (kb ? 10 : 96);
+    if (r.bottom > limit) sc.scrollTop += (r.bottom - limit) + 28;
+  }
+
+  function setNoteFs(v, quiet) {
+    M.noteFs = Math.max(14, Math.min(26, Math.round(v)));
+    document.documentElement.style.setProperty('--note-fs', M.noteFs + 'px');
+    try { localStorage.setItem(FS_KEY, String(M.noteFs)); } catch (_) { }
+    growEditor();
+    if (!quiet) M.toast('字号 ' + M.noteFs + 'px', 900);
+  }
+
+  function noteGoto(idx, focus) {
+    flushNote();
+    const n = IB.doc.doc.pages.length;
+    if (idx < 0) { M.toast('已经是第一页'); return; }
+    if (idx > n - 1) {
+      IB.doc.addPage(IB.doc.pageIndex);
+      idx = IB.doc.doc.pages.length - 1;
+      M.toast('新的一页');
+    }
+    IB.doc.pageIndex = idx;
+    loadNote();
+    const sc = $('#noteScroll');
+    if (sc) sc.scrollTop = 0;
+    if (focus) { const ta = $('#noteInput'); if (ta) setTimeout(function () { ta.focus(); }, 60); }
+    paintChrome();
+  }
+  M.noteGoto = noteGoto;
+
+  function setMode(m) {
+    if (m !== 'ink') m = 'note';
+    M.mode = m;
+    document.body.dataset.mode = m;
+    try { localStorage.setItem(MODE_KEY, m); } catch (_) { }
+    const isNote = m === 'note';
+    const dn = $('#dockNote'), di = $('#dockInk');
+    if (dn) dn.hidden = !isNote;
+    if (di) di.hidden = isNote;
+    if (isNote) {
+      loadNote();
+      const sc = $('#noteScroll');
+      if (sc) sc.scrollTop = 0;
+    } else {
+      flushNote();
+      editing = null;
+      const ta = $('#noteInput');
+      if (ta) ta.blur();
+      try {
+        IB.render.resize();
+        IB.render.layout();
+        IB.render.fitPage(IB.doc.pageIndex);
+        IB.tools.refreshPageY();
+        syncDock();
+      } catch (_) { }
+    }
+    paintChrome();
+  }
+  M.setMode = setMode;
+
+  function bindNote() {
+    const ta = $('#noteInput');
+    if (!ta) return;
+
+    ta.addEventListener('compositionstart', function () { composing = true; });
+    ta.addEventListener('compositionend', function () {
+      composing = false;
+      growEditor();
+      paintNoteChrome();
+      clearTimeout(flushTimer);
+      flushTimer = setTimeout(flushNote, 500);
+    });
+    ta.addEventListener('input', function () {
+      if (!composing) {
+        growEditor();
+        paintNoteChrome();
+        clearTimeout(flushTimer);
+        flushTimer = setTimeout(flushNote, 700);
+      }
+      requestAnimationFrame(keepCaretVisible);
+    });
+    ta.addEventListener('blur', function () { flushNote(); });
+    ta.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { ta.blur(); }
+    });
+
+    if (window.visualViewport) {
+      const vv = window.visualViewport;
+      const apply = function () {
+        const h = Math.round(vv.height || 0);
+        if (h > 120) document.documentElement.style.setProperty('--vvh', h + 'px');
+        const kb = (window.innerHeight - h) > 140;
+        if (kb !== document.body.classList.contains('kb')) {
+          document.body.classList.toggle('kb', kb);
+          growEditor();
+        }
+      };
+      vv.addEventListener('resize', apply);
+      vv.addEventListener('scroll', apply);
+      apply();
+    }
+  }
+
+  /* ---------------- 同步 ---------------- */
+  async function doSync(manual) {
+    const c = IB.msync.cfg();
+    if (!c.enabled) { openSheet('syncSheet'); fillSyncForm(); M.toast(c.provider === 'cf' ? '先在设置里填同步地址和口令' : '先在设置里填服务器和账号'); return; }
+    M.toast('正在同步…', 6000);
+    paintSyncNote('正在同步…');
+    const r = await IB.msync.run(c);
+    paintSyncNote(r.msg, !r.ok);
+    if (manual) M.toast(r.ok ? '同步完成：' + r.msg : '同步失败：' + r.msg, r.ok ? 2600 : 4200);
+    // 如果拉下来的是当前这本，重新载入一次看看新内容
+    if (r.stats && r.stats.down) {
+      const cur = await IB.storage.load(IB.doc.doc.id);
+      if (cur && cur.updatedAt > (IB.doc.doc.updatedAt || 0)) {
+        IB.doc.hydrate(cur);
+        IB.render.layout();
+        IB.render.fitPage(IB.doc.pageIndex);
+        paintChrome();
+      }
+    }
+  }
+  M.doSync = doSync;
+
+  function paintProvider(p) {
+    $$('#sProvider button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.p === p);
+    });
+    $('#sDavFields').hidden = p !== 'webdav';
+    $('#sCfFields').hidden = p !== 'cf';
+  }
+
+  function fillSyncForm() {
+    const c = IB.msync.cfg();
+    paintProvider(c.provider || 'webdav');
+    $('#sUrl').value = c.url || '';
+    $('#sDir').value = c.dir || 'InkBoard';
+    $('#sUser').value = c.username || '';
+    $('#sPass').value = c.password || '';
+    $('#sCfUrl').value = c.cfUrl || '';
+    $('#sCfToken').value = c.cfToken || '';
+  }
+
+  function saveSyncForm() {
+    const p = ($('#sProvider .on') || {}).dataset ? $('#sProvider .on').dataset.p : 'webdav';
+    const c = IB.msync.save({
+      provider: p,
+      url: $('#sUrl').value.trim(),
+      dir: $('#sDir').value.trim() || 'InkBoard',
+      username: $('#sUser').value.trim(),
+      password: $('#sPass').value,
+      cfUrl: $('#sCfUrl').value.trim(),
+      cfToken: $('#sCfToken').value.trim()
+    });
+    const ok = '已保存，可以点「测试连接」或「立即同步」';
+    paintSyncNote(c.enabled ? ok : (c.provider === 'cf' ? '还差同步地址或口令' : '还差服务器地址或账号'));
+    return c;
+  }
+
+  /* ---------------- 启动 ---------------- */
+  M.init = async function () {
+    if (booted) return;
+    booted = true;
+
+    IB.storage.useIndexedDB();
+    await IB.idb.ready();
+
+    // 1. 载入上次的笔记本
+    let data = null;
+    try {
+      const lastId = localStorage.getItem('inkboard.lastId');
+      if (lastId) data = await IB.storage.load(lastId);
+      if (!data) {
+        const list = await IB.storage.list();
+        if (list && list.length) data = await IB.storage.load(list[0].id);
+      }
+    } catch (_) { }
+    if (data && data.pages && data.pages.length) IB.doc.hydrate(data);
+    else IB.doc.create({ title: '未命名笔记' });
+
+    // 2. 渲染与输入
+    IB.render.init(document.getElementById('base'), document.getElementById('live'));
+    IB.tools.init(document.getElementById('stage'));
+    IB.render.fitPage(0);
+    IB.tools.refreshPageY();
+
+    // 3. 事件
+    IB.doc.on('change', function () { IB.doc.scheduleSave(1200); paintChrome(); });
+    IB.doc.on('saved', function () {
+      try { localStorage.setItem('inkboard.lastId', IB.doc.doc.id); } catch (_) { }
+      paintChrome();
+    });
+    // mtools 通过 emit(name, payload) 把「点纸面想放字」这类事件抛给界面层
+    IB.tools.emit = function (name, payload) {
+      if (name === 'textTap' && payload) openTextAt(payload);
+      else if (name === 'commit') syncDock();
+    };
+
+    // 4. 底栏
+    $$('.dk[data-tool]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const t = b.dataset.tool;
+        if (t === 'text') {
+          IB.tools.setTool('text');
+          syncDock();
+          M.toast('点纸面想放字的位置');
+          return;
+        }
+        if (t === 'eraser') {
+          IB.tools.setTool('eraser');
+          syncDock();
+          return;
+        }
+        IB.doc.setSetting('brush', t);
+        IB.tools.setTool(t);
+        syncDock();
+        paintChrome();
+      });
+    });
+    $('#btnUndo').addEventListener('click', function () {
+      if (IB.doc.history.canUndo()) {
+        IB.doc.history.undo();
+        IB.render.invalidate();
+        IB.render.invalidateLive();
+        syncDock();
+      }
+    });
+    function openMore() {
+      const mt = $('#moreTitle');
+      if (mt) mt.textContent = M.mode === 'note' ? '本页与纸' : '画布';
+      buildBrushRow();
+      buildSwatches();
+      syncTplRow();
+      const s = IB.doc.doc.settings;
+      const size = s.sizes[s.brush || 'pen'] || 4;
+      $('#sizeRange').value = size;
+      $('#sizeVal').textContent = size;
+      openSheet('moreSheet');
+    }
+    $('#btnMore').addEventListener('click', openMore);
+    $('#btnMoreNote').addEventListener('click', openMore);
+
+    // 5. 更多面板里的控件
+    $('#sizeRange').addEventListener('input', function () {
+      const v = Number(this.value);
+      $('#sizeVal').textContent = v;
+      const key = IB.tools.tool === 'pen' || IB.tools.tool === 'eraser' ? IB.tools.tool : (IB.doc.doc.settings.brush || 'pen');
+      const sizes = Object.assign({}, IB.doc.doc.settings.sizes, { [key]: v });
+      IB.doc.setSetting('sizes', sizes);
+    });
+    $('#tplRow').addEventListener('click', function (e) {
+      const b = e.target.closest('.tpl');
+      if (!b) return;
+      IB.doc.setPageTemplate(IB.doc.pageIndex, b.dataset.tpl);
+      syncTplRow();
+      IB.render.invalidate();
+    });
+    $('#btnAddPage').addEventListener('click', function () {
+      closeSheets();
+      if (M.mode === 'note') { noteGoto(IB.doc.doc.pages.length, true); return; }
+      IB.doc.addPage(IB.doc.pageIndex);
+      IB.doc.pageIndex = Math.min(IB.doc.pageIndex + 1, IB.doc.doc.pages.length - 1);
+      IB.render.layout();
+      IB.render.fitPage(IB.doc.pageIndex);
+      IB.tools.refreshPageY();
+      paintChrome();
+      M.toast('新页好了');
+    });
+    $('#btnDelPage').addEventListener('click', function () {
+      if (IB.doc.doc.pages.length <= 1) { M.toast('至少留一页'); return; }
+      flushNote();
+      IB.doc.removePage(IB.doc.pageIndex);
+      IB.doc.pageIndex = Math.max(0, Math.min(IB.doc.pageIndex, IB.doc.doc.pages.length - 1));
+      IB.render.layout();
+      IB.render.fitPage(IB.doc.pageIndex);
+      IB.tools.refreshPageY();
+      if (M.mode === 'note') { editing = null; loadNote(); }
+      paintChrome();
+      closeSheets();
+    });
+    $('#btnFit').addEventListener('click', function () {
+      IB.render.fitPage(IB.doc.pageIndex);
+      IB.tools.refreshPageY();
+      closeSheets();
+    });
+
+    // 6. 笔记本 / 同步
+    $('#btnBooks').addEventListener('click', function () { renderBooks(); openSheet('booksSheet'); });
+    $('#docTitle').addEventListener('click', function () {
+      const cur = IB.doc.doc.title || '未命名笔记';
+      const v = prompt('这本笔记叫什么', cur);
+      if (v === null) return;
+      IB.doc.doc.title = (v || '').trim() || '未命名笔记';
+      IB.doc.touch();
+      IB.doc.scheduleSave(400);
+      paintChrome();
+      M.toast('改名成了「' + IB.doc.doc.title + '」', 1400);
+    });
+    $('#btnNewBook').addEventListener('click', newBook);
+    $('#btnSync').addEventListener('click', function () { doSync(true); });
+    $('#btnSyncNow').addEventListener('click', function () { closeSheets(); doSync(true); });
+    $('#btnSyncCfg').addEventListener('click', function () { fillSyncForm(); openSheet('syncSheet'); });
+    $$('#sProvider button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        paintProvider(b.dataset.p);
+        IB.msync.save({ provider: b.dataset.p });
+      });
+    });
+    $('#btnTest').addEventListener('click', async function () {
+      const c = saveSyncForm();
+      $('#sNote').textContent = '正在连接…';
+      const r = await IB.msync.test(c);
+      paintSyncNote(r.msg, !r.ok);
+      M.toast(r.msg, r.ok ? 2400 : 4000);
+    });
+    $('#btnSaveCfg').addEventListener('click', function () {
+      const c = saveSyncForm();
+      M.toast(c.enabled ? '设置已保存' : (c.provider === 'cf' ? '还差同步地址或口令' : '还差地址或账号'), 2400);
+    });
+    $$('#booksSheet [data-close], #moreSheet [data-close], #syncSheet [data-close]').forEach(function (b) {
+      b.addEventListener('click', closeSheets);
+    });
+
+    // 7. 文字
+    $('#btnTextOk').addEventListener('click', commitText);
+    $('#btnTextCancel').addEventListener('click', function () {
+      $('#textWrap').classList.remove('open');
+      $('#textInput').blur();
+      textAnchor = null;
+      IB.tools.setTool('pen');
+      syncDock();
+    });
+
+    // 7.5 笔记模式的按钮
+    $('#btnToInk').addEventListener('click', function () { flushNote(); setMode('ink'); });
+    $('#btnToNote').addEventListener('click', function () { setMode('note'); });
+    $('#btnFontDown').addEventListener('click', function () { setNoteFs(M.noteFs - 1); });
+    $('#btnFontUp').addEventListener('click', function () { setNoteFs(M.noteFs + 1); });
+    $('#btnPrevPage').addEventListener('click', function () { noteGoto(IB.doc.pageIndex - 1); });
+    $('#btnNextPage').addEventListener('click', function () { noteGoto(IB.doc.pageIndex + 1, true); });
+
+    // 8. 旋转 / 改尺寸后重新排版
+    window.addEventListener('orientationchange', function () {
+      setTimeout(function () {
+        if (M.mode === 'note') { growEditor(); return; }
+        IB.render.resize();
+        IB.render.fitPage(IB.doc.pageIndex);
+        IB.tools.refreshPageY();
+      }, 260);
+    });
+
+    // 9. 离开前强制落盘（打字中的内容也算）
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') {
+        flushNote();
+        if (IB.doc.dirty) IB.doc.saveNow('hide');
+      }
+    });
+    window.addEventListener('pagehide', function () { flushNote(); });
+
+    // 9.5 文字笔记：默认就是它
+    M.noteFs = Number(localStorage.getItem(FS_KEY)) || 17;
+    document.documentElement.style.setProperty('--note-fs', M.noteFs + 'px');
+    bindNote();
+    setMode(localStorage.getItem(MODE_KEY) || 'note');
+
+    paintChrome();
+    syncDock();
+    setTimeout(function () {
+      const h = $('#hintbar');
+      if (h) h.classList.add('gone');
+    }, 4200);
+
+    // 配了同步就顺手跑一次（不阻塞界面）
+    const c = IB.msync.cfg();
+    if (c.enabled) setTimeout(function () { doSync(false); }, 1500);
+  };
+
+  window.addEventListener('DOMContentLoaded', function () {
+    M.init().catch(function (e) {
+      console.error(e);
+      document.body.insertAdjacentHTML('beforeend',
+        '<pre style="position:fixed;inset:0;padding:20px;background:#111;color:#f88;font:12px/1.6 monospace;z-index:999;overflow:auto">' +
+        (e && e.stack || e) + '</pre>');
+    });
+  });
+})(window.IB);

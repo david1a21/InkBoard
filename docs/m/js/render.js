@@ -1,0 +1,1152 @@
+/* InkBoard - render.js
+ * 视图（无限缩放/平移）、纸张模板、PDF 底图、图层合成、双层画布渲染循环。
+ *
+ * 为什么两层画布：base 只在视图变化或笔迹提交时重绘，live 每帧只画「正在写的这一笔」。
+ * 这样即便一页有几千条笔迹，落笔响应仍然只受一帧时间限制。
+ */
+window.IB = window.IB || {};
+(function (IB) {
+  'use strict';
+  const U = IB.util;
+  const ink = IB.ink;
+
+  const R = (IB.render = {
+    view: { scale: 1, x: 0, y: 0 },
+    dpr: 1,
+    cssW: 0,
+    cssH: 0,
+    pageRects: [],
+    gap: 48,
+    minScale: 0.08,
+    maxScale: 12,
+    fps: 60,
+    frameMs: 0,
+    /* 顶部要给悬浮工具条让出的高度（Xournal 布局时由 UI 设置）。
+       fitPage / centerOnPage 都按「可用高度 = cssH - gutterTop」来居中，
+       否则页面顶端会被那条工具挡掉一截。 */
+    gutterTop: 0
+  });
+
+  let base, bctx, live, lctx;
+  let dirtyBase = true, dirtyLive = true;
+  const imgCache = new Map();
+  let lastFrame = 0, frames = 0, fpsAcc = 0;
+
+  R.init = function (baseCanvas, liveCanvas) {
+    base = baseCanvas; bctx = base.getContext('2d');
+    live = liveCanvas; lctx = live.getContext('2d');
+    R.resize();
+    /* 拖窗口边缘时 resize 事件是按帧连发的，每次都给 canvas 重新分配后备缓冲
+       （1920×1080@2x 就是 200 万像素 ×2 张）会明显掉帧。合并到一帧里只做一次。 */
+    let pend = 0;
+    window.addEventListener('resize', function () {
+      if (pend) return;
+      pend = requestAnimationFrame(function () { pend = 0; R.resize(); });
+    });
+    requestAnimationFrame(loop);
+  };
+
+  R.resize = function () {
+    const stage = base.parentElement;
+    if (!stage) return;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    /* 尺寸没变就别碰 canvas.width——那一行赋值会把整块画布清空并重新分配内存，
+       在侧栏开合、切布局这类「其实没变宽高」的场景里纯属白闪一下。 */
+    if (w === R.cssW && h === R.cssH && dpr === R.dpr && base.width === pw && base.height === ph) {
+      R.invalidate();
+      return;
+    }
+    R.dpr = dpr;
+    R.cssW = w; R.cssH = h;
+    [base, live].forEach(function (c) {
+      c.width = pw;
+      c.height = ph;
+      c.style.width = w + 'px';
+      c.style.height = h + 'px';
+    });
+    R.invalidate();
+  };
+
+  /* ---------------- 坐标换算 ---------------- */
+  R.screenToDoc = function (px, py) {
+    const v = R.view;
+    return { x: (px - v.x) / v.scale, y: (py - v.y) / v.scale };
+  };
+  R.docToScreen = function (x, y) {
+    const v = R.view;
+    return { x: x * v.scale + v.x, y: y * v.scale + v.y };
+  };
+  R.visibleDocRect = function () {
+    const a = R.screenToDoc(0, 0);
+    const b = R.screenToDoc(R.cssW, R.cssH);
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  };
+
+  /* ---------------- 页面排版：纵向排列 ---------------- */
+  R.layout = function () {
+    const doc = IB.doc.doc;
+    const out = [];
+    let y = 0;
+    for (let i = 0; i < doc.pages.length; i++) {
+      const p = doc.pages[i];
+      out.push({ page: p, x: 0, y: y, w: IB.doc.pageWidth(p), h: p.h, index: i });
+      y += p.h + R.gap;
+    }
+    R.pageRects = out;
+    return out;
+  };
+
+  /* 某一页在文档里的 y 原点（页面局部坐标 ↔ 文档坐标的偏移） */
+  R.pageOriginY = function (idx) {
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    const r = rects[idx == null ? IB.doc.pageIndex : idx];
+    return r ? r.y : 0;
+  };
+
+  R.pageRectAt = function (docY) {
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (docY >= r.y && docY <= r.y + r.h) return r;
+    }
+    return null;
+  };
+
+  /* ---------------- 视图操作 ---------------- */
+  function applyView() {
+    R.view.scale = U.clamp(R.view.scale, R.minScale, R.maxScale);
+  }
+
+  R.setView = function (scale, x, y) {
+    R.view.scale = scale; R.view.x = x; R.view.y = y;
+    applyView();
+    R.invalidate();
+    R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  /* 放大/缩小之后如果视口里连一页都看不到，就把当前页拉回视口中央。
+     否则会「越放大越空」，只剩背景色，看起来像内容全没了。 */
+  function ensurePageVisible() {
+    const rects = R.layout();
+    if (!rects.length) return false;
+    const vr = R.visibleDocRect();
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (U.bboxIntersects(vr, { x: r.x, y: r.y, w: r.w, h: r.h })) return false;
+    }
+    const r = rects[IB.doc.pageIndex] || rects[0];
+    const s = R.view.scale;
+    const g = R.gutterTop || 0;
+    R.view.x = (R.cssW - r.w * s) / 2;
+    R.view.y = g + (Math.max(120, R.cssH - g) - r.h * s) / 2 - r.y * s;
+    R.invalidate(); R.invalidateLive();
+    return true;
+  }
+  R.ensurePageVisible = ensurePageVisible;
+
+  R.zoomAt = function (px, py, factor) {
+    const v = R.view;
+    const before = R.screenToDoc(px, py);
+    const next = U.clamp(v.scale * factor, R.minScale, R.maxScale);
+    if (next === v.scale) return;
+    v.scale = next;
+    v.x = px - before.x * next;
+    v.y = py - before.y * next;
+    R.invalidate(); R.invalidateLive();
+    ensurePageVisible();
+    IB.doc.emit('view');
+  };
+
+  R.setZoom = function (scale, center) {
+    const cx = center ? center.x : R.cssW / 2;
+    const cy = center ? center.y : R.cssH / 2;
+    const before = R.screenToDoc(cx, cy);
+    R.view.scale = U.clamp(scale, R.minScale, R.maxScale);
+    R.view.x = cx - before.x * R.view.scale;
+    R.view.y = cy - before.y * R.view.scale;
+    R.invalidate(); R.invalidateLive();
+    ensurePageVisible();
+    IB.doc.emit('view');
+  };
+
+  R.panBy = function (dx, dy) {
+    R.view.x += dx; R.view.y += dy;
+    R.invalidate(); R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  R.fitPage = function (idx, margin) {
+    const rects = R.layout();
+    const r = rects[idx == null ? IB.doc.pageIndex : idx];
+    if (!r) return;
+    const m = margin == null ? 0.9 : margin;
+    const g = R.gutterTop || 0;
+    const availH = Math.max(120, R.cssH - g);
+    /* 平铺模式下整条长卷可能有十几屏宽，"适应页面"只按一屏来算，
+       否则一按就把字缩成一条线 */
+    const tile = IB.doc.isTile && IB.doc.isTile();
+    const w = tile ? r.page.w : r.w;
+    const s = U.clamp(Math.min((R.cssW * m) / w, (availH * m) / r.h), R.minScale, R.maxScale);
+    R.view.scale = s;
+    /* 平铺时纸是横着无限长的：靠"居中"会把纸的左端推到屏幕中间、右边一大片空荡，
+       看着像从外面飘进来一张纸。改成把纸的左端贴在视口左边，往右一直延伸出去。 */
+    R.view.x = tile ? Math.round(R.cssW * 0.04) : (R.cssW - r.w * s) / 2;
+    R.view.y = g + (availH - r.h * s) / 2 - r.y * s;
+    R.invalidate(); R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  R.centerOnPage = function (idx) {
+    const rects = R.layout();
+    const r = rects[idx];
+    if (!r) return;
+    const s = R.view.scale;
+    const tile = IB.doc.isTile && IB.doc.isTile();
+    const w = tile ? r.page.w : r.w;
+    R.view.x = tile ? Math.round(R.cssW * 0.04) : (R.cssW - w * s) / 2;
+    R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
+    R.invalidate(); R.invalidateLive();
+    IB.doc.emit('view');
+  };
+
+  /* ---------------- 图片缓存（PDF 页 / 导入图片） ---------------- */
+  function getImage(src, onReady) {
+    if (imgCache.has(src)) return imgCache.get(src);
+    const img = new Image();
+    img.onload = function () { onReady && onReady(); };
+    img.src = src;
+    imgCache.set(src, img);
+    return img;
+  }
+  R.getImage = getImage;
+
+  /* ---------------- 纸张与模板 ---------------- */
+  function drawTemplate(ctx, page, rect) {
+    const p = IB.doc.doc.paper;
+    const spacing = p.spacing || 46;
+    const color = p.lineColor || '#D8D2C4';
+    const tpl = page.template || 'blank';
+    if (tpl === 'blank') return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.clip();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.1;
+
+    if (tpl === 'line' || tpl === 'grid') {
+      const mx = p.showMargin ? Math.max(24, Math.min(p.margin || 96, rect.w * 0.4)) : 0;
+      ctx.beginPath();
+      for (let y = rect.y + spacing; y < rect.y + rect.h - 1; y += spacing) {
+        ctx.moveTo(rect.x + (mx ? mx : 1), Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w - 1, Math.round(y) + 0.5);
+      }
+      if (tpl === 'grid') {
+        for (let x = rect.x + spacing; x < rect.x + rect.w - 1; x += spacing) {
+          ctx.moveTo(Math.round(x) + 0.5, rect.y + 1);
+          ctx.lineTo(Math.round(x) + 0.5, rect.y + rect.h - 1);
+        }
+      }
+      ctx.stroke();
+      // 单行本那种左侧页边线：一条淡淡的竖线，把「写的地方」和边栏分开
+      if (p.showMargin && (tpl === 'line' || tpl === 'grid')) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(214,122,122,0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.moveTo(Math.round(rect.x + mx) + 0.5, rect.y);
+        ctx.lineTo(Math.round(rect.x + mx) + 0.5, rect.y + rect.h);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (tpl === 'dot') {
+      const r = Math.max(0.9, spacing * 0.045);
+      for (let y = rect.y + spacing; y < rect.y + rect.h; y += spacing) {
+        for (let x = rect.x + spacing; x < rect.x + rect.w; x += spacing) {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (tpl === 'cornell') {
+      /* 康奈尔笔记：顶部标题行 + 左侧线索栏 + 底部总结栏，学习场景的经典版式 */
+      const mx = p.showMargin ? Math.max(24, Math.min(p.margin || 96, rect.w * 0.4)) : rect.w * 0.26;
+      const topH = Math.max(56, rect.h * 0.09);
+      const botY = rect.y + rect.h - Math.max(90, rect.h * 0.16);
+      ctx.beginPath();
+      for (let y = rect.y + topH + spacing; y < botY - 4; y += spacing) {
+        ctx.moveTo(rect.x + mx + 10, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w - 10, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200,146,90,0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(rect.x + 10, Math.round(rect.y + topH) + 0.5);
+      ctx.lineTo(rect.x + rect.w - 10, Math.round(rect.y + topH) + 0.5);
+      ctx.moveTo(Math.round(rect.x + mx) + 0.5, rect.y + 10);
+      ctx.lineTo(Math.round(rect.x + mx) + 0.5, rect.y + rect.h - 10);
+      ctx.moveTo(rect.x + 10, Math.round(botY) + 0.5);
+      ctx.lineTo(rect.x + rect.w - 10, Math.round(botY) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+    } else if (tpl === 'exam') {
+      /* 错题本：左侧题号窄栏 + 中间作答区 + 右侧订正栏 */
+      const c1 = rect.x + rect.w * 0.12;
+      const c2 = rect.x + rect.w * 0.62;
+      ctx.beginPath();
+      for (let y = rect.y + spacing; y < rect.y + rect.h - 1; y += spacing) {
+        ctx.moveTo(rect.x + 8, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w - 8, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200,146,90,0.5)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(c1) + 0.5, rect.y + 8);
+      ctx.lineTo(Math.round(c1) + 0.5, rect.y + rect.h - 8);
+      ctx.moveTo(Math.round(c2) + 0.5, rect.y + 8);
+      ctx.lineTo(Math.round(c2) + 0.5, rect.y + rect.h - 8);
+      ctx.stroke();
+      ctx.restore();
+    } else if (tpl === 'music') {
+      /* 五线谱：每组五条线，组间留出写歌词/和弦的空间 */
+      const groupH = Math.max(26, spacing * 0.9);
+      const gap = groupH * 2.4;
+      ctx.strokeStyle = 'rgba(150,158,172,0.62)';
+      ctx.lineWidth = 1;
+      for (let gy = rect.y + gap; gy + groupH * 4 < rect.y + rect.h; gy += gap + groupH * 4.6) {
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const y = Math.round(gy + i * groupH) + 0.5;
+          ctx.moveTo(rect.x + 28, y);
+          ctx.lineTo(rect.x + rect.w - 28, y);
+        }
+        ctx.stroke();
+      }
+    } else if (tpl === 'schedule') {
+      /* 周课表：7 列表格 + 横向行线，开学第一页就能用 */
+      const cols = 7;
+      const top = rect.y + Math.max(52, spacing * 1.3);
+      const left = rect.x + 34;
+      const cw = (rect.w - 68) / cols;
+      ctx.beginPath();
+      for (let i = 0; i <= cols; i++) {
+        const x = Math.round(left + i * cw) + 0.5;
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, rect.y + rect.h - 20);
+      }
+      for (let y = top; y < rect.y + rect.h - 18; y += spacing * 1.7) {
+        ctx.moveTo(left, Math.round(y) + 0.5);
+        ctx.lineTo(left + cw * cols, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200,146,90,0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(left, Math.round(top) + 0.5);
+      ctx.lineTo(left + cw * cols, Math.round(top) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+    } else if (tpl === 'vocab') {
+      /* 单词本：中间一条竖向分隔，左写词右写义，行距固定适合背诵打卡 */
+      const mid = rect.x + rect.w * 0.42;
+      ctx.beginPath();
+      for (let y = rect.y + spacing * 1.6; y < rect.y + rect.h - 1; y += spacing * 1.1) {
+        ctx.moveTo(rect.x + 24, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w - 24, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200,146,90,0.5)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(mid) + 0.5, rect.y + 16);
+      ctx.lineTo(Math.round(mid) + 0.5, rect.y + rect.h - 16);
+      ctx.stroke();
+      ctx.restore();
+    } else if (tpl === 'axis') {
+      ctx.strokeStyle = 'rgba(120,130,150,0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = rect.x + spacing; x < rect.x + rect.w; x += spacing) {
+        ctx.moveTo(Math.round(x) + 0.5, rect.y);
+        ctx.lineTo(Math.round(x) + 0.5, rect.y + rect.h);
+      }
+      for (let y = rect.y + spacing; y < rect.y + rect.h; y += spacing) {
+        ctx.moveTo(rect.x, Math.round(y) + 0.5);
+        ctx.lineTo(rect.x + rect.w, Math.round(y) + 0.5);
+      }
+      ctx.stroke();
+      // 主轴
+      const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+      ctx.strokeStyle = 'rgba(70,90,130,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(rect.x + 4, cy); ctx.lineTo(rect.x + rect.w - 4, cy);
+      ctx.moveTo(cx, rect.y + 4); ctx.lineTo(cx, rect.y + rect.h - 4);
+      ctx.stroke();
+      // 箭头
+      const arrow = Math.max(6, spacing * 0.32);
+      ctx.fillStyle = 'rgba(70,90,130,0.75)';
+      ctx.beginPath();
+      ctx.moveTo(rect.x + rect.w - 4, cy);
+      ctx.lineTo(rect.x + rect.w - 4 - arrow, cy - arrow * 0.45);
+      ctx.lineTo(rect.x + rect.w - 4 - arrow, cy + arrow * 0.45);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx, rect.y + 4);
+      ctx.lineTo(cx - arrow * 0.45, rect.y + 4 + arrow);
+      ctx.lineTo(cx + arrow * 0.45, rect.y + 4 + arrow);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* 纸的"浮起感"分成两趟画：先给所有看得见的页铺光与影，再铺纸面。
+     以前一页画完就画下一页的影，下一页的暗影会顺着模糊糊到上一页的纸上，
+     页数一多，纸的下半截就发灰。 */
+  function drawPaperShadow(ctx, rect) {
+    const s = R.view.scale;
+    if (s > 2.2) return;   // 放大到这个程度纸边已经在屏幕外，投影纯属浪费
+    /* 深色底上「投影」几乎看不见（黑色叠在暖炭底上只差几个色阶），
+       真正让纸浮起来的是光：在纸外围铺一圈被模糊过的暖光，
+       像台灯打在纸上、把光溢到了桌面。用 ctx.filter 一次性模糊。 */
+    ctx.save();
+    ctx.filter = 'blur(' + Math.round(26 / s) + 'px)';
+    ctx.fillStyle = 'rgba(255, 226, 180, 0.24)';
+    ctx.beginPath();
+    ctx.roundRect(rect.x - 10 / s, rect.y - 10 / s, rect.w + 20 / s, rect.h + 20 / s, 24 / s);
+    ctx.fill();
+    ctx.restore();
+    /* 底部一层更实的暗影：给纸一点「压在桌面上」的重量 */
+    ctx.save();
+    ctx.filter = 'blur(' + Math.round(22 / s) + 'px)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+    ctx.beginPath();
+    ctx.roundRect(rect.x + 8 / s, rect.y + 16 / s, rect.w - 16 / s, rect.h - 8 / s, 14 / s);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPaperBody(ctx, rect) {
+    const s = R.view.scale;
+    ctx.save();
+    ctx.fillStyle = IB.doc.doc.paper.color || '#FFFDF7';
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+
+    if (rect.page.bg && rect.page.bg.src) {
+      const img = getImage(rect.page.bg.src, function () { R.invalidate(); });
+      if (img.complete && img.naturalWidth) {
+        ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+      }
+    }
+    drawTemplate(ctx, rect.page, rect);
+
+    /* 纸边：一圈极细的暖灰线就够了，别再叠白色高光（那会让纸边发亮、发脆） */
+    ctx.strokeStyle = 'rgba(70, 58, 45, 0.20)';
+    ctx.lineWidth = 1 / s;
+    ctx.strokeRect(rect.x + 0.5 / s, rect.y + 0.5 / s,
+      Math.max(1, rect.w - 1 / s), Math.max(1, rect.h - 1 / s));
+    ctx.restore();
+  }
+
+  function layerNeedsIsolation(page, layer) {
+    if (layer.opacity != null && layer.opacity < 1) return true;
+    const arr = page.ink[layer.id];
+    if (!arr) return false;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i].brush === 'eraser') return true;
+      const a = arr[i].alpha != null ? arr[i].alpha : 1;
+      if (a < 1) return true;
+    }
+    return false;
+  }
+
+  let scratch = null, sctx = null;
+  function ensureScratch() {
+    if (!scratch) {
+      scratch = document.createElement('canvas');
+      sctx = scratch.getContext('2d');
+    }
+    if (scratch.width !== base.width || scratch.height !== base.height) {
+      scratch.width = base.width;
+      scratch.height = base.height;
+    }
+    return sctx;
+  }
+
+  /* 文字：跟笔迹同属一个图层，一起参与合成 / 隔离 / 透明度 */
+  function drawTextsOfPage(ctx, rect, layer, viewRect) {
+    const arr = (rect.page.texts || {})[layer.id];
+    if (!arr || !arr.length) return;
+    const skipId = (IB.ui && IB.ui.editingTextId) || null;
+    for (let i = 0; i < arr.length; i++) {
+      const t = arr[i];
+      if (!t || !t.text) continue;
+      if (skipId && t.id === skipId) continue;   // 正在编辑：由 DOM 输入框显示，画布不再重复画
+      const bb = IB.text.bbox(t);
+      const moved = { x: bb.x, y: bb.y + rect.y, w: bb.w, h: bb.h };
+      if (!U.bboxIntersects(viewRect, moved)) continue;
+      ctx.save();
+      ctx.translate(0, rect.y);
+      IB.text.draw(ctx, t);
+      ctx.restore();
+    }
+  }
+
+  function drawStrokesOfPage(ctx, rect, layer, viewRect) {
+    const arr = rect.page.ink[layer.id];
+    if (!arr || !arr.length) return;
+    const pad = 6;
+    const cull = { x: viewRect.x - pad, y: viewRect.y - pad, w: viewRect.w + pad * 2, h: viewRect.h + pad * 2 };
+    for (let i = 0; i < arr.length; i++) {
+      const st = arr[i];
+      const bb = st.bbox;
+      if (bb) {
+        const moved = { x: bb.x, y: bb.y + rect.y, w: bb.w, h: bb.h };
+        if (!U.bboxIntersects(cull, moved)) continue;
+      }
+      ctx.save();
+      ctx.translate(0, rect.y);
+      ink.draw(ctx, st);
+      ctx.restore();
+    }
+  }
+
+  /* 颜色亮度（0~1），用来决定背景上叠不叠光晕 */
+  function luminance(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return 0.1;
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+  R.luminance = luminance;
+
+  /* ---------------- 静态层：底色 + 光晕 + 纸张 + 模板 ----------------
+     写字时视图一帧都没变，可这一层以前每次重绘都要重铺一遍：清屏、建径向渐变、
+     给每张纸算 shadowBlur、再逐行画横线/格点。Retina 屏上这些加起来就是几十毫秒，
+     抬笔那一下的顿感主要来自这里。现在把它烘成一张离屏位图，重绘只剩一次 drawImage。 */
+  let stCanvas = null, stCtx = null, stKey = '';
+  const dirtyInk = new Set();
+
+  function staticKey() {
+    const d = IB.doc.doc;
+    if (!d) return '';
+    const p = d.paper || {};
+    let pages = '';
+    for (let i = 0; i < d.pages.length; i++) {
+      const pg = d.pages[i];
+      pages += (pg.template || '') + (pg.bg && pg.bg.src ? '1' : '0') + (pg.tileW || 0) + '|';
+    }
+    return [base.width, base.height, R.view.scale, R.view.x, R.view.y,
+      (d.settings && d.settings.bgColor) || '', p.color, p.template,
+      p.spacing, p.lineColor, p.margin, p.showMargin, pages,
+      (d.settings && d.settings.flow) || 'paged',
+      (IB.ui && IB.ui.mode) || 'dark'].join('~');
+  }
+
+  /* 噪点贴图：只生成一次，之后作为 pattern 平铺。
+     暗色大面积最容易出现「像塑料」的渐变断带，一点颗粒就能把它救回来。 */
+  let _noisePat = null;
+  function noisePattern() {
+    if (_noisePat !== null) return _noisePat;
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d');
+    const img = g.createImageData(size, size);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = 128 + (Math.random() - 0.5) * 260;
+      d[i] = d[i + 1] = d[i + 2] = v;
+      d[i + 3] = 13;
+    }
+    g.putImageData(img, 0, 0);
+    _noisePat = g.createPattern(c, 'repeat');
+    return _noisePat;
+  }
+
+  function buildStatic() {
+    if (!stCanvas) { stCanvas = document.createElement('canvas'); stCtx = stCanvas.getContext('2d'); }
+    if (stCanvas.width !== base.width || stCanvas.height !== base.height) {
+      stCanvas.width = base.width; stCanvas.height = base.height;
+    }
+    const s = R.view.scale, dpr = R.dpr;
+    const doc = IB.doc.doc;
+    const rects = R.layout();
+    const viewRect = R.visibleDocRect();
+    stCtx.setTransform(1, 0, 0, 1, 0, 0);
+    stCtx.clearRect(0, 0, stCanvas.width, stCanvas.height);
+    const bg = (IB.ui && IB.ui.canvasBg) ? IB.ui.canvasBg() : ((doc.settings && doc.settings.bgColor) || '#1B1713');
+    stCtx.fillStyle = bg;
+    stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
+    if (luminance(bg) < 0.45) {
+      const grad = stCtx.createRadialGradient(stCanvas.width / 2, stCanvas.height * 0.45, 0,
+        stCanvas.width / 2, stCanvas.height * 0.45, Math.max(stCanvas.width, stCanvas.height) * 0.75);
+      grad.addColorStop(0, 'rgba(126, 100, 68, 0.20)');
+      grad.addColorStop(0.55, 'rgba(70, 56, 40, 0.07)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      stCtx.fillStyle = grad;
+      stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
+    }
+    /* 一层极淡的噪点：暗色大面积最容易出现「像塑料」的渐变断带，
+       铺一点颗粒之后整块底色立刻有了纸面/桌面般的颗粒感。一次性烘进静态层。 */
+    if (luminance(bg) < 0.45) {
+      const pat = noisePattern();
+      if (pat) {
+        stCtx.save();
+        stCtx.globalAlpha = 0.5;
+        stCtx.fillStyle = pat;
+        stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
+        stCtx.restore();
+      }
+    }
+    /* 四周一圈极淡暗角：视线自然收回纸上，画面不至于「白纸浮在一片均匀的黑」 */
+    const vg = stCtx.createRadialGradient(
+      stCanvas.width / 2, stCanvas.height * 0.5, Math.min(stCanvas.width, stCanvas.height) * 0.38,
+      stCanvas.width / 2, stCanvas.height * 0.5, Math.max(stCanvas.width, stCanvas.height) * 0.78);
+    vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vg.addColorStop(1, 'rgba(0, 0, 0, 0.38)');
+    stCtx.fillStyle = vg;
+    stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
+    stCtx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+    const shown = [];
+    for (let i = 0; i < rects.length; i++) {
+      const rect = rects[i];
+      if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
+      shown.push(rect);
+    }
+    for (let i = 0; i < shown.length; i++) drawPaperShadow(stCtx, shown[i]);
+    for (let i = 0; i < shown.length; i++) drawPaperBody(stCtx, shown[i]);
+    R.bgNow = bg;
+    stKey = staticKey();
+  }
+
+  /* 一页在屏幕上的像素矩形（bctx 是 identity 时用） */
+  function pageScreen(rect) {
+    const s = R.view.scale, d = R.dpr;
+    return {
+      x: Math.floor((rect.x * s + R.view.x) * d) - 1,
+      y: Math.floor((rect.y * s + R.view.y) * d) - 1,
+      w: Math.ceil(rect.w * s * d) + 2,
+      h: Math.ceil(rect.h * s * d) + 2
+    };
+  }
+
+  /* 胶带：盖在笔迹之上的一块「可掀开的条」。手写自测的标准玩法——
+     把答案盖住，自己默完之后点一下掀开对答案。 */
+  function drawTapes(ctx, rects) {
+    const s = R.view.scale;
+    if (s <= 0) return;
+    for (let i = 0; i < rects.length; i++) {
+      const rect = rects[i];
+      const tapes = rect.page.tapes;
+      if (!tapes || !tapes.length) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(rect.x, rect.y, rect.w, rect.h);
+      ctx.clip();
+      for (let j = 0; j < tapes.length; j++) {
+        const t = tapes[j];
+        if (t.hidden) continue;
+        const x = rect.x + t.x, y = rect.y + t.y;
+        // 底：暖一点的纸胶带色，边缘留一点毛边感（两条淡边线）
+        ctx.fillStyle = 'rgba(226,199,154,0.96)';
+        ctx.fillRect(x, y, t.w, t.h);
+        ctx.fillStyle = 'rgba(255,250,235,0.55)';
+        ctx.fillRect(x, y, t.w, Math.max(1, t.h * 0.16));
+        ctx.fillStyle = 'rgba(150,116,74,0.18)';
+        ctx.fillRect(x, y + t.h - Math.max(1, t.h * 0.14), t.w, Math.max(1, t.h * 0.14));
+        ctx.strokeStyle = 'rgba(160,126,84,0.45)';
+        ctx.lineWidth = 1 / s;
+        ctx.strokeRect(x + 0.5 / s, y + 0.5 / s, t.w - 1 / s, t.h - 1 / s);
+      }
+      ctx.restore();
+    }
+  }
+  R.drawTapes = drawTapes;
+
+  /* 只画笔迹与文字（纸张已经躺在静态层里） */
+  function paintInk(ctx, rects, viewRect) {
+    const s = R.view.scale, dpr = R.dpr;
+    if (!rects.length) return;
+    const doc = IB.doc.doc;
+    /* 图形与思维导图铺在笔迹下面：它们是「底稿」（框、卡片、导图节点），
+       手写应该压在上面。胶带仍然在最顶上。 */
+    if (IB.shapes) {
+      for (let i = 0; i < rects.length; i++) IB.shapes.drawPage(ctx, rects[i]);
+    }
+    for (let li = 0; li < doc.layers.length; li++) {
+      const layer = doc.layers[li];
+      if (!layer.visible) continue;
+      let any = false, needsIso = false;
+      for (let i = 0; i < rects.length; i++) {
+        const rect = rects[i];
+        const arr = rect.page.ink[layer.id];
+        const tx = (rect.page.texts || {})[layer.id];
+        if ((arr && arr.length) || (tx && tx.length)) {
+          any = true;
+          if (layerNeedsIsolation(rect.page, layer)) needsIso = true;
+        }
+      }
+      if (!any) continue;
+      if (!needsIso) {
+        ctx.save();
+        if (layer.opacity != null && layer.opacity < 1) ctx.globalAlpha = layer.opacity;
+        for (let i = 0; i < rects.length; i++) {
+          drawStrokesOfPage(ctx, rects[i], layer, viewRect);
+          drawTextsOfPage(ctx, rects[i], layer, viewRect);
+        }
+        ctx.restore();
+        continue;
+      }
+      /* 隔离合成（荧光笔叠色 / 图层半透明 / 橡皮）：只在页矩形内做，
+         不再整屏清一遍 scratch——那是原来最贵的一笔开销。 */
+      const sc = ensureScratch();
+      for (let i = 0; i < rects.length; i++) {
+        const rect = rects[i];
+        const arr = rect.page.ink[layer.id];
+        const tx = (rect.page.texts || {})[layer.id];
+        if (!((arr && arr.length) || (tx && tx.length))) continue;
+        const ps = pageScreen(rect);
+        if (ps.w <= 0 || ps.h <= 0) continue;
+        sc.setTransform(1, 0, 0, 1, 0, 0);
+        sc.clearRect(ps.x, ps.y, ps.w, ps.h);
+        sc.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+        sc.save();
+        sc.beginPath();
+        sc.rect(rect.x, rect.y, rect.w, rect.h);
+        sc.clip();
+        drawStrokesOfPage(sc, rect, layer, viewRect);
+        drawTextsOfPage(sc, rect, layer, viewRect);
+        sc.restore();
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+        ctx.drawImage(scratch, ps.x, ps.y, ps.w, ps.h, ps.x, ps.y, ps.w, ps.h);
+        ctx.restore();
+      }
+    }
+    drawTapes(ctx, rects);
+  }
+
+  function paintAll(rects, viewRect) {
+    bctx.setTransform(R.view.scale * R.dpr, 0, 0, R.view.scale * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
+    paintInk(bctx, rects, viewRect);
+  }
+
+  /* 全量重绘：贴一次静态层 + 画所有可见页的笔迹 */
+  R.renderBaseNow = function () {
+    if (!IB.doc.doc) return;
+    const t0 = U.now();
+    if (!stCanvas || staticKey() !== stKey) buildStatic();
+    const rects = R.layout();
+    const viewRect = R.visibleDocRect();
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.drawImage(stCanvas, 0, 0);
+    paintAll(rects, viewRect);
+    dirtyInk.clear();
+    R.frameMs = U.now() - t0;
+    dirtyBase = false;
+  };
+
+  R.invalidateInk = function (idx) {
+    if (idx == null) { dirtyBase = true; return; }
+    dirtyInk.add(idx);
+  };
+
+  /* 页级局部重绘：把这页的「纸」从静态层贴回来，再画这页的笔迹。
+     荧光笔 / 橡皮 / 半透明图层提交时走这里，代替整屏重绘。 */
+  R.paintDirtyInk = function () {
+    if (!IB.doc.doc || !dirtyInk.size) return;
+    const t0 = U.now();
+    if (!stCanvas || staticKey() !== stKey) buildStatic();
+    const rects = R.layout();
+    const viewRect = R.visibleDocRect();
+    const list = [];
+    dirtyInk.forEach(function (idx) { if (rects[idx]) list.push(rects[idx]); });
+    dirtyInk.clear();
+    if (!list.length) return;
+    let hit = false;
+    for (let i = 0; i < list.length; i++) {
+      const ps = pageScreen(list[i]);
+      if (ps.w <= 0 || ps.h <= 0) continue;
+      hit = true;
+      bctx.setTransform(1, 0, 0, 1, 0, 0);
+      bctx.drawImage(stCanvas, ps.x, ps.y, ps.w, ps.h, ps.x, ps.y, ps.w, ps.h);
+    }
+    if (!hit) return;
+    bctx.setTransform(R.view.scale * R.dpr, 0, 0, R.view.scale * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
+    bctx.save();
+    bctx.beginPath();
+    for (let i = 0; i < list.length; i++) bctx.rect(list[i].x, list[i].y, list[i].w, list[i].h);
+    bctx.clip();
+    paintInk(bctx, list, viewRect);
+    bctx.restore();
+    R.inkMs = U.now() - t0;
+  };
+
+  /* ---------------- live 渲染 ---------------- */
+  /* 实时层：优先「增量追加」——只把新增的那几段画上去，不清屏、不重建整条笔划。
+     只有换笔/换视图/荧光笔/套索/橡皮预览时才整层重绘。 */
+  /* liveN = 已经画到 live.points 的哪个下标（含）。以前错记成点数，
+     导致每帧增量循环 `i = liveN+1 .. n-1` 一次都不执行 —— 写的时候只剩落笔那一下，
+     抬笔才整条出现，看起来就是「笔画闪一下没了」+「虚线/碎点」。 */
+  let liveSeq = -1, liveN = -1, liveVk = '';
+  let holdLive = false;   // 这一笔还没画进 base，先别清 live，避免中间出现空帧
+  let liveBox = null;     // 上一帧 live 层实际占用的屏幕像素区域（脏区清除用）
+
+  function clipBox(b, W, H) {
+    if (!b) return null;
+    const x0 = Math.max(0, Math.floor(b.x)), y0 = Math.max(0, Math.floor(b.y));
+    const x1 = Math.min(W, Math.ceil(b.x + b.w)), y1 = Math.min(H, Math.ceil(b.y + b.h));
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  /* tools 报上来的是文档坐标，换成屏幕像素矩形 */
+  function liveScreenBox(t) {
+    const box = t.overlayBox ? t.overlayBox() : null;
+    if (!box) return null;
+    const s = R.view.scale, d = R.dpr, pad = 2;
+    return clipBox({
+      x: (box.x * s + R.view.x) * d - pad,
+      y: (box.y * s + R.view.y) * d - pad,
+      w: box.w * s * d + pad * 2,
+      h: box.h * s * d + pad * 2
+    }, live.width, live.height);
+  }
+
+  function unionBox(a, b) {
+    if (!a) return b; if (!b) return a;
+    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+    const x1 = Math.max(a.x + a.w, b.x + b.w), y1 = Math.max(a.y + a.h, b.y + b.h);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  R.renderLiveNow = function () {
+    if (!lctx) return;
+    const t0 = U.now();
+    R.liveCalls = (R.liveCalls || 0) + 1;
+    const s = R.view.scale, dpr = R.dpr;
+    const t = IB.tools || {};
+    const snap = t.liveSnapshot ? t.liveSnapshot() : null;
+    const vk = s + ':' + R.view.x + ':' + R.view.y;
+
+    if (snap && snap.appendable && snap.seq === liveSeq && snap.n > liveN && vk === liveVk) {
+      lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+      for (let i = liveN + 1; i < snap.n; i++) t.drawLiveSegment(lctx, i);
+      liveN = snap.n - 1;
+      liveBox = liveScreenBox(t);
+      dirtyLive = false;
+      R.liveMs = U.now() - t0;
+      if (R.liveMs > (R.liveMaxMs || 0)) R.liveMaxMs = R.liveMs;
+      if (t.onLiveFrame) t.onLiveFrame();
+      return;
+    }
+
+    if (holdLive) {          // base 还没补上这一笔：先留着旧内容，等 base 画完再清
+      dirtyLive = false;
+      return;
+    }
+    const cur = liveScreenBox(t);
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (vk === liveVk && liveBox) {
+      /* 视图没变：只清「上一帧画过」∪「这一帧要画」的并集。
+         悬停移动光标、荧光笔整条重画都走这里，不再整屏 clearRect。 */
+      const u = unionBox(liveBox, cur);
+      if (u) lctx.clearRect(u.x, u.y, u.w, u.h);
+    } else {
+      lctx.clearRect(0, 0, live.width, live.height);
+    }
+    lctx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+    if (t.drawOverlay) t.drawOverlay(lctx, s);
+    liveBox = cur;
+    liveSeq = snap ? snap.seq : -1;
+    liveN = snap ? snap.n - 1 : -1;
+    liveVk = vk;
+    dirtyLive = false;
+    R.liveMs = U.now() - t0;
+    if (R.liveMs > (R.liveMaxMs || 0)) R.liveMaxMs = R.liveMs;
+    if (t.onLiveFrame) t.onLiveFrame();
+  };
+
+  R.invalidate = function () { dirtyBase = true; dirtyInk.clear(); };
+  R.invalidateLive = function () { dirtyLive = true; };
+
+  /* 清空 live 层并把增量状态归零（下一帧会整层重画一次 overlay） */
+  function clearLiveLayer() {
+    if (!lctx) return;
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.clearRect(0, 0, live.width, live.height);
+    liveSeq = -1; liveN = -1; liveVk = '';
+    liveBox = null;
+    dirtyLive = true;
+  }
+  R.clearLiveLayer = clearLiveLayer;
+
+  /* 提交时若必须整页重绘（隔离合成），先别清 live：
+     等下面这一帧真的把 base 画完了再清，中间不会出现「笔迹消失」的空帧。 */
+  R.holdLiveForBase = function () { holdLive = true; dirtyLive = true; };
+
+  function loop(ts) {
+    if (lastFrame) {
+      const dt = ts - lastFrame;
+      fpsAcc += dt; frames++;
+      if (fpsAcc >= 500) {
+        R.fps = Math.round((frames * 1000) / fpsAcc);
+        fpsAcc = 0; frames = 0;
+        IB.doc.emit('fps', R.fps);
+      }
+    }
+    lastFrame = ts;
+    if (dirtyBase) {
+      R.renderBaseNow();
+      if (holdLive) { holdLive = false; clearLiveLayer(); }
+    } else if (dirtyInk.size) {
+      /* 只有某几页的笔迹变了（荧光笔 / 橡皮这类的隔离合成）：局部贴回 + 局部重画。
+         以前这里走的是整屏重绘，一页笔记写一行荧光笔就要重铺整个窗口。 */
+      R.paintDirtyInk();
+      if (holdLive) { holdLive = false; clearLiveLayer(); }
+    } else if (holdLive) {
+      holdLive = false; clearLiveLayer();   // 兜底：别让旧笔迹粘在 live 上
+    }
+    if (dirtyLive) R.renderLiveNow();
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------------- 提交笔划后的增量绘制 ---------------- */
+  /* 若该图层无需隔离合成，直接把新笔划画到 base 上，省掉整页重绘 */
+  R.afterStrokeCommit = function (pageIdx, layerId, strokes) {
+    const doc = IB.doc.doc;
+    const page = doc.pages[pageIdx];
+    const layer = IB.doc.layer(layerId);
+    const rect = (R.pageRects.length ? R.pageRects : R.layout())[pageIdx];
+    const s = R.view.scale;
+    const viewRect = R.visibleDocRect();
+    const iso = !layer || layerNeedsIsolation(page, layer) || (layer.opacity != null && layer.opacity < 1);
+    if (iso || !rect || !strokes.length) {
+      /* 隔离合成走「只重画这一页」，不再整屏重绘；没有页信息时才退回全量。 */
+      if (rect && strokes.length) R.invalidateInk(pageIdx); else R.invalidate();
+      R.invalidateLive();
+      return false;
+    }
+    const cull = { x: viewRect.x, y: viewRect.y, w: viewRect.w, h: viewRect.h };
+    bctx.save();
+    bctx.setTransform(s * R.dpr, 0, 0, s * R.dpr, R.view.x * R.dpr, R.view.y * R.dpr);
+    for (let i = 0; i < strokes.length; i++) {
+      const st = strokes[i];
+      const moved = { x: st.bbox.x, y: st.bbox.y + rect.y, w: st.bbox.w, h: st.bbox.h };
+      if (!U.bboxIntersects(cull, moved)) continue;
+      bctx.save();
+      bctx.translate(0, rect.y);
+      ink.draw(bctx, st);
+      bctx.restore();
+    }
+    bctx.restore();
+    R.invalidateLive();
+    return true;
+  };
+
+  /* 把某一页画到离屏 canvas（导出 PNG / PDF / 缩略图都走这里） */
+  R.renderPageCanvas = function (idx, scale) {
+    const page = IB.doc.doc.pages[idx];
+    const doc = IB.doc.doc;
+    const s = scale || 2;
+    const c = document.createElement('canvas');
+    c.width = Math.round(page.w * s);
+    c.height = Math.round(page.h * s);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = doc.paper.color || '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    if (page.bg && page.bg.src) {
+      const img = getImage(page.bg.src);
+      if (img.complete) ctx.drawImage(img, 0, 0, page.w, page.h);
+    }
+    drawTemplate(ctx, page, { x: 0, y: 0, w: page.w, h: page.h, page: page });
+    if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);
+    for (let li = 0; li < doc.layers.length; li++) {
+      const layer = doc.layers[li];
+      if (!layer.visible) continue;
+      const sc = document.createElement('canvas');
+      sc.width = c.width; sc.height = c.height;
+      const sx = sc.getContext('2d');
+      sx.setTransform(s, 0, 0, s, 0, 0);
+      const arr = page.ink[layer.id] || [];
+      for (let i = 0; i < arr.length; i++) ink.draw(sx, arr[i]);
+      const txArr = (page.texts || {})[layer.id] || [];
+      for (let i = 0; i < txArr.length; i++) if (txArr[i] && txArr[i].text) IB.text.draw(sx, txArr[i]);
+      ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+      ctx.drawImage(sc, 0, 0, page.w, page.h);
+      ctx.globalAlpha = 1;
+    }
+    return c;
+  };
+
+  /* 只渲染纸上的一段（平铺模式导出时按纸宽切片用）。
+     模板线始终按"整条长卷"的尺度铺，所以相邻两页切出来的行线能接得上。 */
+  R.renderRegionCanvas = function (idx, x0, w, scale) {
+    const doc = IB.doc.doc;
+    const page = doc.pages[idx];
+    const s = scale || 2;
+    const full = IB.doc.pageWidth(page);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * s));
+    c.height = Math.max(1, Math.round(page.h * s));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = doc.paper.color || '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(s, 0, 0, s, -x0 * s, 0);
+    if (page.bg && page.bg.src) {
+      const img = getImage(page.bg.src);
+      if (img.complete && x0 < page.w) ctx.drawImage(img, 0, 0, page.w, page.h);
+    }
+    drawTemplate(ctx, page, { x: 0, y: 0, w: full, h: page.h, page: page });
+    if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);
+    for (let li = 0; li < doc.layers.length; li++) {
+      const layer = doc.layers[li];
+      if (!layer.visible) continue;
+      const sc = document.createElement('canvas');
+      sc.width = c.width; sc.height = c.height;
+      const sx = sc.getContext('2d');
+      sx.setTransform(s, 0, 0, s, -x0 * s, 0);
+      const arr = page.ink[layer.id] || [];
+      for (let i = 0; i < arr.length; i++) ink.draw(sx, arr[i]);
+      const txArr = (page.texts || {})[layer.id] || [];
+      for (let i = 0; i < txArr.length; i++) if (txArr[i] && txArr[i].text) IB.text.draw(sx, txArr[i]);
+      ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+      ctx.drawImage(sc, 0, 0, w, page.h);
+      ctx.globalAlpha = 1;
+    }
+    return c;
+  };
+
+  /* 一条长卷上"内容写到哪儿了"——导出时按这个决定要切几张，不导出整片空白 */
+  R.contentRight = function (page) {
+    let r = page.w * 0.6;
+    const inkMap = page.ink || {};
+    Object.keys(inkMap).forEach(function (lid) {
+      (inkMap[lid] || []).forEach(function (st) {
+        if (st.bbox) { r = Math.max(r, st.bbox.x + st.bbox.w); return; }
+        // 还没算包围盒的笔迹（刚导入/刚写完的）就按点逐个看，别漏掉最右边那一笔
+        const pts = st.points || [];
+        for (let i = 0; i < pts.length; i++) if (pts[i].x > r) r = pts[i].x;
+      });
+    });
+    const txMap = page.texts || {};
+    Object.keys(txMap).forEach(function (lid) {
+      (txMap[lid] || []).forEach(function (t) {
+        if (t && t.text) r = Math.max(r, (t.x || 0) + (t.w || 0));
+      });
+    });
+    (page.shapes || []).forEach(function (sh) {
+      if (sh.w != null && sh.x != null) r = Math.max(r, sh.x + sh.w);
+      if (sh.cx != null && sh.w != null) r = Math.max(r, sh.cx + sh.w / 2);
+    });
+    (page.minds || []).forEach(function (md) {
+      (md.nodes || []).forEach(function (n) {
+        const bx = (md.x || 0) + (n.x || 0) + (n.w || 0);
+        if (bx > r) r = bx;
+      });
+    });
+    (page.tapes || []).forEach(function (t) { r = Math.max(r, (t.x || 0) + (t.w || 0)); });
+    return r;
+  };
+
+  /* 缩略图专用：复用两块离屏 canvas，不再每页每层都新建一个
+     （原来 renderPageCanvas 里每个图层都 document.createElement('canvas')，
+       60 页 × 2~3 层就是一百多个画布，GC 压力全堆在滚动列表的时候）。
+     返回的 canvas 是复用的，调用方必须立刻用完（toDataURL 是同步的，够用）。 */
+  let _thumbMain = null;
+  let _thumbScratch = null;
+  function reuseCanvas(ref, w, h) {
+    let c = ref.c;
+    if (!c) c = ref.c = document.createElement('canvas');
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return c;
+  }
+  function paintLayerOnto(ctx, page, layer, s) {
+    const arr = page.ink[layer.id] || [];
+    for (let i = 0; i < arr.length; i++) ink.draw(ctx, arr[i]);
+    const txArr = (page.texts || {})[layer.id] || [];
+    for (let i = 0; i < txArr.length; i++) if (txArr[i] && txArr[i].text) IB.text.draw(ctx, txArr[i]);
+  }
+  R.renderThumbCanvas = function (idx, scale) {
+    const doc = IB.doc.doc;
+    const page = doc && doc.pages[idx];
+    if (!page) return null;
+    const s = scale || 0.2;
+    const W = Math.max(2, Math.round(page.w * s));
+    const H = Math.max(2, Math.round(page.h * s));
+    _thumbMain = _thumbMain || {};
+    _thumbScratch = _thumbScratch || {};
+    const c = reuseCanvas(_thumbMain, W, H);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = doc.paper.color || '#fff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    if (page.bg && page.bg.src) {
+      const img = getImage(page.bg.src);
+      if (img.complete) ctx.drawImage(img, 0, 0, page.w, page.h);
+    }
+    drawTemplate(ctx, page, { x: 0, y: 0, w: page.w, h: page.h, page: page });
+    if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);
+
+    const layers = [];
+    for (let li = 0; li < doc.layers.length; li++) if (doc.layers[li].visible) layers.push(doc.layers[li]);
+    if (!layers.length) return c;
+    const solo = layers.length === 1 && (layers[0].opacity == null || layers[0].opacity === 1);
+    if (solo) {
+      /* 只有一层且不透明：直接画，连中间画布都省了 */
+      paintLayerOnto(ctx, page, layers[0], s);
+      return c;
+    }
+    const sc = reuseCanvas(_thumbScratch, W, H);
+    const sx = sc.getContext('2d');
+    for (let i = 0; i < layers.length; i++) {
+      const layer = layers[i];
+      sx.setTransform(1, 0, 0, 1, 0, 0);
+      sx.clearRect(0, 0, W, H);
+      sx.setTransform(s, 0, 0, s, 0, 0);
+      paintLayerOnto(sx, page, layer, s);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+      ctx.drawImage(sc, 0, 0, W, H);
+      ctx.restore();
+    }
+    return c;
+  };
+
+  /* 导出当前页为 PNG dataURL（给定缩放） */
+  R.exportPagePNG = function (idx, scale) {
+    const page = IB.doc.doc.pages[idx];
+    const s = scale || 2;
+    /* 平铺模式下"当前页"就是一条长卷：PNG 直接导整条（不是只导首段），
+       但设备像素数得压一下，几万像素宽的画布会把内存吃光 */
+    if (page && IB.doc.isTile && IB.doc.isTile()) {
+      const full = IB.doc.pageWidth(page);
+      if (full > page.w + 1) {
+        const right = Math.max(page.w, Math.min(full, R.contentRight(page) + 60));
+        let sc = s;
+        const MAXPX = 9000;
+        if (right * sc > MAXPX) sc = MAXPX / right;
+        return R.renderRegionCanvas(idx, 0, right, sc).toDataURL('image/png');
+      }
+    }
+    return R.renderPageCanvas(idx, s).toDataURL('image/png');
+  };
+})(window.IB);

@@ -24,33 +24,68 @@
     </button>
   </header>
 
-  <!-- 画布 -->
+  <!-- 画布（手写，次要） -->
   <main class="stage" id="stage">
     <canvas id="base"></canvas>
     <canvas id="live"></canvas>
     <div class="hintbar" id="hintbar">单指写字 · 双指缩放/平移</div>
   </main>
 
-  <!-- 底部工具条 -->
+  <!-- 文字笔记（手机端主打：打开就能打字） -->
+  <section class="noteview" id="noteView">
+    <div class="note-scroll" id="noteScroll">
+      <div class="paper" id="notePaper">
+        <textarea id="noteInput" rows="1" spellcheck="false" autocapitalize="sentences"
+          autocorrect="off" placeholder="点这里开始写…"></textarea>
+      </div>
+      <div class="note-foot">
+        <span id="noteWords">0 字</span>
+        <span class="sepdot">·</span>
+        <span id="notePage">第 1 页</span>
+        <span class="sepdot">·</span>
+        <span id="noteState">已保存</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 底部工具条：笔记模式下只有写字相关，手写模式才给笔 -->
   <nav class="dock" id="dock">
-    <button class="dk on" data-tool="pen" id="btnPen">
-      <span class="pen-dot" id="penDot"></span><i>钢笔</i>
-    </button>
-    <button class="dk" data-tool="highlighter">
-      <svg viewBox="0 0 24 24"><path d="M5 19h6l8-8-4-4-8 8z"/><path d="M9 15l4-4"/></svg><i>荧光</i>
-    </button>
-    <button class="dk" data-tool="eraser">
-      <svg viewBox="0 0 24 24"><path d="M7 20h8l4-4-8-8-6 6a2.8 2.8 0 0 0 0 4l2 2z"/><path d="M11 8l6 6"/></svg><i>橡皮</i>
-    </button>
-    <button class="dk" data-tool="text">
-      <svg viewBox="0 0 24 24"><path d="M5 6h14"/><path d="M12 6v13"/></svg><i>文字</i>
-    </button>
-    <button class="dk" id="btnUndo">
-      <svg viewBox="0 0 24 24"><path d="M9 7h6a5 5 0 0 1 0 10h-4"/><path d="M9 7l3.4-3.4M9 7l3.4 3.4"/></svg><i>撤销</i>
-    </button>
-    <button class="dk" id="btnMore">
-      <svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg><i>更多</i>
-    </button>
+    <div class="dock-set" id="dockNote">
+      <button class="dk" id="btnToInk">
+        <svg viewBox="0 0 24 24"><path d="M4 20l4.2-1 10-10-3.2-3.2-10 10z"/><path d="M14.4 6.6l3.2 3.2"/></svg><i>手写</i>
+      </button>
+      <button class="dk" id="btnFontDown"><span class="glyph">A<i>−</i></span><i>字号</i></button>
+      <button class="dk" id="btnFontUp"><span class="glyph">A<i>＋</i></span><i>字号</i></button>
+      <button class="dk" id="btnPrevPage">
+        <svg viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg><i>上一页</i>
+      </button>
+      <button class="dk" id="btnNextPage">
+        <svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg><i>下一页</i>
+      </button>
+      <button class="dk" id="btnMoreNote">
+        <svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg><i>更多</i>
+      </button>
+    </div>
+    <div class="dock-set" id="dockInk" hidden>
+      <button class="dk" id="btnToNote">
+        <svg viewBox="0 0 24 24"><path d="M5 6h14"/><path d="M5 11h14"/><path d="M5 16h9"/></svg><i>笔记</i>
+      </button>
+      <button class="dk on" data-tool="pen" id="btnPen">
+        <span class="pen-dot" id="penDot"></span><i>钢笔</i>
+      </button>
+      <button class="dk" data-tool="highlighter">
+        <svg viewBox="0 0 24 24"><path d="M5 19h6l8-8-4-4-8 8z"/><path d="M9 15l4-4"/></svg><i>荧光</i>
+      </button>
+      <button class="dk" data-tool="eraser">
+        <svg viewBox="0 0 24 24"><path d="M7 20h8l4-4-8-8-6 6a2.8 2.8 0 0 0 0 4l2 2z"/><path d="M11 8l6 6"/></svg><i>橡皮</i>
+      </button>
+      <button class="dk" id="btnUndo">
+        <svg viewBox="0 0 24 24"><path d="M9 7h6a5 5 0 0 1 0 10h-4"/><path d="M9 7l3.4-3.4M9 7l3.4 3.4"/></svg><i>撤销</i>
+      </button>
+      <button class="dk" id="btnMore">
+        <svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg><i>更多</i>
+      </button>
+    </div>
   </nav>
 
   <!-- 笔记本抽屉 -->
@@ -66,8 +101,8 @@
 
   <!-- 更多面板 -->
   <div class="sheet more" id="moreSheet">
-    <div class="sheet-head"><b>画布</b><button class="mini ghost" data-close>关闭</button></div>
-    <div class="sec">
+    <div class="sheet-head"><b id="moreTitle">画布</b><button class="mini ghost" data-close>关闭</button></div>
+    <div class="sec pen-sec">
       <div class="sec-t">笔</div>
       <div class="brushrow" id="brushRow"></div>
       <div class="sizerow">

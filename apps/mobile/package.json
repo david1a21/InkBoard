@@ -1,7 +1,7 @@
 {
   "name": "inkboard-mobile",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "InkBoard 手机端外壳（Capacitor）。web 目录由 scripts/build-mobile.js 从桌面同一份核心生成。",
   "scripts": {
     "build": "cd ../.. && node scripts/build-mobile.js",
