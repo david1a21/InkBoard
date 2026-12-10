@@ -2478,12 +2478,12 @@ window.IB = window.IB || {};
     openModal('导出', 
       '<p class="hint">当前笔记本「' + escapeHtml(doc.title) + '」共 ' + doc.pages.length + ' 页。PDF 会把笔迹按 2 倍分辨率栅格化，任何设备都能打开。</p>' + tileNote +
       '<div class="export-grid">' +
-      '<button class="export-card" data-x="book-folder"><b>整本 · 一个文件夹</b><small>每页一张图 ＋ 目录页 ＋ 备份文件，直接丢网盘</small></button>' +
+      '<button class="export-card" data-x="book-folder"><b>整本 · 一个文件夹</b><small>每页一张图 ＋ 目录页，整包丢网盘</small></button>' +
+      '<button class="export-card" data-x="pdf-all"><b>整本 · 一个 PDF</b><small>自动分页，切线躲开笔迹</small></button>' +
       '<button class="export-card" data-x="book-archive"><b>整本 · 单个文件</b><small>.inkboard 归档，换设备/备份用</small></button>' +
-      '<button class="export-card" data-x="png-one"><b>PNG · 当前页</b><small>' + escapeHtml(pageName) + '</small></button>' +
       '<button class="export-card" data-x="png-all"><b>PNG · 全部页</b><small>选一个文件夹，逐页写出</small></button>' +
+      '<button class="export-card" data-x="png-one"><b>PNG · 当前页</b><small>' + escapeHtml(pageName) + '</small></button>' +
       '<button class="export-card" data-x="pdf-one"><b>PDF · 当前页</b><small>单页 PDF</small></button>' +
-      '<button class="export-card" data-x="pdf-all"><b>PDF · 全部页</b><small>整本合成一个 PDF</small></button>' +
       '<button class="export-card" data-x="pptx-all"><b>PPTX · 全部页</b><small>每页一张幻灯片，按纸张比例铺满</small></button>' +
       '<button class="export-card" data-x="pptx169-all"><b>PPTX · 16:9 放映</b><small>整本转成宽屏，页面居中不拉伸</small></button>' +
       '<button class="export-card" data-x="docx-pages"><b>Word · 页面版</b><small>每页整页图片，手写笔迹原样保留</small></button>' +
@@ -2501,6 +2501,103 @@ window.IB = window.IB || {};
   }
 
   /* 整本 · 单文件：和「导出 .inkboard」同一份格式，换设备时用「打开文件」吃回来 */
+  /* 整本 · 一个 PDF：先问纸张和页码，再按页渲染拼装。
+     无限画布下可以「自动分页」——切线会在 ±90 像素内找墨最少的那一条，不从字中间切过去。 */
+  function askPdfBookOptions(isCanvas) {
+    return new Promise(function (resolve) {
+      const rows = '<div class="field"><label>纸张</label><div class="segmented" id="pbPaper">' +
+        '<button data-paper="a4" class="active">A4</button><button data-paper="a5">A5</button></div></div>' +
+        '<div class="field"><label>页码</label><div class="segmented" id="pbNum">' +
+        '<button data-num="1" class="active">每页右下角</button><button data-num="0">不印</button></div></div>' +
+        (isCanvas ? '<div class="field"><label>分页方式</label><div class="segmented" id="pbSplit">' +
+          '<button data-split="1" class="active">自动（躲开笔迹）</button><button data-split="0">固定网格</button></div></div>' : '');
+      openModal('整本导出 PDF',
+        '<p class="hint">共 ' + IB.doc.doc.pages.length + ' 页，全部合成一个 PDF。' +
+        (isCanvas ? '这份笔记是无限画布，会按纸大小自动切成多页。' : '') + '</p>' + rows +
+        '<div class="row-btns"><button class="ghost-btn" id="pbCancel">取消</button>' +
+        '<button class="ghost-btn primary" id="pbGo">开始导出</button></div>');
+      const pick = function (sel, key, def) {
+        const box = $(sel);
+        if (!box) return function () { return def; };
+        let v = def;
+        box.addEventListener('click', function (e) {
+          const b = e.target.closest('button');
+          if (!b) return;
+          box.querySelectorAll('button').forEach(function (x) { x.classList.remove('active'); });
+          b.classList.add('active');
+          v = b.dataset[key];
+        });
+        return function () { return v; };
+      };
+      const paper = pick('#pbPaper', 'paper', 'a4');
+      const num = pick('#pbNum', 'num', '1');
+      const split = pick('#pbSplit', 'split', '1');
+      $('#pbCancel').onclick = function () { closeModal(); resolve(null); };
+      $('#pbGo').onclick = function () {
+        const out = { paper: paper(), numbers: num() === '1', smart: split() === '1' };
+        closeModal();
+        resolve(out);
+      };
+    });
+  }
+
+  async function exportPdfBook(base) {
+    const doc = IB.doc.doc;
+    const isCanvas = !!(IB.doc.isCanvas && IB.doc.isCanvas());
+    const opt = await askPdfBookOptions(isCanvas);
+    if (!opt) { UI.toast('已取消'); return; }
+    const indices = doc.pages.map(function (_, i) { return i; });
+    const segs = IB.exporter.planSegments(indices, { smart: isCanvas && opt.smart });
+    const prog = UI.progress('导出整本 PDF', segs.length + ' 页');
+    await UI.tick();
+    let bytes;
+    try {
+      const jpegs = [];
+      for (let i = 0; i < segs.length; i++) {
+        const seg = segs[i];
+        const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, 2, seg.y0 || 0, seg.h);
+        if (opt.numbers) {
+          /* 页码直接画进图里：PDF 结构里不用再嵌字体，任何阅读器都不会缺字 */
+          const ctx = cv.getContext('2d');
+          const fs = Math.max(18, Math.round(cv.width * 0.014));
+          ctx.save();
+          /* 离屏画布带 2 倍缩放变换，画页码前先抹平，否则坐标被放大到画布外 */
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.font = '600 ' + fs + 'px system-ui,"PingFang SC","Noto Sans SC",sans-serif';
+          ctx.fillStyle = 'rgba(92,82,70,.66)';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText((i + 1) + ' / ' + segs.length, cv.width - fs * 1.2, cv.height - fs);
+          ctx.restore();
+        }
+        jpegs.push({ b64: String(cv.toDataURL('image/jpeg', 0.92)).split(',')[1] || '', w: cv.width, h: cv.height });
+        prog.set((i + 1) / (segs.length + 0.4), '渲染第 ' + (i + 1) + ' / ' + segs.length + ' 页');
+        await UI.tick();
+      }
+      prog.set(0.96, '拼装 PDF…');
+      await UI.tick();
+      bytes = IB.exporter.buildPdfFromSegs(segs, {
+        scale: 2, quality: 0.92,
+        paperScale: opt.paper === 'a5' ? 0.7071 : 1
+      }, jpegs);
+    } catch (e) {
+      console.error(e);
+      prog.close();
+      UI.toast('PDF 生成失败：' + (e.message || e), 4500);
+      return;
+    }
+    prog.set(1, '完成');
+    prog.close();
+    const res = await IB.storage.saveBytes({
+      b64: IB.exporter.bytesToB64(bytes),
+      name: base + '.pdf',
+      filters: [{ name: 'PDF 文档', extensions: ['pdf'] }]
+    });
+    if (res && res.canceled) { UI.toast('已取消'); return; }
+    UI.toast('整本已合成 PDF：' + segs.length + ' 页 · ' + Math.round(bytes.length / 1024) + ' KB', 4500);
+  }
+  UI.exportPdfBook = exportPdfBook;
+
   async function exportBookArchive(base) {
     const doc = IB.doc.doc;
     const text = JSON.stringify(IB.doc.serialize());
@@ -2576,6 +2673,7 @@ window.IB = window.IB || {};
 
     if (kind === 'book-folder') { await exportBookFolder(base); return; }
     if (kind === 'book-archive') { await exportBookArchive(base); return; }
+    if (kind === 'pdf-all') { await exportPdfBook(base); return; }
 
     if (kind.startsWith('png')) {
       if (!all) {

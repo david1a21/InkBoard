@@ -1200,6 +1200,7 @@ IB.__ft.stepV13 = async function () {
       await H.wait(200);
       const cards = Array.prototype.map.call(document.querySelectorAll('#modalBody [data-x]'), function (b) { return b.dataset.x; });
       ok2('导出弹窗里有「整本 · 文件夹」和「整本 · 单文件」', cards.indexOf('book-folder') >= 0 && cards.indexOf('book-archive') >= 0, cards.join(','));
+      ok2('第一排就是「整本 · 一个文件夹」＋「整本 · 一个 PDF」', cards[0] === 'book-folder' && cards[1] === 'pdf-all', cards.slice(0, 4).join(','));
       document.getElementById('modalClose').click();
       await H.wait(120);
 
@@ -1220,6 +1221,25 @@ IB.__ft.stepV13 = async function () {
       ok2('整本导出：附带 .inkboard 备份与 index.html 目录页',
         names.some(function (n) { return /\.inkboard$/.test(n); }) && names.indexOf('index.html') >= 0, names.join(','));
       ok2('整本导出：写进以笔记本命名的子文件夹', written.length > 0 && written[0].dir === '/tmp/ft-book/' + IB.doc.doc.title, written[0] && written[0].dir);
+    })();
+
+    /* 整本 → 一个 PDF：拼装器要能给出多页、能按 A5 给尺寸 */
+    (function () {
+      ok2('「整本 PDF」入口在', typeof IB.ui.exportPdfBook === 'function' && typeof IB.exporter.buildPdfFromSegs === 'function');
+      const cv = document.createElement('canvas');
+      cv.width = 8; cv.height = 8;
+      const cx = cv.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, 8, 8);
+      const b64 = String(cv.toDataURL('image/jpeg', 0.8)).split(',')[1];
+      const segs = IB.exporter.planSegments([0], { smart: true });
+      const jpegs = segs.map(function () { return { b64: b64, w: 8, h: 8 }; });
+      const bytes = IB.exporter.buildPdfFromSegs(segs, { paperScale: 0.7071 }, jpegs);
+      const txt = IB.exporter.bytesToB64(bytes);
+      const head = atob(txt.slice(0, 260));
+      const all = atob(txt);
+      const pages = (all.match(/\/Type \/Page[^s]/g) || []).length;
+      ok2('整本 PDF 拼出来是多页的', head.indexOf('%PDF-1.4') === 0 && pages === segs.length && pages >= 1, { pages: pages, segs: segs.length });
+      ok2('选 A5 时页面尺寸跟着变', head.indexOf('/MediaBox [0 0 420.') >= 0, head.slice(0, 150));
     })();
 
     /* 笔侧键：能选的动作够多，而且换到临时工具后抬笔会自己还原 */
