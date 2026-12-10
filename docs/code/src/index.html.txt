@@ -197,6 +197,7 @@
             <button data-tab="brush" class="active">画笔</button>
             <button data-tab="page">页面</button>
             <button data-tab="look">外观</button>
+            <button data-tab="tools">工具</button>
             <button data-tab="more">资料</button>
           </div>
           <button class="icon-btn sm2" id="btnPanelClose" title="收起（Esc）">
@@ -204,7 +205,7 @@
           </button>
         </div>
 
-        <div class="panel-body">
+                    <div class="panel-body">
           <section class="panel-tab active" data-tab="brush">
             <h3>笔刷</h3>
             <div class="brush-grid in-panel" id="brushGridPanel"></div>
@@ -225,6 +226,8 @@
               <button data-feel="normal" class="active">标准</button>
               <button data-feel="smooth">顺滑</button>
             </div>
+            <details class="adv">
+              <summary>进阶：笔锋 · 曲线 · 平滑</summary>
             <div class="field" style="margin-top:14px">
               <label>笔锋 <b id="flavorVal" style="font-weight:600">关闭</b></label>
               <div class="segmented" id="flavorPick">
@@ -242,51 +245,13 @@
               <label>笔迹平滑 <b id="smoothVal">50%</b></label>
               <input type="range" id="smoothSlider" min="0" max="1" step="0.05" value="0.5" />
             </div>
+                        </details>
             <label class="switch">
               <input type="checkbox" id="shapeToggle" checked />
               <span class="track"></span>
               <span class="label">手绘直线自动变直<small>默认关闭。打开后直线/圆圈/矩形会被自动修正成标准图形</small></span>
             </label>
-            <h3 class="sec">输入</h3>
-            <div class="field">
-              <label>橡皮模式</label>
-              <div class="segmented" id="eraserMode">
-                <button data-mode="stroke" class="active">整笔划</button>
-                <button data-mode="pixel">像素擦除</button>
-              </div>
-            </div>
-            <div class="field">
-              <label>笔侧键 · 主键</label>
-              <select id="sidePrimary">
-                <option value="eraser">临时橡皮擦</option>
-                <option value="lasso">套索选择（临时）</option>
-                <option value="highlighter">荧光笔（临时）</option>
-                <option value="undo">撤销</option>
-                <option value="redo">重做</option>
-                <option value="pan">画布平移</option>
-                <option value="prevPage">上一页</option>
-                <option value="nextPage">下一页</option>
-                <option value="fit">适配页面</option>
-                <option value="none">无</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>笔侧键 · 副键</label>
-              <select id="sideSecondary">
-                <option value="eraser">临时橡皮擦</option>
-                <option value="lasso">套索选择（临时）</option>
-                <option value="highlighter">荧光笔（临时）</option>
-                <option value="undo">撤销</option>
-                <option value="redo">重做</option>
-                <option value="pan">画布平移</option>
-                <option value="prevPage">上一页</option>
-                <option value="nextPage">下一页</option>
-                <option value="fit">适配页面</option>
-                <option value="none">无</option>
-              </select>
-              <p class="hint">临时类动作按住生效、抬笔自动还原；鼠标拇指侧键也走这两个设置。</p>
-            </div>
-          </section>
+            </section>
 
           <section class="panel-tab" data-tab="page">
             <h3>排版方式</h3>
@@ -368,8 +333,58 @@
               <span>显示页面缩略条</span>
             </label>
             <p class="hint">关掉之后画布下方不再有那一排缩略图，翻页用顶栏的页码或 PageUp / PageDown。</p>
+            <div class="field" style="margin-top:12px">
+              <label>缩略图大小</label>
+              <div class="segmented" id="thumbSize">
+                <button data-thumb="s">小</button>
+                <button data-thumb="m" class="active">中</button>
+                <button data-thumb="l">大</button>
+              </div>
+            </div>
 
-            <h3 class="sec">输入与手势</h3>
+            </section>
+
+          <section class="panel-tab" data-tab="tools">
+            <h3 class="sec">输入</h3>
+            <div class="field">
+              <label>橡皮模式</label>
+              <div class="segmented" id="eraserMode">
+                <button data-mode="stroke" class="active">整笔划</button>
+                <button data-mode="pixel">像素擦除</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>笔侧键 · 主键</label>
+              <select id="sidePrimary">
+                <option value="eraser">临时橡皮擦</option>
+                <option value="lasso">套索选择（临时）</option>
+                <option value="highlighter">荧光笔（临时）</option>
+                <option value="undo">撤销</option>
+                <option value="redo">重做</option>
+                <option value="pan">画布平移</option>
+                <option value="prevPage">上一页</option>
+                <option value="nextPage">下一页</option>
+                <option value="fit">适配页面</option>
+                <option value="none">无</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>笔侧键 · 副键</label>
+              <select id="sideSecondary">
+                <option value="eraser">临时橡皮擦</option>
+                <option value="lasso">套索选择（临时）</option>
+                <option value="highlighter">荧光笔（临时）</option>
+                <option value="undo">撤销</option>
+                <option value="redo">重做</option>
+                <option value="pan">画布平移</option>
+                <option value="prevPage">上一页</option>
+                <option value="nextPage">下一页</option>
+                <option value="fit">适配页面</option>
+                <option value="none">无</option>
+              </select>
+              <p class="hint">临时类动作按住生效、抬笔自动还原；鼠标拇指侧键也走这两个设置。</p>
+            </div>
+                      <h3 class="sec">输入与手势</h3>
             <label class="switch">
               <input type="checkbox" id="touchToggle" />
               <span class="track"></span>
@@ -387,13 +402,36 @@
               <span class="label">显示性能 HUD<small>延迟 / 帧率 / 压感。默认不显示，写东西时别看这些数字</small></span>
             </label>
 
-            <h3 class="sec">快捷键</h3>
+                        <h3 class="sec">试笔板</h3>
+            <p class="hint" style="margin:-4px 0 8px">在这儿画两笔，能看清当前笔刷在这个压感下到底有多粗、多细，调手感不用来回切到笔记里试。</p>
+            <div class="row-btns wrap">
+              <button class="ghost-btn sm primary" id="btnPenTest">打开试笔板</button>
+            </div>
+                        <h3 class="sec">图章</h3>
+            <p class="hint" style="margin:-4px 0 8px">点一下盖在当前页正中间，盖上去能拖、能缩放，跟图片一样。</p>
+            <div class="stamp-grid" id="stampGrid"></div>
+                        <h3 class="sec">专注</h3>
+            <div class="focus-box">
+              <div class="segmented" id="focusLen">
+                <button data-min="25" class="active">25 分钟</button>
+                <button data-min="45">45 分钟</button>
+                <button data-min="90">90 分钟</button>
+              </div>
+              <div class="row-btns wrap" style="margin-top:8px">
+                <button class="ghost-btn sm primary" id="btnFocusGo">开始专注</button>
+                <button class="ghost-btn sm" id="btnFocusReset">归零</button>
+              </div>
+              <p class="hint" id="focusStat">今天还没开始，专注时长会记在这里</p>
+            </div>
+                        <h3 class="sec">快捷键</h3>
             <div class="row-btns wrap">
               <button class="ghost-btn sm" id="btnKeys">查看全部快捷键（?）</button>
             </div>
+          
           </section>
 
           <section class="panel-tab" data-tab="more">
+            <div class="doc-stat" id="docStat"></div>
             <h3>InkBoard Pro</h3>
             <div class="pro-card" id="proCard">
               <div class="pro-card-top">
@@ -407,22 +445,6 @@
                 <button class="ghost-btn sm" id="btnProCode">兑换码</button>
               </div>
             </div>
-            <h3 class="sec">专注</h3>
-            <div class="focus-box">
-              <div class="segmented" id="focusLen">
-                <button data-min="25" class="active">25 分钟</button>
-                <button data-min="45">45 分钟</button>
-                <button data-min="90">90 分钟</button>
-              </div>
-              <div class="row-btns wrap" style="margin-top:8px">
-                <button class="ghost-btn sm primary" id="btnFocusGo">开始专注</button>
-                <button class="ghost-btn sm" id="btnFocusReset">归零</button>
-              </div>
-              <p class="hint" id="focusStat">今天还没开始，专注时长会记在这里</p>
-            </div>
-            <h3 class="sec">图章</h3>
-            <p class="hint" style="margin:-4px 0 8px">点一下盖在当前页正中间，盖上去能拖、能缩放，跟图片一样。</p>
-            <div class="stamp-grid" id="stampGrid"></div>
             <h3 class="sec">文件</h3>
             <div class="row-btns wrap">
               <button class="ghost-btn sm" id="btnBooks">笔记本与页面（⌘B）</button>
@@ -444,6 +466,7 @@
               <button class="ghost-btn sm primary" id="btnExportAll">导出…</button>
               <button class="ghost-btn sm" id="btnBackups">历史备份</button>
               <button class="ghost-btn sm" id="btnExportDoc">导出 .inkboard</button>
+              <button class="ghost-btn sm" id="btnExportMd">导出 Markdown</button>
               <button class="ghost-btn sm" id="btnOpenDoc">打开文件</button>
             </div>
             <h3 class="sec">云同步</h3>

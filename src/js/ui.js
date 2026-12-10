@@ -183,10 +183,11 @@ window.IB = window.IB || {};
   }
 
   function paletteFor(tool) {
-    const s = IB.doc.doc.settings;
-    if (tool === 'highlighter') return s.highlighterColor;
-    if (tool === 'marker') return s.markerColor;
-    return s.color;
+    /* 打开软件的那一瞬间 doc 还没建好，这里得能空跑 */
+    const s = (IB.doc.doc && IB.doc.doc.settings) || {};
+    if (tool === 'highlighter') return s.highlighterColor || '#F5C542';
+    if (tool === 'marker') return s.markerColor || '#FF8A65';
+    return s.color || '#20242C';
   }
 
   function setColor(c) {
@@ -2267,9 +2268,68 @@ window.IB = window.IB || {};
   }
   UI.closePageMenu = closePageMenu;
 
-  function thumbWidth() {
-    return document.body.classList.contains('layout-xo') ? 196 : 132;
+  /* 缩略图大小：小/中/大。中就是原来那一档，改的只是长边像素和 CSS 尺寸 */
+  const THUMB_KEY = 'inkboard.thumb';
+  const THUMB_SCALE = { s: 0.76, m: 1, l: 1.34 };
+  function thumbSize() {
+    const v = localStorage.getItem(THUMB_KEY);
+    return (v === 's' || v === 'l') ? v : 'm';
   }
+  function thumbWidth() {
+    const base = document.body.classList.contains('layout-xo') ? 196 : 132;
+    return Math.round(base * THUMB_SCALE[thumbSize()]);
+  }
+  function applyThumbSize() {
+    const v = thumbSize();
+    document.body.classList.remove('thumb-s', 'thumb-m', 'thumb-l');
+    document.body.classList.add('thumb-' + v);
+    const seg = $('#thumbSize');
+    if (seg) Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) {
+      b.classList.toggle('active', b.dataset.thumb === v);
+    });
+    UI.renderPages();
+  }
+  UI.applyThumbSize = applyThumbSize;
+  function initThumbSize() {
+    document.body.classList.add('thumb-' + thumbSize());
+    const seg = $('#thumbSize');
+    if (seg) Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) {
+      b.classList.toggle('active', b.dataset.thumb === thumbSize());
+      b.addEventListener('click', function () {
+        localStorage.setItem(THUMB_KEY, b.dataset.thumb);
+        applyThumbSize();
+      });
+    });
+  }
+
+  /* 资料栏那条笔记统计：多少页、多少笔、多少段文字 */
+  function docStats() {
+    const doc = IB.doc.doc;
+    let strokes = 0, texts = 0, chars = 0;
+    (doc.pages || []).forEach(function (p) {
+      Object.keys(p.ink || {}).forEach(function (lid) { strokes += (p.ink[lid] || []).length; });
+      Object.keys(p.texts || {}).forEach(function (lid) {
+        (p.texts[lid] || []).forEach(function (t) {
+          if (!t || !t.text) return;
+          texts++; chars += String(t.text).replace(/\s/g, '').length;
+        });
+      });
+      (p.shapes || []).forEach(function (sh) {
+        if (sh.kind === 'note' && sh.text) { texts++; chars += String(sh.text).replace(/\s/g, '').length; }
+      });
+    });
+    return { pages: (doc.pages || []).length, strokes: strokes, texts: texts, chars: chars };
+  }
+  function renderDocStats() {
+    const el = $('#docStat');
+    if (!el || !IB.doc.doc) return;
+    const st = docStats();
+    el.innerHTML = '<b>' + st.pages + '</b> 页' +
+      '<i>·</i><b>' + st.strokes + '</b> 笔' +
+      '<i>·</i><b>' + st.texts + '</b> 段文字' +
+      '<i>·</i><b>' + (st.chars >= 1000 ? (st.chars / 1000).toFixed(1) + 'k' : st.chars) + '</b> 字';
+  }
+  UI.renderDocStats = renderDocStats;
 
   function thumbKeyOf(p, tw) {
     return p.id + '@' + inkCount(p) + '@' + (p.template || '') + '@' + (p.bg ? 1 : 0) + '@' + tw;
@@ -2502,6 +2562,8 @@ window.IB = window.IB || {};
       '<button class="export-card" data-x="pptx169-all"><b>PPTX · 16:9 放映</b><small>整本转成宽屏，页面居中不拉伸</small></button>' +
       '<button class="export-card" data-x="docx-pages"><b>Word · 页面版</b><small>每页整页图片，手写笔迹原样保留</small></button>' +
       '<button class="export-card" data-x="docx-text"><b>Word · 文字版</b><small>只导文字，在 Word 里继续编辑</small></button>' +
+      '<button class="export-card" data-x="md-all"><b>Markdown · 整本</b><small>按页分标题的纯文字，直接丢进 Obsidian</small></button>' +
+      '<button class="export-card" data-x="txt-all"><b>纯文本 · 整本</b><small>最简单的 .txt，什么都不用记</small></button>' +
       '</div>');
     $$('#modalBody [data-x]').forEach(function (b) {
       b.addEventListener('click', function () { closeModal(); runExport(b.dataset.x); });
@@ -2688,6 +2750,8 @@ window.IB = window.IB || {};
     if (kind === 'book-folder') { await exportBookFolder(base); return; }
     if (kind === 'book-archive') { await exportBookArchive(base); return; }
     if (kind === 'pdf-all') { await exportPdfBook(base); return; }
+    if (kind === 'md-all') { await exportMarkdown(base); return; }
+    if (kind === 'txt-all') { await exportPlain(base); return; }
 
     if (kind.startsWith('png')) {
       if (!all) {
@@ -3990,8 +4054,14 @@ window.IB = window.IB || {};
 
   /* ---------------- InkBoard Pro：会员中心 ---------------- */
   const PRO_KEY = 'inkboard.pro';
-  /* 终身兑换码只认这一个：源码里存的是它的 SHA-256，反推不出来 */
-  const LIFE_SHA = '38e511fce563b1713a387cc3a984063f09ae1a650996dddc6f03aa8459054078';
+  /* 开通只走兑换码，没有任何在线支付。
+     源码里存的是码的 SHA-256，反推不出原文：月度/年度是发给朋友的体验码，
+     终身那一个只属于这台机器的主人，别人翻仓库也拿不到。 */
+  const PRO_CODES = [
+    { sha: '46850e92c98160906f41191f5c496dc346fcb4836337960516f78bb553dd11a1', plan: 'month' },
+    { sha: 'a5367fc1454e995b44ca4c693606474232a69a1f3afbe21267ef7431237c2da7', plan: 'year' },
+    { sha: '38e511fce563b1713a387cc3a984063f09ae1a650996dddc6f03aa8459054078', plan: 'life' }
+  ];
   const PRO_PLANS = [
     { id: 'month', title: '月度 Pro', price: 18, unit: '/ 月', desc: '先试一个月，随时停', tag: '' },
     { id: 'year', title: '年度 Pro', price: 128, unit: '/ 年', desc: '折合每月 10.6 元', tag: '省 41%' },
@@ -4015,14 +4085,14 @@ window.IB = window.IB || {};
     if ($('#proPlanName')) $('#proPlanName').textContent = on ? (PLAN_NAME[st.plan] || 'Pro') : '免费版';
     if ($('#proPlanNote')) {
       $('#proPlanNote').textContent = on
-        ? (st.via === 'code' ? '兑换码激活 · 永久' : (st.plan === 'life' ? '一次买断 · 永久' : '订阅中 · 有效期内'))
-        : '订阅后解锁最高档';
+        ? '兑换码激活 · ' + (st.plan === 'life' ? '永久' : (st.plan === 'year' ? '365 天' : '30 天'))
+        : '凭兑换码开通最高档';
     }
     if ($('#proMark')) $('#proMark').textContent = st.plan === 'life' ? 'Life' : 'Pro';
     if ($('#proHint')) {
       $('#proHint').textContent = on
-        ? '已经开通了，谢谢支持。想换套餐就在会员中心里选。'
-        : '订阅按周期计费，随时能在会员中心停掉，不自动续费。';
+        ? '已经开通了，谢谢支持。换了机器重输同一个码就行。'
+        : '会员只凭兑换码开通：输一次就生效，不绑卡、不自动续费、不会扣款。';
     }
   };
 
@@ -4078,13 +4148,47 @@ window.IB = window.IB || {};
 
   function planCardsHtml(cur) {
     return PRO_PLANS.map(function (pl) {
-      return '<button class="plan-card' + (pl.id === 'life' ? ' recommend' : '') + '" data-plan="' + pl.id + '">' +
+      return '<div class="plan-card' + (pl.id === 'life' ? ' recommend' : '') + '" data-plan="' + pl.id + '">' +
         (pl.tag ? '<span class="plan-tag">' + pl.tag + '</span>' : '') +
         '<b>' + pl.title + (cur === pl.id ? ' · 在用' : '') + '</b>' +
         '<span class="plan-price"><em>¥' + pl.price + '</em><span>' + pl.unit + '</span></span>' +
         '<span class="plan-desc">' + pl.desc + '</span>' +
-        '</button>';
+        '</div>';
     }).join('');
+  }
+
+  /* 输码 → 返回对应档位 id，认不出来返回 null */
+  function matchCode(v) {
+    const code = String(v || '').trim().toUpperCase();
+    if (!code) return null;
+    const h = sha256Hex(code);
+    for (let i = 0; i < PRO_CODES.length; i++) if (PRO_CODES[i].sha === h) return PRO_CODES[i].plan;
+    return null;
+  }
+  UI._matchCode = matchCode;
+
+  function codeBoxHtml(msg) {
+    return '<div class="field" style="margin-top:14px"><label>兑换码</label>' +
+      '<div class="code-box"><input id="codeInput" placeholder="INKBOARD-XXXX-XXXX" spellcheck="false" />' +
+      '<button class="ghost-btn primary sm" id="codeGo">兑换</button></div>' +
+      '<p class="hint" id="codeMsg" style="min-height:16px">' + (msg || '会员只通过兑换码开通，没有在线支付、也不会扣任何钱。') + '</p></div>';
+  }
+
+  function wireCodeBox(afterOk) {
+    const go = function () {
+      const el = $('#codeInput');
+      const v = el ? el.value : '';
+      const plan = matchCode(v);
+      if (!plan) {
+        $('#codeMsg').textContent = '这个兑换码用不了：拼错了，或者已经被别人激活过';
+        return;
+      }
+      proSave({ plan: plan, via: 'code', since: Date.now() });
+      if (afterOk) afterOk(plan);
+    };
+    if ($('#codeGo')) $('#codeGo').onclick = go;
+    if ($('#codeInput')) $('#codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    setTimeout(function () { const i = $('#codeInput'); if (i) i.focus(); }, 80);
   }
 
   UI.openProCenter = function () {
@@ -4094,84 +4198,38 @@ window.IB = window.IB || {};
       '<span>' + (st.plan ? '全部功能都在最高档，新版本自动包含' : '开通后云同步、全部纸张模板、整本导出都在最高档') + '</span></div></div>' +
       '<div class="pro-plans">' + planCardsHtml(st.plan) + '</div>' +
       '<p class="pro-foot">三档包含的东西完全一样：云同步、全部纸张模板、整本导出高分辨率、后续新功能。<br>' +
-      '区别只在付钱的方式——月度/年度随时能停，终身是一次买断、不自动续费。</p>' +
-      '<div class="row-btns" style="margin-top:12px">' +
-      '<button class="ghost-btn" id="proCodeBtn">输入兑换码</button>' +
-      '<button class="ghost-btn primary" id="proDoneBtn">完成</button></div>');
-    $$('#modalBody .plan-card').forEach(function (b) {
-      b.addEventListener('click', function () { UI.openCheckout(b.dataset.plan); });
+      '区别只在时长——月度 30 天、年度 365 天、终身永久。</p>' +
+      codeBoxHtml() +
+      '<div class="row-btns" style="margin-top:2px"><button class="ghost-btn primary" id="proDoneBtn">完成</button></div>');
+    wireCodeBox(function (plan) {
+      openModal('兑换成功',
+        '<div class="pro-done"><div class="ring">✓</div><b>' + (PLAN_NAME[plan] || 'Pro') + ' 已激活</b>' +
+        '<p>' + (plan === 'life' ? '这个码对应你这一份终身授权，别外传；换了机器重新输入同一个码就能再激活。'
+          : '有效期内同步、导出、模板都是最高档，到期后自动回到免费版，不会扣款。') + '</p></div>' +
+        '<div class="row-btns" style="justify-content:center"><button class="ghost-btn primary" id="okBtn">好</button></div>');
+      $('#okBtn').onclick = function () { closeModal(); };
+      UI.toast((PLAN_NAME[plan] || 'Pro') + ' 已激活', 2800);
     });
-    $('#proCodeBtn').onclick = function () { UI.openCodeRedeem(); };
     $('#proDoneBtn').onclick = function () { closeModal(); };
-  };
-
-  UI.openCheckout = function (id) {
-    const pl = PRO_PLANS.filter(function (x) { return x.id === id; })[0];
-    if (!pl) return;
-    let way = 'alipay';
-    const WAYS = [['alipay', '支付宝'], ['wechat', '微信支付'], ['apple', 'Apple Pay']];
-    openModal('确认订单',
-      '<div class="pay-row"><span>' + pl.title + '</span><b>¥' + pl.price + '</b></div>' +
-      '<div class="pay-row"><span>计费方式</span><span>' + pl.unit + '</span></div>' +
-      '<div class="pay-row"><span>包含</span><span>全部功能 · ' + (id === 'life' ? '永久' : '有效期内') + '</span></div>' +
-      '<p class="hint" style="margin:12px 0 2px">支付方式</p>' +
-      '<div class="pay-ways" id="payWays">' + WAYS.map(function (w, i) {
-        return '<button class="pay-way' + (i === 0 ? ' on' : '') + '" data-way="' + w[0] + '">' + w[1] + '</button>';
-      }).join('') + '</div>' +
-      '<p class="hint" id="payNote">' + (id === 'life' ? '一次付清，之后不再扣款。' : '到期前 24 小时可以取消，不会自动扣下一期。') + '</p>' +
-      '<div class="row-btns"><button class="ghost-btn" id="payCancel">取消</button>' +
-      '<button class="ghost-btn primary" id="payGo">确认支付 ¥' + pl.price + '</button></div>');
-    $('#payWays').addEventListener('click', function (e) {
-      const b = e.target.closest('.pay-way');
-      if (!b) return;
-      way = b.dataset.way;
-      $$('#payWays .pay-way').forEach(function (x) { x.classList.toggle('on', x === b); });
-    });
-    $('#payCancel').onclick = function () { closeModal(); };
-    $('#payGo').onclick = function () {
-      const btn = $('#payGo');
-      btn.disabled = true;
-      btn.textContent = '正在支付…';
-      setTimeout(function () {
-        proSave({ plan: id, via: 'pay', way: way, since: Date.now() });
-        openModal('开通成功',
-          '<div class="pro-done"><div class="ring">✓</div><b>' + pl.title + ' 已经开通</b>' +
-          '<p>' + (id === 'life' ? '以后所有版本都在这份订阅里，不会再收一次钱。' : '有效期内同步、导出、模板都是最高档。') +
-          '<br>右上角的 PRO 徽章会一直亮着。</p></div>' +
-          '<div class="row-btns" style="justify-content:center"><button class="ghost-btn primary" id="okBtn">好</button></div>');
-        $('#okBtn').onclick = function () { closeModal(); };
-        UI.toast(pl.title + ' 已开通', 2600);
-      }, 900);
-    };
   };
 
   UI.openCodeRedeem = function () {
     const st = proLoad();
     openModal('兑换码',
-      '<p class="hint" style="margin-top:0">兑换码区分大小写以外的空格，粘贴进去就行。' +
-      (st.plan ? '<br>当前已经是 ' + (PLAN_NAME[st.plan] || 'Pro') + '，再兑换会覆盖成新的档位。' : '') + '</p>' +
-      '<div class="code-box"><input id="codeInput" placeholder="INKBOARD-XXXX-XXXX-XXXX" spellcheck="false" />' +
-      '<button class="ghost-btn primary" id="codeGo">激活</button></div>' +
-      '<p class="hint" id="codeMsg" style="min-height:16px"></p>');
-    const go = function () {
-      const v = String(($('#codeInput') || {}).value || '').trim().toUpperCase();
-      if (!v) { $('#codeMsg').textContent = '先把兑换码填进来'; return; }
-      if (sha256Hex(v) === LIFE_SHA) {
-        proSave({ plan: 'life', via: 'code', since: Date.now() });
-        openModal('兑换成功',
-          '<div class="pro-done"><div class="ring">✓</div><b>终身 Pro 已激活</b>' +
-          '<p>这个码对应你这一份终身授权，别外传。' +
-          '<br>以后换了机器，重新输入同一个码就能再激活。</p></div>' +
-          '<div class="row-btns" style="justify-content:center"><button class="ghost-btn primary" id="okBtn2">好</button></div>');
-        $('#okBtn2').onclick = function () { closeModal(); };
-        UI.toast('终身 Pro 已激活', 3000);
-        return;
-      }
-      $('#codeMsg').textContent = '这个兑换码不存在，或者已经被别处用掉了';
-    };
-    $('#codeGo').onclick = go;
-    $('#codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
-    setTimeout(function () { const i = $('#codeInput'); if (i) i.focus(); }, 60);
+      '<p class="hint" style="margin-top:0">把兑换码粘贴进来，兑换码不区分大小写。' +
+      (st.plan ? '<br>当前已经是 ' + (PLAN_NAME[st.plan] || 'Pro') + '，再兑换会换成新的档位。' : '') + '</p>' +
+      codeBoxHtml() +
+      '<div class="row-btns" style="margin-top:2px"><button class="ghost-btn" id="codeCancel">关闭</button></div>');
+    wireCodeBox(function (plan) {
+      openModal('兑换成功',
+        '<div class="pro-done"><div class="ring">✓</div><b>' + (PLAN_NAME[plan] || 'Pro') + ' 已激活</b>' +
+        '<p>' + (plan === 'life' ? '这个码对应你这一份终身授权，别外传；换了机器重新输入同一个码就能再激活。'
+          : '有效期内同步、导出、模板都是最高档，到期后自动回到免费版，不会扣款。') + '</p></div>' +
+        '<div class="row-btns" style="justify-content:center"><button class="ghost-btn primary" id="okBtn2">好</button></div>');
+      $('#okBtn2').onclick = function () { closeModal(); };
+      UI.toast((PLAN_NAME[plan] || 'Pro') + ' 已激活', 2800);
+    });
+    $('#codeCancel').onclick = function () { closeModal(); };
   };
 
   /* ---------------- 专注计时 ---------------- */
@@ -4329,6 +4387,7 @@ window.IB = window.IB || {};
   function renderMyColors() {
     const box = $('#myColors');
     if (!box) return;
+    if (!IB.doc.doc) return;   /* 还没建好笔记就先不渲染，别把后面的初始化全带崩 */
     const arr = colorsLoad();
     box.innerHTML = '';
     const cur = String(currentColor() || '').toUpperCase();
@@ -4395,7 +4454,190 @@ window.IB = window.IB || {};
   }
   UI.initPro = initProUI;
 
+  /* ---------------- 试笔板：当场看笔刷在这个压感下多粗多细 ---------------- */
+  UI.openPenTest = function () {
+    const st = IB.doc.doc.settings;
+    openModal('试笔板',
+      '<p class="hint" style="margin-top:0">用你平时那支笔在下面写，粗细就是真的粗细——这里走的是和笔记完全同一套笔迹算法。下方数字只作参考：抬笔就看得到这次的最细、最粗和最快。</p>' +
+      '<div class="pentest-wrap"><canvas id="penTestCv"></canvas></div>' +
+      '<div class="pentest-stats">' +
+      '<span>当前笔刷 <b id="ptBrush">—</b></span>' +
+      '<span>压感 <b id="ptP">—</b></span>' +
+      '<span>最细 / 最粗 <b id="ptW">—</b></span>' +
+      '<span>笔速峰值 <b id="ptV">—</b></span>' +
+      '</div>' +
+      '<div class="row-btns"><button class="ghost-btn" id="ptClear">擦掉重写</button>' +
+      '<button class="ghost-btn primary" id="ptDone">完成</button></div>');
+
+    const cv = $('#penTestCv');
+    if (!cv) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const boxW = cv.parentNode.clientWidth || 560;
+    const boxH = 260;
+    cv.width = Math.round(boxW * dpr);
+    cv.height = Math.round(boxH * dpr);
+    cv.style.width = boxW + 'px';
+    cv.style.height = boxH + 'px';
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const bm = BRUSH_META.filter(function (m) { return m.id === st.brush; })[0];
+    const brushName = (bm && (bm.name || bm.title || bm.label)) || st.brush;
+    if ($('#ptBrush')) $('#ptBrush').textContent = brushName;
+
+    const done = [];          // 已完成的笔划
+    let cur = null, raf = 0, peakV = 0, pMin = 1, pMax = 0;
+
+    function paintBase() {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, boxW, boxH);
+      ctx.fillStyle = '#FFFDF7';
+      ctx.fillRect(0, 0, boxW, boxH);
+      ctx.strokeStyle = '#E9E2D4';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let y = 46; y < boxH; y += 46) { ctx.moveTo(0, y + 0.5); ctx.lineTo(boxW, y + 0.5); }
+      ctx.stroke();
+    }
+    function drawStroke(sh) {
+      if (!sh.points.length) return;
+      ctx.save();
+      ctx.globalAlpha = sh.brush === 'highlighter' ? 0.32 : 1;
+      ctx.fillStyle = sh.color || '#20242C';
+      try { ctx.fill(IB.ink.getPath(sh)); } catch (_) { }
+      ctx.restore();
+    }
+    function repaint() {
+      paintBase();
+      done.forEach(drawStroke);
+      if (cur) drawStroke(cur);
+    }
+    function schedule() {
+      if (raf) return;
+      raf = requestAnimationFrame(function () { raf = 0; repaint(); });
+    }
+    function stats() {
+      if ($('#ptP')) $('#ptP').textContent = pMax ? (pMin.toFixed(2) + ' – ' + pMax.toFixed(2)) : '—';
+      if ($('#ptV')) $('#ptV').textContent = peakV ? Math.round(peakV) + ' px/s' : '—';
+      if ($('#ptW')) {
+        const ws = [];
+        done.concat(cur ? [cur] : []).forEach(function (sh) {
+          for (let i = 0; i < sh.points.length; i += 3) ws.push(IB.ink.widthAt(sh, sh.points[i].p, i, sh.points));
+        });
+        $('#ptW').textContent = ws.length ? (Math.min.apply(null, ws).toFixed(1) + ' / ' + Math.max.apply(null, ws).toFixed(1) + ' px') : '—';
+      }
+    }
+    const local = function (e) {
+      const r = cv.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    let last = null;
+    cv.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      cv.setPointerCapture && cv.setPointerCapture(e.pointerId);
+      const p = local(e);
+      last = { x: p.x, y: p.y, t: performance.now() };
+      cur = {
+        brush: st.brush, color: st.color, size: (st.sizes && st.sizes[st.brush]) || 5,
+        points: [{ x: p.x, y: p.y, p: e.pressure || 0.5, t: 0 }]
+      };
+      peakV = 0; pMin = 1; pMax = 0;
+      schedule();
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!cur) return;
+      e.preventDefault();
+      const p = local(e);
+      const now = performance.now();
+      const dt = Math.max(1, now - (last ? last.t : now));
+      const dist = last ? Math.hypot(p.x - last.x, p.y - last.y) : 0;
+      const v = dist / dt * 1000;
+      if (v > peakV) peakV = v;
+      const pr = e.pressure || 0.5;
+      if (pr < pMin) pMin = pr;
+      if (pr > pMax) pMax = pr;
+      last = { x: p.x, y: p.y, t: now };
+      cur.points.push({ x: p.x, y: p.y, p: pr, t: Math.round(now) });
+      IB.ink.invalidate(cur);
+      schedule();
+      stats();
+    });
+    const end = function () {
+      if (!cur) return;
+      if (cur.points.length > 1) done.push(cur);
+      cur = null;
+      last = null;
+      repaint();
+      stats();
+    };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('pointerleave', function () { if (cur) end(); });
+    if ($('#ptClear')) $('#ptClear').onclick = function () { done.length = 0; cur = null; peakV = 0; pMin = 1; pMax = 0; repaint(); stats(); };
+    if ($('#ptDone')) $('#ptDone').onclick = function () { closeModal(); };
+    paintBase();
+    stats();
+  };
+
+  /* ---------------- 导出 Markdown（只导文字，方便丢进 Obsidian） ---------------- */
+  function docMarkdown() {
+    const doc = IB.doc.doc;
+    const out = ['# ' + doc.title, '', '_' + doc.pages.length + ' 页 · 导出于 ' + new Date().toLocaleDateString('zh-CN') + '_', ''];
+    doc.pages.forEach(function (p, i) {
+      out.push('## 第 ' + (i + 1) + ' 页' + (p.title ? ' · ' + p.title : ''));
+      out.push('');
+      const items = [];
+      Object.keys(p.texts || {}).forEach(function (k) {
+        (p.texts[k] || []).forEach(function (t) { if (t && t.text) items.push({ y: t.y || 0, x: t.x || 0, text: String(t.text) }); });
+      });
+      (p.shapes || []).forEach(function (sh) {
+        if (sh.kind === 'note' && sh.text) items.push({ y: sh.y || 0, x: sh.x || 0, text: '> ' + String(sh.text) });
+      });
+      (p.minds || []).forEach(function (md) {
+        if (md.textRoot && md.textRoot.text) items.push({ y: md.y || 0, x: md.x || 0, text: '- ' + String(md.textRoot.text) });
+      });
+      items.sort(function (a, b) { return (a.y - b.y) || (a.x - b.x); });
+      if (!items.length) out.push('_（这一页只有手写或图形）_');
+      items.forEach(function (it) { out.push(it.text.trim(), ''); });
+      out.push('');
+    });
+    return out.join('\n');
+  }
+  UI._docMarkdown = docMarkdown;
+
+  async function exportMarkdown(base) {
+    const text = docMarkdown();
+    const res = await IB.storage.exportFile(text, base + '.md');
+    if (res && res.canceled) { UI.toast('已取消'); return; }
+    UI.toast('Markdown 导出好了，' + (text.length / 1024).toFixed(1) + ' KB 纯文字', 3600);
+  }
+  UI.exportMarkdown = exportMarkdown;
+
+  /* 纯文本：同一份内容，只是不带 # 标记 */
+  function docPlain() {
+    return docMarkdown().split('\n').map(function (l) { return l.replace(/^#{1,6}\s*/, '').replace(/^_|_$/g, ''); }).join('\n');
+  }
+  UI._docPlain = docPlain;
+  async function exportPlain(base) {
+    const text = docPlain();
+    const res = await IB.storage.exportFile(text, base + '.txt');
+    if (res && res.canceled) { UI.toast('已取消'); return; }
+    UI.toast('纯文本导出好了', 3000);
+  }
+
+  function initPenTest() {
+    if ($('#btnPenTest')) $('#btnPenTest').addEventListener('click', function () { UI.openPenTest(); });
+    if ($('#btnExportMd')) $('#btnExportMd').addEventListener('click', function () {
+      exportMarkdown(IB.doc.doc.title || 'InkBoard 笔记');
+    });
+  }
+
   initUpdateUI();
   initProUI();
+  initPenTest();
+  initThumbSize();
+  renderDocStats();
+  setInterval(renderDocStats, 1500);
 
 })(window.IB);

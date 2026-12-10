@@ -1,12 +1,12 @@
 {
-  "version": "1.10.10",
+  "version": "1.10.11",
   "shell": "1.10.5",
-  "builtAt": "2026-12-10T14:44:35.091Z",
+  "builtAt": "2026-12-10T15:40:19.784Z",
   "count": 18,
-  "bytes": 650608,
+  "bytes": 662016,
   "files": {
-    "src/css/app.css": "07adcb64c2af6066af2f88e97e1ff2f3",
-    "src/index.html": "905b8de3880454149f196515225e4036",
+    "src/css/app.css": "2f0404f154e7a1c62f7afa2abc020bfc",
+    "src/index.html": "8bd46576b0e933e7dff6a08af2371a53",
     "src/js/app.js": "152eeb9d9b049d7e5b7c6c1a9314a3dc",
     "src/js/cloud.js": "7fc100bb5607b2861a2236377f8a902c",
     "src/js/doc.js": "4c2e9a66d62c9c0ec674d5fd4f3b2352",
@@ -20,13 +20,13 @@
     "src/js/storage.js": "7935898dd3416db360f453717e8a045f",
     "src/js/text.js": "8c75e62070bd51c10b0b600620f09fd0",
     "src/js/tools.js": "03dbfed6c934ada37cfea4201408d32a",
-    "src/js/ui.js": "eb160e2d22cdd7bb43caa042b3107af8",
+    "src/js/ui.js": "9ccf01f4696af2cf5d3227cc00961613",
     "src/js/util.js": "46eae72294af8d378b223812aaf5ca68",
     "src/sync.js": "9f6a6aba28e22a3fe691a21b22f9eaa7"
   },
   "sizes": {
-    "src/css/app.css": 107748,
-    "src/index.html": 33405,
+    "src/css/app.css": 107696,
+    "src/index.html": 34644,
     "src/js/app.js": 4005,
     "src/js/cloud.js": 4866,
     "src/js/doc.js": 32101,
@@ -40,7 +40,7 @@
     "src/js/storage.js": 7627,
     "src/js/text.js": 7080,
     "src/js/tools.js": 61705,
-    "src/js/ui.js": 186407,
+    "src/js/ui.js": 196628,
     "src/js/util.js": 10562,
     "src/sync.js": 15279
   },

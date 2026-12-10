@@ -710,10 +710,11 @@ html, body {
   display: flex; align-items: center; gap: 8px;
   padding: 10px 10px 10px 12px; border-bottom: 1px solid var(--line);
 }
-.tabs { flex: 1; display: flex; gap: 2px; background: rgba(var(--hi-rgb), 0.04); border-radius: 9px; padding: 3px; }
+.tabs { flex: 1; display: flex; gap: 1px; background: rgba(var(--hi-rgb), 0.04); border-radius: 9px; padding: 3px; }
 .tabs button {
   flex: 1; height: 25px; border: none; border-radius: 7px;
-  background: transparent; color: #9C9184; font-size: 11.5px; cursor: pointer; transition: 0.15s;
+  background: transparent; color: #9C9184; font-size: 10.5px; letter-spacing: 0.1px;
+  cursor: pointer; transition: 0.15s; white-space: nowrap;
 }
 .tabs button:hover { color: var(--text); }
 .tabs button.active { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-2); }
@@ -2592,29 +2593,6 @@ body.layout-xo .pagestrip {
 }
 .pro-foot { margin: 12px 0 0; font-size: 10.5px; line-height: 1.6; color: var(--muted); }
 
-/* 收银台 */
-.pay-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; padding: 7px 0; }
-.pay-row + .pay-row { border-top: 1px solid rgba(var(--hi-rgb), 0.07); }
-.pay-row b { font-size: 18px; letter-spacing: -0.4px; }
-.pay-ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0 4px; }
-.pay-way {
-  height: 42px; border: none; border-radius: 10px; cursor: pointer;
-  font-size: 11.5px; color: var(--muted);
-  background: rgba(var(--hi-rgb), 0.05);
-  box-shadow: inset 0 0 0 1px rgba(var(--hi-rgb), 0.09);
-  transition: 0.15s;
-}
-.pay-way.on { color: var(--accent-2); background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.5); }
-.pro-done { text-align: center; padding: 14px 0 6px; }
-.pro-done .ring {
-  width: 54px; height: 54px; margin: 0 auto 12px; border-radius: 50%;
-  background: linear-gradient(150deg, #EDC694, #C8925A);
-  display: flex; align-items: center; justify-content: center;
-  color: #2A1F14; font-size: 27px; font-weight: 600;
-}
-.pro-done b { font-size: 14px; display: block; margin-bottom: 5px; }
-.pro-done p { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
-
 /* 兑换码 */
 .code-box { display: flex; gap: 7px; margin-top: 6px; }
 .code-box input {
@@ -2666,3 +2644,24 @@ body.layout-xo .pagestrip {
 }
 .my-color:hover { transform: scale(1.12); }
 .my-color.on { box-shadow: 0 0 0 2px var(--paper, #fff), 0 0 0 3.5px var(--accent); }
+
+/* 试笔板：一块真的能写的纸，走和笔记同一套笔迹算法 */
+.pentest-wrap { margin: 4px 0 0; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09); }
+#penTestCv { display: block; touch-action: none; cursor: crosshair; }
+.pentest-stats {
+  display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 11px 2px 12px;
+  font-size: 11px; color: var(--muted);
+}
+.pentest-stats b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 缩略图三档大小：小 / 中（默认）/ 大 */
+body.thumb-s .page-card { width: 44px; height: 62px; }
+body.thumb-l .page-card { width: 72px; height: 101px; }
+body.thumb-s .page-add { width: 44px; height: 62px; }
+body.thumb-l .page-add { width: 72px; height: 101px; }
+.doc-stat {
+  display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap;
+  margin: 0 0 12px; font-size: 10.5px; color: var(--muted); letter-spacing: 0.2px;
+}
+.doc-stat b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.doc-stat i { font-style: normal; opacity: 0.35; }

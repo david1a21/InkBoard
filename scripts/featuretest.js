@@ -1475,7 +1475,7 @@ IB.__ft.stepV13 = async function () {
 
     IB.ui.setLayout('classic');
 
-    /* 会员中心：三档套餐、收银台、PRO 徽章 */
+    /* 会员中心：三档套餐只做展示，开通只走兑换码，没有任何支付按钮 */
     (function () {
       const badge = document.getElementById('proBadge');
       ok2('免费状态不显示 PRO 徽章', !!badge && badge.hidden === true, badge && badge.hidden);
@@ -1483,19 +1483,20 @@ IB.__ft.stepV13 = async function () {
       const cards = document.querySelectorAll('#modalBody .plan-card');
       const names = Array.prototype.map.call(cards, function (b) { return b.dataset.plan; });
       ok2('会员中心摆出三档订阅', cards.length === 3 && names.join(',') === 'month,year,life', names.join(','));
+      const bodyText = document.getElementById('modalBody').innerText || '';
       ok2('三档价格分别写着 18 / 128 / 398',
-        (document.getElementById('modalBody').innerText || '').indexOf('¥18') > 0 &&
-        (document.getElementById('modalBody').innerText || '').indexOf('¥128') > 0 &&
-        (document.getElementById('modalBody').innerText || '').indexOf('¥398') > 0);
-      document.querySelector('#modalBody [data-plan="year"]').click();
-      const payBtn = document.getElementById('payGo');
-      ok2('点套餐会走收银台，金额对得上', !!payBtn && /¥128/.test(payBtn.textContent), payBtn && payBtn.textContent);
-      ok2('收银台给三种支付方式', document.querySelectorAll('#payWays .pay-way').length === 3);
+        bodyText.indexOf('¥18') > 0 && bodyText.indexOf('¥128') > 0 && bodyText.indexOf('¥398') > 0);
+      ok2('会员中心里没有任何支付方式',
+        !document.getElementById('payGo') &&
+        document.querySelectorAll('#modalBody .pay-way, #modalBody .pay-row').length === 0);
+      ok2('会员中心只给一个兑换码入口',
+        !!document.getElementById('codeInput') && !!document.getElementById('codeGo'));
+      ok2('会员中心写明不会扣款', /不会扣|没有在线支付/.test(bodyText), bodyText.slice(0, 0));
       document.getElementById('modalClose').click();
       IB.ui.setPro && IB.ui.setPro(null);
     })();
 
-    /* 会员：付款流程与兑换码（hash 校验不泄漏原文） */
+    /* 会员：兑换码三档都能认，乱码一律拒（源码只存 hash） */
     (function () {
       const before = IB.ui._sha256('abc');
       ok2('内置 SHA-256 跟标准答案一致',
@@ -1504,9 +1505,95 @@ IB.__ft.stepV13 = async function () {
       document.getElementById('codeInput').value = 'INKBOARD-NOT-A-REAL-CODE';
       document.getElementById('codeGo').click();
       ok2('乱填的兑换码会被拒',
-        /不存在|用掉/.test(document.getElementById('codeMsg').textContent),
+        /用不了/.test(document.getElementById('codeMsg').textContent),
         document.getElementById('codeMsg').textContent);
       ok2('没激活成功就还是免费版', document.getElementById('proPlanName').textContent === '免费版');
+      document.getElementById('modalClose').click();
+      ok2('月度码认成月度', IB.ui._matchCode('inkboard-month-try26') === 'month');
+      ok2('年度码认成年度', IB.ui._matchCode('INKBOARD-YEAR-9F4C') === 'year');
+      ok2('终身码仍然认终身', IB.ui._matchCode('INKBOARD-LIFE-7K2M-9QX4-PTR') === 'life');
+      ok2('空码不算数', IB.ui._matchCode('  ') === null);
+    })();
+
+    /* 兑换码真的能把会员点亮，且来源记成 code */
+    (function () {
+      IB.ui.openCodeRedeem();
+      document.getElementById('codeInput').value = 'INKBOARD-MONTH-TRY26';
+      document.getElementById('codeGo').click();
+      const st = JSON.parse(localStorage.getItem('inkboard.pro') || '{}');
+      ok2('输月度码能激活，来源记为 code', st.plan === 'month' && st.via === 'code', JSON.stringify(st));
+      ok2('激活后 PRO 徽章亮起来', document.getElementById('proBadge').hidden === false);
+      ok2('激活成功弹窗有确认按钮', !!document.getElementById('okBtn2'));
+      document.getElementById('okBtn2').click();
+      IB.ui.setPro && IB.ui.setPro(null);
+    })();
+
+    /* 试笔板：真能画、真能统计压感 */
+    (function () {
+      IB.ui.openPenTest();
+      const cv = document.getElementById('penTestCv');
+      ok2('试笔板弹出画布', !!cv && cv.width > 100 && cv.height > 100, cv && (cv.width + 'x' + cv.height));
+      ok2('试笔板报出当前笔刷', /钢笔|针管笔|铅笔|毛笔|马克笔|荧光笔/.test(document.getElementById('ptBrush').textContent),
+        document.getElementById('ptBrush').textContent);
+      const r = cv.getBoundingClientRect();
+      const ev = function (type, x, y, pr) {
+        return new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 1, pointerType: 'pen',
+          clientX: r.left + x, clientY: r.top + y, pressure: pr, buttons: 1
+        });
+      };
+      cv.dispatchEvent(ev('pointerdown', 40, 120, 0.25));
+      for (let i = 1; i <= 8; i++) cv.dispatchEvent(ev('pointermove', 40 + i * 18, 120 + Math.sin(i) * 6, 0.25 + i * 0.08));
+      ok2('画的时候压感读数在变', /^0\.\d+ – 0\.\d+$/.test(document.getElementById('ptP').textContent),
+        document.getElementById('ptP').textContent);
+      cv.dispatchEvent(ev('pointerup', 190, 120, 0.9));
+      ok2('抬笔后给出最细/最粗宽度', /px/.test(document.getElementById('ptW').textContent), document.getElementById('ptW').textContent);
+      ok2('抬笔后给出笔速峰值', /px\/s/.test(document.getElementById('ptV').textContent), document.getElementById('ptV').textContent);
+      document.getElementById('ptClear').click();
+      ok2('清空后宽度读数归零', document.getElementById('ptW').textContent === '—');
+      document.getElementById('ptDone').click();
+      ok2('试笔板能关掉', document.getElementById('modalBody').innerText.indexOf('试笔板') < 0);
+    })();
+
+    /* 缩略图三档大小 */
+    (function () {
+      const seg = document.getElementById('thumbSize');
+      ok2('外观栏有缩略图大小三档', !!seg && seg.querySelectorAll('button').length === 3);
+      const cardW = function () { const c = document.querySelector('.page-card'); return c ? Math.round(c.getBoundingClientRect().width) : 0; };
+      const w0 = cardW();
+      seg.querySelector('[data-thumb="l"]').click();
+      ok2('切到大档缩略图会变宽', document.body.classList.contains('thumb-l') && cardW() > w0, cardW() + ' > ' + w0);
+      seg.querySelector('[data-thumb="s"]').click();
+      ok2('切到小档缩略图会变窄', document.body.classList.contains('thumb-s') && cardW() < w0, cardW() + ' < ' + w0);
+      ok2('尺寸记在本机，重开还在', localStorage.getItem('inkboard.thumb') === 's');
+      seg.querySelector('[data-thumb="m"]').click();
+      ok2('回到中档就是原来那个尺寸', Math.abs(cardW() - w0) <= 1 && localStorage.getItem('inkboard.thumb') === 'm', cardW() + ' ~ ' + w0);
+    })();
+
+    /* 笔记统计条 */
+    (function () {
+      IB.ui.renderDocStats();
+      const el = document.getElementById('docStat');
+      const txt = el.textContent || '';
+      ok2('资料栏顶部有笔记统计', !!el && /页/.test(txt) && /笔/.test(txt) && /字/.test(txt), txt);
+      ok2('统计页数跟笔记一致', txt.indexOf(IB.doc.doc.pages.length + ' 页') === 0, txt.slice(0, 12));
+    })();
+
+    /* 导出 Markdown：按页分标题、不丢文字 */
+    (function () {
+      const md = IB.ui._docMarkdown();
+      ok2('Markdown 以笔记标题开头', md.indexOf('# ' + IB.doc.doc.title) === 0, md.slice(0, 24));
+      ok2('Markdown 按页分二级标题', /## 第 1 页/.test(md));
+      ok2('Markdown 页数和笔记一致', (md.match(/## 第 /g) || []).length === IB.doc.doc.pages.length,
+        (md.match(/## 第 /g) || []).length);
+      const plain = IB.ui._docPlain();
+      ok2('纯文本导出没有 # 标记', plain.indexOf('#') < 0 && plain.indexOf('第 1 页') > 0, plain.slice(0, 20));
+      document.getElementById('btnExportAll').click();
+      const cards = document.querySelectorAll('#modalBody .export-card');
+      ok2('导出弹窗正好十二张卡', cards.length === 12, cards.length);
+      const xs = Array.prototype.map.call(cards, function (c) { return c.dataset.x; });
+      ok2('导出卡里同时有 Markdown 与纯文本',
+        xs.indexOf('md-all') === 10 && xs.indexOf('txt-all') === 11, xs.join(','));
       document.getElementById('modalClose').click();
     })();
 
