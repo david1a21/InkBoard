@@ -1180,7 +1180,7 @@ IB.__ft.stepV13 = async function () {
     ok2('页面条始终是浮在画布上的一层（不占画布面积）',
       !document.body.classList.contains('edge-live') &&
       getComputedStyle(document.getElementById('pageStrip')).position === 'absolute' &&
-      getComputedStyle(document.getElementById('pageStrip')).backgroundColor === 'rgba(0, 0, 0, 0)');
+      document.getElementById('pageStrip').parentElement.classList.contains('stage'));
 
     /* 页面条：页面 / 笔记本 两态切换 */
     ok2('页面条头上有页面和笔记本两个切换按钮',

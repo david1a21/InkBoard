@@ -1,12 +1,12 @@
 {
-  "version": "1.10.11",
+  "version": "1.11.0",
   "shell": "1.10.5",
-  "builtAt": "2026-12-10T15:40:19.784Z",
+  "builtAt": "2026-12-10T16:27:33.535Z",
   "count": 18,
-  "bytes": 662016,
+  "bytes": 685544,
   "files": {
-    "src/css/app.css": "2f0404f154e7a1c62f7afa2abc020bfc",
-    "src/index.html": "8bd46576b0e933e7dff6a08af2371a53",
+    "src/css/app.css": "7d2877e52d87892cea8f7c4eea00463b",
+    "src/index.html": "5f48d279ccaa67c0c424bcc8712af307",
     "src/js/app.js": "152eeb9d9b049d7e5b7c6c1a9314a3dc",
     "src/js/cloud.js": "7fc100bb5607b2861a2236377f8a902c",
     "src/js/doc.js": "4c2e9a66d62c9c0ec674d5fd4f3b2352",
@@ -25,8 +25,8 @@
     "src/sync.js": "9f6a6aba28e22a3fe691a21b22f9eaa7"
   },
   "sizes": {
-    "src/css/app.css": 107696,
-    "src/index.html": 34644,
+    "src/css/app.css": 131226,
+    "src/index.html": 34642,
     "src/js/app.js": 4005,
     "src/js/cloud.js": 4866,
     "src/js/doc.js": 32101,

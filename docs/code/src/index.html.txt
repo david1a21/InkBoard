@@ -12,9 +12,9 @@
 
     <header class="titlebar">
       <div class="tb-drag"></div>
+      <input id="docTitle" class="doc-title" value="未命名笔记" spellcheck="false" />
       <div class="tb-left">
         <div class="brand"><span class="logo">◈</span><span>InkBoard</span><span class="pro-badge" id="proBadge" hidden>PRO</span></div>
-        <input id="docTitle" class="doc-title" value="未命名笔记" spellcheck="false" />
         <span id="saveState" class="save-state"><i></i><span>已保存</span></span>
       </div>
       <div class="tb-right">
