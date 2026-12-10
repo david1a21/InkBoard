@@ -2456,6 +2456,8 @@ body[data-mode="light"] {
 /* 浅色下几处需要单独照顾的地方 */
 body[data-mode="light"] .titlebar { box-shadow: 0 1px 0 rgba(var(--sh-rgb), 0.16); }
 body[data-mode="light"] .toolbar { background: color-mix(in srgb, var(--panel) 94%, transparent); }
+/* 抽屉是整块实底，浅色下别再让底下的工具条透出影子 */
+body[data-mode="light"] .bookdrawer { background: var(--panel); border-right-color: var(--line); }
 body[data-mode="light"] .pagestrip { background: linear-gradient(180deg, var(--glass-solid) 0%, var(--glass-solid-2) 100%); }
 body[data-mode="light"] .page-card { border-color: rgba(var(--hi-rgb), 0.16); }
 body[data-mode="light"] .page-add { border-color: rgba(var(--hi-rgb), 0.2); }
