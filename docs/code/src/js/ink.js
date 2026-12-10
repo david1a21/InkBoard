@@ -53,7 +53,17 @@ window.IB = window.IB || {};
     const cfg = BRUSH[stroke.brush] || BRUSH.pen;
     const base = stroke.size;
     if (CONST_WIDTH[stroke.brush]) return base;
-    const q = U.pressureCurve(p == null ? 0.5 : p, cfg.gamma);
+    /* 抬笔/落笔那一下，很多数位板和触控笔会报一次 0 压感（有的报 0.01）。
+       按 0 算的话，最后一小段就被压到最细，看着就是「突然收了个尖」。
+       这里拿相邻点的压感兜一下：只有真正连续的 0 才当 0（比如真的没压）。 */
+    let pv = p == null ? 0.5 : p;
+    if (pv < 0.05 && pts && i != null) {
+      const pvPrev = pts[i - 1] && pts[i - 1].p;
+      const pvNext = pts[i + 1] && pts[i + 1].p;
+      if (pvPrev != null && pvPrev > 0.05) pv = pvPrev;
+      else if (pvNext != null && pvNext > 0.05) pv = pvNext;
+    }
+    const q = U.pressureCurve(pv, cfg.gamma);
     const fl0 = ink.flavor || 0;
     /* 笔锋关掉的时候，压感只剩很窄的一条带（0.86~1）。
        以前这里仍然用笔刷自己的 minRatio（钢笔低到 0.16）：手轻一点、抬笔收尾时
@@ -107,11 +117,18 @@ window.IB = window.IB || {};
       const p1 = pts[i];
       const p2 = pts[i + 1];
       const p3 = pts[i + 2] || pts[i + 1];
+      /* 折角很急的时候（写”7”的横折、”√”的尖），Catmull-Rom 会在角外侧冲出去，
+         冲出去的那一小段中心线再被加宽，就成了肉眼看得见的一个小尖刺。
+         所以转角超过 ~57° 的那一段直接退回直线插值 —— 急转本来也不需要圆滑。 */
+      const ax = p1.x - p0.x, ay = p1.y - p0.y;
+      const bx = p2.x - p1.x, by = p2.y - p1.y;
+      const la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1;
+      const sharp = (ax * bx + ay * by) / (la * lb) < 0.55;
       for (let k = 1; k <= steps; k++) {
         const t = k / steps, t2 = t * t, t3 = t2 * t;
         out.push({
-          x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
-          y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+          x: sharp ? p1.x + bx * t : 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+          y: sharp ? p1.y + by * t : 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
           p: p1.p + (p2.p - p1.p) * t,
           // 时间也要插值：宽度模型用「位移 / 时间差」估速度，
           // 缺了 t 会让细分点被当成「停笔不动」，整笔重绘时凭空变粗
@@ -135,10 +152,9 @@ window.IB = window.IB || {};
      做法：逐段生成左右侧偏移点，在顶点用「尖角接头（miter）」把两侧接起来，
      再在每个顶点补一个圆接头兜底。这样快速转折（写"√""7""十"）不会出现缺口，
      而且整条笔划始终是**一条 Path2D、一次 fill**，半透明笔刷不会自叠加变深。 */
-  function ribbonPath(pts, wf) {
+  function buildOutline(pts, wf) {
     const n = pts.length;
-    const p = new Path2D();
-    if (n === 1) return dotPath(pts[0].x, pts[0].y, Math.max(0.4, wf(0) / 2));
+    if (n === 1) return null;
 
     const DX = [], DY = [], NX = [], NY = [], H = [];
     for (let i = 0; i < n; i++) H.push(Math.max(0.16, wf(i) / 2));
@@ -164,7 +180,10 @@ window.IB = window.IB || {};
       if (Math.abs(den) < 1e-6) return null;
       const t = ((Q.x - P.x) * DY[dj] - (Q.y - P.y) * DX[dj]) / den;
       const m = { x: P.x + DX[di] * t, y: P.y + DY[di] * t };
-      if (Math.hypot(m.x - ref.x, m.y - ref.y) > hw * 5) return null; // 尖角过长，退化为斜面
+      /* 限幅是这里的关键：miter 最长能伸到 hw / sin(θ/2)，
+         原来给到 5 倍，写急转角时那根接头就直愣愣戳出去，看着像凭空多了一个尖。
+         收到 1.25 倍，转角一急就直接改走斜面（等于圆角过渡），轮廓始终贴着笔画。 */
+      if (Math.hypot(m.x - ref.x, m.y - ref.y) > hw * 1.25) return null; // 尖角过长，退化为斜面
       return m;
     }
 
@@ -195,6 +214,24 @@ window.IB = window.IB || {};
       area += poly[j].x * poly[i].y - poly[i].x * poly[j].y;
     }
     if (area < 0) poly.reverse();
+    return { poly: poly, H: H };
+  }
+
+  /* 供测试/排查用：直接拿到轮廓顶点（含接头），不需要真的建 Path2D */
+  ink.outlineOf = function (stroke) {
+    const n = stroke.points.length;
+    const steps = (stroke.smooth === false || stroke.brush === 'pencil') ? 1 : (n > 700 ? 1 : (n > 260 ? 2 : 3));
+    const pts = densify(stroke.points, steps);
+    const o = buildOutline(pts, function (i) { return ink.widthAt(stroke, pts[i].p, i, pts); });
+    return o ? { poly: o.poly, H: o.H, pts: pts } : { poly: [], H: [], pts: pts };
+  };
+
+  function ribbonPath(pts, wf) {
+    const n = pts.length;
+    const p = new Path2D();
+    if (n === 1) return dotPath(pts[0].x, pts[0].y, Math.max(0.4, wf(0) / 2));
+    const o = buildOutline(pts, wf);
+    const poly = o.poly, H = o.H;
 
     p.moveTo(poly[0].x, poly[0].y);
     for (let i = 1; i < poly.length; i++) p.lineTo(poly[i].x, poly[i].y);

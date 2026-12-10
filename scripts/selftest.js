@@ -67,6 +67,46 @@
       wLow2.toFixed(2) + '→' + wHigh2.toFixed(2));
     IB.ink.setFlavor(0);
 
+    /* 轮廓不许有毛刺：急转角（写”7”、”√”）的接头最长只能探出 1.3 倍半宽，
+       超过这个数就是肉眼能看见的一个尖。 */
+    (function () {
+      const pts = [];
+      for (let i = 0; i <= 12; i++) pts.push({ x: 100 + i * 14, y: 60 + i, p: 0.8, t: i * 8 });
+      for (let i = 1; i <= 14; i++) pts.push({ x: 268 - i * 4, y: 72 + i * 12, p: 0.8, t: 96 + i * 8 });
+      const st = { brush: 'pen', size: 5, points: pts };
+      const o = IB.ink.outlineOf(st);
+      const dist = function (x, y) {
+        let best = 1e9;
+        for (let i = 0; i < o.pts.length - 1; i++) {
+          const a = o.pts[i], b = o.pts[i + 1];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const L = dx * dx + dy * dy || 1;
+          let t = ((x - a.x) * dx + (y - a.y) * dy) / L;
+          t = Math.max(0, Math.min(1, t));
+          best = Math.min(best, Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t)));
+        }
+        return best;
+      };
+      const hw = IB.ink.widthAt(st, 0.8, 1, o.pts) / 2;
+      let worst = 0;
+      o.poly.forEach(function (q) { worst = Math.max(worst, dist(q.x, q.y) / hw); });
+      check('急转角不会探出毛刺（轮廓不离笔画太远）', worst > 0 && worst <= 1.3, worst.toFixed(2) + '×半宽');
+    })();
+
+    /* 抬笔时数位板常报 0 压感：最后一点要沿用前一点的压感，否则收笔突然细成一个尖 */
+    (function () {
+      const pts = [
+        { x: 100, y: 300, p: 0.8, t: 0 },
+        { x: 160, y: 300, p: 0.8, t: 20 },
+        { x: 220, y: 300, p: 0.8, t: 40 },
+        { x: 260, y: 300, p: 0, t: 60 }
+      ];
+      const st = { brush: 'pen', size: 8, points: pts };
+      const wTail = IB.ink.widthAt(st, 0, 3, pts);
+      const wBody = IB.ink.widthAt(st, 0.8, 1, pts);
+      check('抬笔那一下报 0 压感也不会收出尖', Math.abs(wTail - wBody) < 0.2, wBody.toFixed(2) + ' vs ' + wTail.toFixed(2));
+    })();
+
     // ---------- 2. 形状识别 ----------
     IB.doc.setSetting('shapeRecognize', true);   // 默认已改为关闭，这里显式打开再验
     IB.tools.setTool('pen');
