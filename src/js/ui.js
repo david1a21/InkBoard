@@ -1079,6 +1079,39 @@ window.IB = window.IB || {};
         UI.toast(b.dataset.p === 'cf' ? '用 Cloudflare（自己的 R2 桶）' : '用 WebDAV 网盘');
       });
     });
+    /* 常见网点一键填好：地址模板 + 注意点。填完还是要自己点「保存设置」。 */
+    const PRESETS = {
+      openlist: {
+        url: 'http://127.0.0.1:5244/dav',
+        dir: 'InkBoard',
+        tip: '先在本机（或 NAS、VPS）跑 OpenList，把百度网盘挂进去，挂载路径叫「百度网盘」的话地址就是 ' +
+          'http://127.0.0.1:5244/dav/百度网盘；账号密码填 OpenList 的登录账号，不是百度账号。' +
+          '非会员下载受限速影响，几 MB 一本的笔记同步会慢，适合当备份。'
+      },
+      jianguoyun: {
+        url: 'https://dav.jianguoyun.com/dav/',
+        dir: 'InkBoard',
+        tip: '地址填这个就行；密码是坚果云后台「安全选项 → 应用密码」生成的那一串，不是登录密码。'
+      },
+      synology: {
+        url: 'http://192.168.1.100:5005/',
+        dir: 'InkBoard',
+        tip: '群晖要在套件中心装「WebDAV Server」，端口默认 5005（http）/ 5006（https），把地址里的 IP 换成你的 NAS。'
+      }
+    };
+    $$('#syncPreset [data-preset]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const p = PRESETS[b.dataset.preset];
+        if (!p) return;
+        const u = $('#syncUrl');
+        if (u) u.value = p.url;
+        const d = $('#syncDir');
+        if (d) d.value = p.dir;
+        const h = $('#syncPresetHint');
+        if (h) { h.textContent = p.tip; h.hidden = false; }
+      });
+    });
+
     ['#syncUrl', '#syncDir', '#syncUser', '#syncPass', '#syncCfUrl', '#syncCfToken'].forEach(function (sel) {
       const el = $(sel);
       if (el) el.addEventListener('change', saveCfg);
@@ -2445,6 +2478,8 @@ window.IB = window.IB || {};
     openModal('导出', 
       '<p class="hint">当前笔记本「' + escapeHtml(doc.title) + '」共 ' + doc.pages.length + ' 页。PDF 会把笔迹按 2 倍分辨率栅格化，任何设备都能打开。</p>' + tileNote +
       '<div class="export-grid">' +
+      '<button class="export-card" data-x="book-folder"><b>整本 · 一个文件夹</b><small>每页一张图 ＋ 目录页 ＋ 备份文件，直接丢网盘</small></button>' +
+      '<button class="export-card" data-x="book-archive"><b>整本 · 单个文件</b><small>.inkboard 归档，换设备/备份用</small></button>' +
       '<button class="export-card" data-x="png-one"><b>PNG · 当前页</b><small>' + escapeHtml(pageName) + '</small></button>' +
       '<button class="export-card" data-x="png-all"><b>PNG · 全部页</b><small>选一个文件夹，逐页写出</small></button>' +
       '<button class="export-card" data-x="pdf-one"><b>PDF · 当前页</b><small>单页 PDF</small></button>' +
@@ -2460,12 +2495,87 @@ window.IB = window.IB || {};
   }
   UI.showExport = showExport;
 
+  /* 文本 → base64（中文不能直接 btoa，先转 UTF-8 字节） */
+  function b64OfText(text) {
+    return btoa(unescape(encodeURIComponent(text)));
+  }
+
+  /* 整本 · 单文件：和「导出 .inkboard」同一份格式，换设备时用「打开文件」吃回来 */
+  async function exportBookArchive(base) {
+    const doc = IB.doc.doc;
+    const text = JSON.stringify(IB.doc.serialize());
+    const size = U.fmtBytes(text.length);
+    const res = await IB.storage.exportFile(text, base + '.inkboard');
+    if (res && !res.canceled) UI.toast('已导出整本：' + doc.pages.length + ' 页 · ' + size, 4000);
+  }
+
+  /* 整本 · 一个文件夹：以笔记本名建子目录，逐页 PNG ＋ 一份 .inkboard ＋ 一个 index.html 目录页。
+     这样丢进网盘之后，手机上点开 index.html 就能翻，不用装任何东西；要接着写就把 .inkboard 拖回来。 */
+  async function exportBookFolder(base) {
+    const doc = IB.doc.doc;
+    const pick = await IB.storage.chooseDir();
+    if (!pick || pick.canceled) { UI.toast('已取消'); return; }
+    const dir = pick.dir + '/' + base;
+    const segs = IB.exporter.planSegments(doc.pages.map(function (_, i) { return i; }));
+    const perPage = {};
+    segs.forEach(function (g) { perPage[g.idx] = (perPage[g.idx] || 0) + 1; });
+    const prog = UI.progress('导出整本', (segs.length + 2) + ' 个文件 · 逐张写出');
+    const segNo = {};
+    const made = [];
+    try {
+      for (let i = 0; i < segs.length; i++) {
+        const seg = segs[i];
+        const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, 2, seg.y0 || 0, seg.h);
+        const b64 = String(cv.toDataURL('image/png')).split(',')[1] || '';
+        segNo[seg.idx] = (segNo[seg.idx] || 0) + 1;
+        let nm = '第' + String(seg.idx + 1).padStart(2, '0') + '页';
+        if (perPage[seg.idx] > 1) nm += '-' + segNo[seg.idx];
+        nm += '.png';
+        await IB.storage.writeInto({ dir: dir, name: nm, b64: b64 });
+        made.push({ name: nm, no: seg.idx + 1 });
+        prog.set((i + 1) / (segs.length + 2), '第 ' + (i + 1) + ' / ' + segs.length + ' 张');
+        await UI.tick();
+      }
+      /* 备份文件：以后想接着写，把它拖回 InkBoard 就行 */
+      await IB.storage.writeInto({ dir: dir, name: base + '.inkboard', b64: b64OfText(JSON.stringify(IB.doc.serialize())) });
+      prog.set((segs.length + 1) / (segs.length + 2), '写备份文件…');
+      await UI.tick();
+      const cells = made.map(function (m) {
+        return '<figure><img src="' + encodeURI(m.name) + '" alt="第 ' + m.no + ' 页" loading="lazy">' +
+          '<figcaption>第 ' + m.no + ' 页</figcaption></figure>';
+      }).join('');
+      const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<title>' + escapeHtml(doc.title || '未命名笔记') + '</title>' +
+        '<style>body{margin:0;background:#F3EDE2;color:#2A2521;font:15px/1.6 -apple-system,"PingFang SC","Noto Sans SC",sans-serif}' +
+        'header{padding:22px 18px 6px}h1{margin:0;font-size:19px;letter-spacing:.3px}' +
+        'p.sub{margin:6px 0 18px;color:#7C7268;font-size:12.5px}' +
+        'main{display:grid;gap:18px;padding:0 18px 40px;max-width:900px;margin:0 auto}' +
+        'figure{margin:0;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(80,60,40,.10);overflow:hidden}' +
+        'img{display:block;width:100%;height:auto}figcaption{padding:8px 12px;font-size:12px;color:#8B8177}' +
+        '</style><header><h1>' + escapeHtml(doc.title || '未命名笔记') + '</h1>' +
+        '<p class="sub">共 ' + doc.pages.length + ' 页 · 导出于 ' + new Date().toLocaleString('zh-CN') +
+        ' · 同目录下的 ' + base + '.inkboard 是可继续编辑的备份</p></header><main>' + cells + '</main></html>';
+      await IB.storage.writeInto({ dir: dir, name: 'index.html', b64: b64OfText(html) });
+      prog.set(1, '完成');
+      prog.close();
+      UI.toast('整本已导出到「' + base + '」文件夹：' + made.length + ' 张图 ＋ 备份 ＋ 目录页', 5000);
+    } catch (e) {
+      console.error(e);
+      prog.close();
+      UI.toast('导出整本失败：' + (e.message || e), 5000);
+    }
+  }
+
   async function runExport(kind) {
     const doc = IB.doc.doc;
     // Word 导出永远整本：一本笔记对应一份文档
     const all = kind.endsWith('-all') || kind.indexOf('docx') === 0;
     const indices = all ? doc.pages.map(function (_, i) { return i; }) : [IB.doc.pageIndex];
     const base = (doc.title || 'InkBoard笔记').replace(/[\\/:*?"<>|]/g, '_');
+
+    if (kind === 'book-folder') { await exportBookFolder(base); return; }
+    if (kind === 'book-archive') { await exportBookArchive(base); return; }
 
     if (kind.startsWith('png')) {
       if (!all) {

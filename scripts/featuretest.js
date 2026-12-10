@@ -1194,6 +1194,34 @@ IB.__ft.stepV13 = async function () {
       { mode: IB.ui.stripMode, html: (document.getElementById('pageList') || {}).innerHTML ? String(document.getElementById('pageList').innerHTML).slice(0, 120) : 'empty' });
     ok2('当前笔记本在列表里高亮',
       !!document.querySelector('#pageList .book-mini.active'));
+    /* 整本导出：弹窗里必须能一眼看到，并且真的把「图 + 备份 + 目录页」写出去 */
+    (async function () {
+      IB.ui.showExport();
+      await H.wait(200);
+      const cards = Array.prototype.map.call(document.querySelectorAll('#modalBody [data-x]'), function (b) { return b.dataset.x; });
+      ok2('导出弹窗里有「整本 · 文件夹」和「整本 · 单文件」', cards.indexOf('book-folder') >= 0 && cards.indexOf('book-archive') >= 0, cards.join(','));
+      document.getElementById('modalClose').click();
+      await H.wait(120);
+
+      const dirBack = IB.storage.chooseDir, writeBack = IB.storage.writeInto;
+      const written = [];
+      IB.storage.chooseDir = async function () { return { canceled: false, dir: '/tmp/ft-book' }; };
+      IB.storage.writeInto = async function (p) { written.push(p); return { ok: true, path: p.dir + '/' + p.name }; };
+      IB.ui.showExport();
+      await H.wait(150);
+      const card = document.querySelector('#modalBody [data-x="book-folder"]');
+      if (card) card.click();
+      await H.wait(1500);
+      IB.storage.chooseDir = dirBack;
+      IB.storage.writeInto = writeBack;
+      const names = written.map(function (w) { return w.name; });
+      const hasPng = names.filter(function (n) { return /\.png$/.test(n); }).length;
+      ok2('整本导出：每页都写成图片', hasPng === IB.doc.doc.pages.length && names[0] === '第01页.png', names.join(','));
+      ok2('整本导出：附带 .inkboard 备份与 index.html 目录页',
+        names.some(function (n) { return /\.inkboard$/.test(n); }) && names.indexOf('index.html') >= 0, names.join(','));
+      ok2('整本导出：写进以笔记本命名的子文件夹', written.length > 0 && written[0].dir === '/tmp/ft-book/' + IB.doc.doc.title, written[0] && written[0].dir);
+    })();
+
     /* 笔侧键：能选的动作够多，而且换到临时工具后抬笔会自己还原 */
     (function () {
       const sel = document.getElementById('sidePrimary');

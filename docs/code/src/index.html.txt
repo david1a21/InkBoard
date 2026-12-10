@@ -417,6 +417,12 @@
               <button type="button" data-p="cf">Cloudflare</button>
             </div>
             <div class="sync-box" data-when="webdav">
+              <div class="row-btns wrap" id="syncPreset" style="margin:2px 0 4px">
+                <button type="button" class="ghost-btn sm" data-preset="openlist">OpenList · 百度网盘</button>
+                <button type="button" class="ghost-btn sm" data-preset="jianguoyun">坚果云</button>
+                <button type="button" class="ghost-btn sm" data-preset="synology">群晖</button>
+              </div>
+              <p class="hint" id="syncPresetHint" hidden style="margin:0 0 8px"></p>
               <label class="field"><span>服务器地址</span>
                 <input id="syncUrl" type="text" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav/" />
               </label>
