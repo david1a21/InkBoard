@@ -513,3 +513,72 @@ body[data-mode='note'] #moreSheet .pen-sec { display: none; }
 
 /* 笔记模式下「回到整页」没有意义 */
 body[data-mode='note'] #btnFit { display: none; }
+
+/* 纸下面的图片缩略图：手机上只负责"看得见、能删"，拖动缩放留给手写模式 */
+.note-imgs {
+  margin: 16px 0 2px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.note-imgs.one { grid-template-columns: 1fr; }
+.ni {
+  position: relative;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #F0EADE;
+  box-shadow: 0 1px 0 rgba(90, 76, 56, 0.12), 0 2px 8px rgba(90, 76, 56, 0.07);
+}
+.ni img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 220px;
+  object-fit: cover;
+}
+.note-imgs.one .ni img { max-height: 300px; }
+.ni-n {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: #FFFDF7;
+  background: rgba(32, 26, 18, 0.5);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.ni-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(32, 26, 18, 0.55);
+  color: #FFFDF7;
+  font-size: 16px;
+  line-height: 22px;
+  text-align: center;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.ni-x:active { background: rgba(150, 60, 40, 0.8); }
+
+/* 笔记模式工具条多了一个「图片」，7 个按钮均分 */
+body[data-mode='note'] #dockNote { justify-content: space-between; }
+body[data-mode='note'] #dockNote .dk { flex: 1 1 0; min-width: 0; }
+body[data-mode='note'] #dockNote .dk svg { width: 21px; height: 21px; }
+body[data-mode='note'] #dockNote .dk i { font-size: 9.5px; letter-spacing: 0; }
+
+@media (prefers-color-scheme: dark) {
+  .ni { background: #2B2520; box-shadow: 0 1px 0 rgba(255, 240, 220, 0.05), 0 2px 8px rgba(0, 0, 0, 0.3); }
+}
+
+/* 有图的时候纸不再硬撑满视口：图片紧跟在文字下面，一眼能看到 */
+.paper.has-img { min-height: 0; }
+.paper.has-img #noteInput { min-height: 0; }

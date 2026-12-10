@@ -336,9 +336,187 @@
     let lines = 0;
     try { lines = IB.text.lines(t).length; } catch (_) { lines = String(t.text || '').split('\n').length; }
     const lineH = (t.size || NOTE_SIZE) * (t.lh || 1.42);
-    const need = Math.round(marginX() * 2 + lines * lineH + 26);
+    let need = Math.round(marginX() * 2 + lines * lineH + 26);
+    /* 图片也是这一页的内容：纸必须把最下面那张图包住，否则电脑上会被裁掉 */
+    pageImages(page).forEach(function (sh) {
+      need = Math.max(need, Math.round(sh.y + sh.h + marginX()));
+    });
     const h = Math.max(paperOf().h || 1754, need);
     if (h !== page.h) page.h = h;
+  }
+
+  /* ============================ 图片 ============================
+     图片就存在 page.shapes 里（和桌面端同一个对象：拖动、缩放、置顶、
+     撤销、导出全都自动复用），所以手机上放一张图，电脑上打开就在同一页。
+     笔记模式的纸是一个 textarea，塞不进图，所以这一页的图在纸下面
+     排成缩略图——只看不改；要看位置、要拖要缩，切到手写模式就是画布上的图。
+     选图走 <input type="file">：相册、文件、拍照都从这个口子进来。
+     ============================================================ */
+  const IMG_KEY = 'inkboard.imgLong';
+  const IMG_LONG = 1500;          // 长边上限，超过就缩——省体积，纸上也够看
+
+  function pageImages(page) {
+    const arr = (page && page.shapes) || [];
+    return arr.filter(function (sh) { return sh && sh.kind === 'image'; });
+  }
+  M.pageImages = function () { return pageImages(IB.doc.doc.pages[IB.doc.pageIndex]); };
+
+  /* 读一张图：解码 → 缩到长边 1500 → 重编码。
+     带透明通道的存 PNG（JPEG 会把透明刷成黑的），其余存 JPEG 0.86。 */
+  function readImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      const fr = new FileReader();
+      fr.onerror = function () { reject(new Error('read')); };
+      fr.onload = function () {
+        const img = new Image();
+        img.onerror = function () { reject(new Error('decode')); };
+        img.onload = function () {
+          const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+          if (!w0 || !h0) { reject(new Error('empty')); return; }
+          const k = Math.min(1, IMG_LONG / Math.max(w0, h0));
+          const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          const alpha = /png|webp|gif|svg/i.test(String(file.type || ''));
+          let src;
+          try { src = alpha ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.86); }
+          catch (_) { src = String(fr.result); }
+          resolve({ src: src, w: w, h: h });
+        };
+        img.src = String(fr.result);
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  /* 文字块的下沿（按纸上排版算，不是按手机上的字号） */
+  function noteBottom(pageIdx) {
+    const ed = findNoteBlock(pageIdx);
+    if (!ed || !String(ed.text.text || '').trim()) return marginX();
+    /* 用排版出来的真实盒子（软换行、行距都算进去了），不要自己数行数 */
+    let bottom = 0;
+    try { const b = IB.text.bbox(ed.text); bottom = (b.y || 0) + (b.h || 0); } catch (_) { bottom = 0; }
+    if (!bottom) {
+      let lines = 1;
+      try { lines = IB.text.lines(ed.text).length; } catch (_) { lines = 1; }
+      bottom = ed.text.y + lines * (ed.text.size || NOTE_SIZE) * (ed.text.lh || NOTE_LH);
+    }
+    /* 页面里已有的图也要让开（新图接在最后一张图下面） */
+    const page = IB.doc.doc.pages[pageIdx];
+    pageImages(page).forEach(function (sh) { bottom = Math.max(bottom, sh.y + sh.h); });
+    return bottom;
+  }
+
+  /* 只算文字那一块的下沿——图跟着文字走的时候要用它，不能把图算进去，否则自己推自己 */
+  function textBottom(pageIdx) {
+    const ed = findNoteBlock(pageIdx);
+    if (!ed || !String(ed.text.text || '').trim()) return marginX();
+    let bottom = 0;
+    try { const b = IB.text.bbox(ed.text); bottom = (b.y || 0) + (b.h || 0); } catch (_) { bottom = 0; }
+    if (!bottom) bottom = ed.text.y + (ed.text.size || NOTE_SIZE) * (ed.text.lh || NOTE_LH);
+    return bottom;
+  }
+
+  function insertImages(files) {
+    if (!files || !files.length) return Promise.resolve(0);
+    const page = IB.doc.doc.pages[IB.doc.pageIndex];
+    if (!page) return Promise.resolve(0);
+    const p = paperOf();
+    const maxW = (p.w || 1240) - marginX() * 2;
+    let y = Math.round(noteBottom(IB.doc.pageIndex) + marginX() * 0.75);
+    let n = 0;
+    const list = Array.prototype.slice.call(files);
+
+    return list.reduce(function (chain, f) {
+      return chain.then(function () {
+        if (!/^image\//.test(String(f.type || ''))) return null;
+        return readImageFile(f).then(function (rec) {
+          const k = Math.min(1, maxW / rec.w);
+          const w = Math.round(rec.w * k), h = Math.round(rec.h * k);
+          const sh = IB.shapes.addImage(IB.doc.pageIndex, marginX() + w / 2, y + h / 2, rec.src, w, h);
+          if (sh) { y = sh.y + sh.h + 28; n++; }
+        }, function () { return null; });
+      });
+    }, Promise.resolve()).then(function () {
+      if (n) {
+        growPaper(IB.doc.pageIndex, findNoteBlock(IB.doc.pageIndex) ? findNoteBlock(IB.doc.pageIndex).text : { text: '', size: NOTE_SIZE, lh: NOTE_LH });
+        IB.doc.touch();
+        IB.doc.scheduleSave(500);
+        try { IB.render.invalidate(); } catch (_) { }
+        paintNoteImgs();
+        M.toast(n > 1 ? ('放上了 ' + n + ' 张图') : '图片放上去了，切手写能拖能缩', 1800);
+      } else {
+        M.toast('这张图读不出来，换一张试试');
+      }
+      return n;
+    });
+  }
+  M.insertImages = insertImages;
+
+  function delImage(sh) {
+    const page = IB.doc.doc.pages[IB.doc.pageIndex];
+    if (!page) return;
+    const i = (page.shapes || []).indexOf(sh);
+    if (i < 0) return;
+    if (!confirm('删掉这张图？')) return;
+    (page.shapes || []).splice(i, 1);
+    IB.doc.touch();
+    IB.doc.scheduleSave(400);
+    try { IB.render.invalidate(); } catch (_) { }
+    paintNoteImgs();
+    M.toast('删掉了', 1200);
+  }
+
+  /* 纸下面的缩略图区：这一页有几张图就排几格，点 × 删掉 */
+  function paintNoteImgs() {
+    const box = $('#noteImgs');
+    if (!box) return;
+    if (M.mode !== 'note') { box.hidden = true; return; }
+    const imgs = M.pageImages();
+    const paperEl = $('#notePaper');
+    const has = imgs.length > 0;
+    if (paperEl) {
+      paperEl.classList.toggle('has-img', has);
+      paperEl.style.minHeight = has ? '0px' : '';
+    }
+    const taEl = $('#noteInput');
+    if (taEl) {
+      taEl.style.minHeight = has ? '0px' : '';
+      /* 之前按视口撑出来的固定高度要重算，否则纸还是那么长 */
+      growEditor();
+    }
+    if (!imgs.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.className = 'note-imgs' + (imgs.length === 1 ? ' one' : '');
+    box.innerHTML = '';
+    imgs.forEach(function (sh, i) {
+      const d = document.createElement('div');
+      d.className = 'ni';
+      const im = document.createElement('img');
+      im.src = sh.src;
+      im.alt = '第 ' + (i + 1) + ' 张图';
+      im.loading = 'lazy';
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'ni-x';
+      x.setAttribute('aria-label', '删掉这张图');
+      x.textContent = '×';
+      x.addEventListener('click', function (e) { e.stopPropagation(); delImage(sh); });
+      const n = document.createElement('span');
+      n.className = 'ni-n';
+      n.textContent = '图 ' + (i + 1);
+      d.appendChild(im); d.appendChild(n); d.appendChild(x);
+      box.appendChild(d);
+    });
+  }
+  M.paintNoteImgs = paintNoteImgs;
+
+  function pickImages() {
+    const inp = $('#imgPick');
+    if (!inp) return;
+    inp.value = '';
+    inp.click();
   }
 
   function growEditor() {
@@ -377,10 +555,25 @@
       ed.pending = false;
     }
     growPaper(ed.pageIdx, t);
+    reflowImages(ed.pageIdx, t);
     IB.doc.touch();
     IB.doc.scheduleSave(1000);
     try { IB.render.invalidate(); } catch (_) { }
     paintNoteChrome();
+  }
+
+  /* 文字长长了，底下的图往下让——只往下推，绝不把你在手写模式摆好的图往上挪 */
+  function reflowImages(pageIdx, t) {
+    const page = IB.doc.doc.pages[pageIdx];
+    const imgs = pageImages(page);
+    if (!imgs.length) return;
+    let floor = Math.round(textBottom(pageIdx) + marginX() * 0.75);
+    let moved = false;
+    imgs.forEach(function (sh) {
+      if (sh.y < floor) { sh.y = floor; moved = true; }
+      floor = sh.y + sh.h + 28;
+    });
+    if (moved) growPaper(pageIdx, t);
   }
 
   function loadNote() {
@@ -391,6 +584,7 @@
     if (ta) ta.value = String(ed.text.text || '');
     growEditor();
     paintNoteChrome();
+    paintNoteImgs();
   }
   M.loadNote = loadNote;
   M.flushNote = flushNote;
@@ -441,6 +635,7 @@
     if (di) di.hidden = isNote;
     if (isNote) {
       loadNote();
+      paintNoteImgs();
       const sc = $('#noteScroll');
       if (sc) sc.scrollTop = 0;
     } else {
@@ -500,6 +695,27 @@
       vv.addEventListener('resize', apply);
       vv.addEventListener('scroll', apply);
       apply();
+    }
+
+    /* 插图：三个入口（笔记工具条、手写工具条、更多面板）都走同一个文件选择器 */
+    ['#btnImg', '#btnImgInk', '#btnImgPick'].forEach(function (sel) {
+      const b = $(sel);
+      if (b) b.addEventListener('click', function () { closeSheets(); pickImages(); });
+    });
+    const inp = $('#imgPick');
+    if (inp) {
+      inp.addEventListener('change', function () {
+        const files = inp.files;
+        if (!files || !files.length) return;
+        const wasInk = M.mode === 'ink';
+        insertImages(files).then(function (n) {
+          inp.value = '';
+          /* 在手写模式下插的，图已经在画布上；在笔记模式下插的，
+             缩略图出来就够了，不硬把用户拽到别的模式去 */
+          if (wasInk) { try { IB.render.layout(); IB.render.fitPage(IB.doc.pageIndex); } catch (_) { } }
+          else paintNoteImgs();
+        });
+      });
     }
   }
 

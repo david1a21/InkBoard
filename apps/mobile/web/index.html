@@ -37,6 +37,7 @@
       <div class="paper" id="notePaper">
         <textarea id="noteInput" rows="1" spellcheck="false" autocapitalize="sentences"
           autocorrect="off" placeholder="点这里开始写…"></textarea>
+        <div class="note-imgs" id="noteImgs" hidden></div>
       </div>
       <div class="note-foot">
         <span id="noteWords">0 字</span>
@@ -53,6 +54,9 @@
     <div class="dock-set" id="dockNote">
       <button class="dk" id="btnToInk">
         <svg viewBox="0 0 24 24"><path d="M4 20l4.2-1 10-10-3.2-3.2-10 10z"/><path d="M14.4 6.6l3.2 3.2"/></svg><i>手写</i>
+      </button>
+      <button class="dk" id="btnImg">
+        <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.6"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.6 4.4 3.8 3-2.4L20 17"/></svg><i>图片</i>
       </button>
       <button class="dk" id="btnFontDown"><span class="glyph">A<i>−</i></span><i>字号</i></button>
       <button class="dk" id="btnFontUp"><span class="glyph">A<i>＋</i></span><i>字号</i></button>
@@ -78,6 +82,9 @@
       </button>
       <button class="dk" data-tool="eraser">
         <svg viewBox="0 0 24 24"><path d="M7 20h8l4-4-8-8-6 6a2.8 2.8 0 0 0 0 4l2 2z"/><path d="M11 8l6 6"/></svg><i>橡皮</i>
+      </button>
+      <button class="dk" id="btnImgInk">
+        <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.6"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.6 4.4 3.8 3-2.4L20 17"/></svg><i>图片</i>
       </button>
       <button class="dk" id="btnUndo">
         <svg viewBox="0 0 24 24"><path d="M9 7h6a5 5 0 0 1 0 10h-4"/><path d="M9 7l3.4-3.4M9 7l3.4 3.4"/></svg><i>撤销</i>
@@ -121,6 +128,13 @@
         <button class="tpl" data-tpl="dot">点阵</button>
         <button class="tpl" data-tpl="axis">坐标系</button>
       </div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">图片</div>
+      <div class="btnrow">
+        <button class="ghost" id="btnImgPick">插入图片</button>
+      </div>
+      <div class="note">从相册或文件里选，先压到 1500 像素以内再放进来；这一页在电脑上打开时，图也在。</div>
     </div>
     <div class="sec">
       <div class="sec-t">页面</div>
@@ -181,6 +195,7 @@
   <script src="js/util.js"></script>
   <script src="js/ink.js"></script>
   <script src="js/text.js"></script>
+  <script src="js/shapes.js"></script>
   <script src="js/render.js"></script>
   <script src="js/doc.js"></script>
   <script src="js/storage.js"></script>
@@ -188,5 +203,6 @@
   <script src="js/mtools.js"></script>
   <script src="js/msync.js"></script>
   <script src="js/mapp.js"></script>
+  <input type="file" id="imgPick" accept="image/*" multiple hidden />
 </body>
 </html>

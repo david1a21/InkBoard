@@ -4,7 +4,7 @@
  *
  *   node scripts/build-mobile.js
  *
- * 核心（从 src/js 拷）：util / ink / text / render / doc / storage
+ * 核心（从 src/js 拷）：util / ink / text / shapes / render / doc / storage
  * 外壳（apps/mobile/web）：index.html / css / js（idb、mtools、msync、mapp）
  */
 'use strict';
@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const CORE = ['util.js', 'ink.js', 'text.js', 'render.js', 'doc.js', 'storage.js'];
+const CORE = ['util.js', 'ink.js', 'text.js', 'shapes.js', 'render.js', 'doc.js', 'storage.js'];
 const SRC = path.join(ROOT, 'src', 'js');
 const WEB = path.join(ROOT, 'apps', 'mobile', 'web');
 const OUT = path.join(ROOT, 'apps', 'mobile', 'www');
