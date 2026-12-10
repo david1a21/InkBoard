@@ -2532,3 +2532,137 @@ body.layout-xo .pagestrip {
   width: 108px; height: auto;
   border-right: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
 }
+
+/* ============ 1.10.10：会员 / 专注 / 图章 / 我的颜色 ============ */
+
+/* 顶栏的品牌徽章 */
+.pro-badge {
+  margin-left: 6px; padding: 1px 6px 2px; border-radius: 6px;
+  font-size: 9px; letter-spacing: 1.1px; font-weight: 700;
+  color: #2A1F14; background: linear-gradient(150deg, #E9C08A, #C8925A);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 240, 220, 0.5);
+}
+
+/* 资料栏里的会员卡 */
+.pro-card {
+  padding: 11px 12px 12px; border-radius: 12px;
+  background: linear-gradient(158deg, rgba(200, 146, 90, 0.16), rgba(200, 146, 90, 0.04));
+  box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.28);
+}
+.pro-card-top { display: flex; align-items: center; gap: 8px; }
+.pro-mark {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.8px;
+  padding: 2px 7px; border-radius: 6px; color: #2A1F14;
+  background: linear-gradient(150deg, #EDC694, #C8925A);
+}
+.pro-plan { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.pro-note { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+
+/* 会员中心：套餐卡 */
+.pro-hero {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+  padding: 10px 12px; border-radius: 11px;
+  background: rgba(var(--hi-rgb), 0.05);
+}
+.pro-hero i {
+  width: 30px; height: 30px; border-radius: 9px; display: block;
+  background: linear-gradient(150deg, #EDC694, #C8925A);
+}
+.pro-hero b { font-size: 13px; display: block; }
+.pro-hero span { font-size: 11px; color: var(--muted); }
+.pro-plans { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.plan-card {
+  position: relative; text-align: left; cursor: pointer;
+  padding: 12px 11px 13px; border-radius: 13px; border: none;
+  background: rgba(var(--hi-rgb), 0.045);
+  box-shadow: inset 0 0 0 1px rgba(var(--hi-rgb), 0.1);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.plan-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.55), 0 6px 18px rgba(0, 0, 0, 0.16); }
+.plan-card.recommend { background: linear-gradient(160deg, rgba(200, 146, 90, 0.2), rgba(200, 146, 90, 0.05)); box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.5); }
+.plan-card b { display: block; font-size: 12.5px; color: var(--text); letter-spacing: 0.2px; }
+.plan-price { display: flex; align-items: baseline; gap: 2px; margin: 7px 0 4px; }
+.plan-price em { font-style: normal; font-size: 21px; font-weight: 600; letter-spacing: -0.5px; color: var(--text); }
+.plan-price span { font-size: 10.5px; color: var(--muted); margin-left: 3px; }
+.plan-desc { font-size: 10.5px; line-height: 1.5; color: var(--muted); }
+.plan-tag {
+  position: absolute; top: -8px; right: 8px; font-size: 9.5px; font-weight: 600;
+  padding: 1.5px 6px; border-radius: 20px; color: #2A1F14;
+  background: linear-gradient(150deg, #EDC694, #C8925A);
+}
+.pro-foot { margin: 12px 0 0; font-size: 10.5px; line-height: 1.6; color: var(--muted); }
+
+/* 收银台 */
+.pay-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; padding: 7px 0; }
+.pay-row + .pay-row { border-top: 1px solid rgba(var(--hi-rgb), 0.07); }
+.pay-row b { font-size: 18px; letter-spacing: -0.4px; }
+.pay-ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0 4px; }
+.pay-way {
+  height: 42px; border: none; border-radius: 10px; cursor: pointer;
+  font-size: 11.5px; color: var(--muted);
+  background: rgba(var(--hi-rgb), 0.05);
+  box-shadow: inset 0 0 0 1px rgba(var(--hi-rgb), 0.09);
+  transition: 0.15s;
+}
+.pay-way.on { color: var(--accent-2); background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.5); }
+.pro-done { text-align: center; padding: 14px 0 6px; }
+.pro-done .ring {
+  width: 54px; height: 54px; margin: 0 auto 12px; border-radius: 50%;
+  background: linear-gradient(150deg, #EDC694, #C8925A);
+  display: flex; align-items: center; justify-content: center;
+  color: #2A1F14; font-size: 27px; font-weight: 600;
+}
+.pro-done b { font-size: 14px; display: block; margin-bottom: 5px; }
+.pro-done p { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+
+/* 兑换码 */
+.code-box { display: flex; gap: 7px; margin-top: 6px; }
+.code-box input {
+  flex: 1; height: 34px; padding: 0 10px; border-radius: 9px;
+  border: 1px solid rgba(var(--hi-rgb), 0.12); background: rgba(0, 0, 0, 0.12);
+  color: var(--text); font-size: 12px; letter-spacing: 1px; outline: none;
+}
+.code-box input:focus { border-color: rgba(200, 146, 90, 0.6); }
+
+/* 图章 */
+.stamp-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.stamp {
+  aspect-ratio: 1; border: none; border-radius: 9px; cursor: pointer;
+  font-size: 17px; line-height: 1; color: var(--text);
+  background: rgba(var(--hi-rgb), 0.05);
+  box-shadow: inset 0 0 0 1px rgba(var(--hi-rgb), 0.07);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.stamp:hover { transform: translateY(-1px) scale(1.06); background: var(--accent-soft); }
+
+/* 专注 */
+.focus-box { padding: 10px 11px 9px; border-radius: 12px; background: rgba(var(--hi-rgb), 0.04); box-shadow: inset 0 0 0 1px rgba(var(--hi-rgb), 0.07); }
+.focus-pill[hidden] { display: none; }
+.focus-pill {
+  position: fixed; left: 76px; bottom: 112px; z-index: 60;
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 13px 7px 10px; border-radius: 999px;
+  background: rgba(24, 20, 16, 0.86); color: #F3EDE3;
+  font-size: 12px; letter-spacing: 0.4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 235, 210, 0.1);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+}
+.focus-pill b { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.focus-pill span { font-size: 10.5px; opacity: 0.7; }
+.fp-ring {
+  width: 14px; height: 14px; border-radius: 50%; display: block;
+  background: conic-gradient(#E9C08A var(--p, 0%), rgba(255, 255, 255, 0.16) 0);
+  -webkit-mask: radial-gradient(circle, transparent 48%, #000 50%);
+  mask: radial-gradient(circle, transparent 48%, #000 50%);
+}
+.focus-pill.paused .fp-ring { background: rgba(255, 255, 255, 0.3); }
+
+/* 我的颜色 */
+.my-colors { display: flex; flex-wrap: wrap; gap: 6px; min-height: 22px; }
+.my-color {
+  width: 22px; height: 22px; border-radius: 50%; border: none; cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  transition: transform 0.12s ease;
+}
+.my-color:hover { transform: scale(1.12); }
+.my-color.on { box-shadow: 0 0 0 2px var(--paper, #fff), 0 0 0 3.5px var(--accent); }

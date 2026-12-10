@@ -2223,6 +2223,20 @@ window.IB = window.IB || {};
       UI.renderPages();
       UI.toast('续了一张纸，格式跟这一页一样', 1500);
     });
+    mk('往前挪一页', function () {
+      if (idx <= 0) { UI.toast('已经是第一页了', 1400); return; }
+      IB.doc.movePage(idx, idx - 1);
+      goPage(idx - 1);
+      UI.updatePageInfo();
+      UI.renderPages();
+    });
+    mk('往后挪一页', function () {
+      if (idx >= IB.doc.doc.pages.length - 1) { UI.toast('已经是最后一页了', 1400); return; }
+      IB.doc.movePage(idx, idx + 1);
+      goPage(idx + 1);
+      UI.updatePageInfo();
+      UI.renderPages();
+    });
     el.appendChild(document.createElement('div')).className = 'sep';
     mk('清空这一页（保留模板）', function () {
       IB.doc.clearPage(idx);
@@ -3974,6 +3988,414 @@ window.IB = window.IB || {};
     });
   })();
 
+  /* ---------------- InkBoard Pro：会员中心 ---------------- */
+  const PRO_KEY = 'inkboard.pro';
+  /* 终身兑换码只认这一个：源码里存的是它的 SHA-256，反推不出来 */
+  const LIFE_SHA = '38e511fce563b1713a387cc3a984063f09ae1a650996dddc6f03aa8459054078';
+  const PRO_PLANS = [
+    { id: 'month', title: '月度 Pro', price: 18, unit: '/ 月', desc: '先试一个月，随时停', tag: '' },
+    { id: 'year', title: '年度 Pro', price: 128, unit: '/ 年', desc: '折合每月 10.6 元', tag: '省 41%' },
+    { id: 'life', title: '终身 Pro', price: 398, unit: '一次买断', desc: '此后大版本都在内', tag: '推荐' }
+  ];
+  const PLAN_NAME = { month: '月度 Pro', year: '年度 Pro', life: '终身 Pro' };
+
+  function proLoad() {
+    try { return JSON.parse(localStorage.getItem(PRO_KEY) || 'null') || {}; } catch (_) { return {}; }
+  }
+  function proSave(st) {
+    try { localStorage.setItem(PRO_KEY, JSON.stringify(st)); } catch (_) { }
+    UI.syncPro();
+  }
+  UI.setPro = function (st) { proSave(st || {}); };
+  UI.syncPro = function () {
+    const st = proLoad();
+    const on = !!st.plan;
+    const badge = $('#proBadge');
+    if (badge) badge.hidden = !on;
+    if ($('#proPlanName')) $('#proPlanName').textContent = on ? (PLAN_NAME[st.plan] || 'Pro') : '免费版';
+    if ($('#proPlanNote')) {
+      $('#proPlanNote').textContent = on
+        ? (st.via === 'code' ? '兑换码激活 · 永久' : (st.plan === 'life' ? '一次买断 · 永久' : '订阅中 · 有效期内'))
+        : '订阅后解锁最高档';
+    }
+    if ($('#proMark')) $('#proMark').textContent = st.plan === 'life' ? 'Life' : 'Pro';
+    if ($('#proHint')) {
+      $('#proHint').textContent = on
+        ? '已经开通了，谢谢支持。想换套餐就在会员中心里选。'
+        : '订阅按周期计费，随时能在会员中心停掉，不自动续费。';
+    }
+  };
+
+  /* 纯 JS 的 SHA-256：不依赖 crypto.subtle，打包成 app:// 之后也能用 */
+  function sha256Hex(str) {
+    const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    const bytes = [];
+    for (let i = 0; i < str.length; i++) {
+      let c = str.charCodeAt(i);
+      if (c < 0x80) bytes.push(c);
+      else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+      else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    const bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    for (let i = 7; i >= 0; i--) bytes.push((i >= 4 ? 0 : (bitLen >>> (i * 8)) & 0xff));
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const w = new Array(64);
+    for (let off = 0; off < bytes.length; off += 64) {
+      for (let i = 0; i < 16; i++) {
+        w[i] = (bytes[off + i * 4] << 24) | (bytes[off + i * 4 + 1] << 16) | (bytes[off + i * 4 + 2] << 8) | bytes[off + i * 4 + 3];
+      }
+      for (let i = 16; i < 64; i++) {
+        const s0 = (w[i - 15] >>> 7 | w[i - 15] << 25) ^ (w[i - 15] >>> 18 | w[i - 15] << 14) ^ (w[i - 15] >>> 3);
+        const s1 = (w[i - 2] >>> 17 | w[i - 2] << 15) ^ (w[i - 2] >>> 19 | w[i - 2] << 13) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 64; i++) {
+        const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K[i] + w[i]) | 0;
+        const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0;
+        d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    return H.map(function (x) { return ('00000000' + (x >>> 0).toString(16)).slice(-8); }).join('');
+  }
+  UI._sha256 = sha256Hex;
+
+  function planCardsHtml(cur) {
+    return PRO_PLANS.map(function (pl) {
+      return '<button class="plan-card' + (pl.id === 'life' ? ' recommend' : '') + '" data-plan="' + pl.id + '">' +
+        (pl.tag ? '<span class="plan-tag">' + pl.tag + '</span>' : '') +
+        '<b>' + pl.title + (cur === pl.id ? ' · 在用' : '') + '</b>' +
+        '<span class="plan-price"><em>¥' + pl.price + '</em><span>' + pl.unit + '</span></span>' +
+        '<span class="plan-desc">' + pl.desc + '</span>' +
+        '</button>';
+    }).join('');
+  }
+
+  UI.openProCenter = function () {
+    const st = proLoad();
+    openModal('会员中心',
+      '<div class="pro-hero"><i></i><div><b>' + (st.plan ? (PLAN_NAME[st.plan] || 'Pro') + ' 已开通' : '你现在是免费版') + '</b>' +
+      '<span>' + (st.plan ? '全部功能都在最高档，新版本自动包含' : '开通后云同步、全部纸张模板、整本导出都在最高档') + '</span></div></div>' +
+      '<div class="pro-plans">' + planCardsHtml(st.plan) + '</div>' +
+      '<p class="pro-foot">三档包含的东西完全一样：云同步、全部纸张模板、整本导出高分辨率、后续新功能。<br>' +
+      '区别只在付钱的方式——月度/年度随时能停，终身是一次买断、不自动续费。</p>' +
+      '<div class="row-btns" style="margin-top:12px">' +
+      '<button class="ghost-btn" id="proCodeBtn">输入兑换码</button>' +
+      '<button class="ghost-btn primary" id="proDoneBtn">完成</button></div>');
+    $$('#modalBody .plan-card').forEach(function (b) {
+      b.addEventListener('click', function () { UI.openCheckout(b.dataset.plan); });
+    });
+    $('#proCodeBtn').onclick = function () { UI.openCodeRedeem(); };
+    $('#proDoneBtn').onclick = function () { closeModal(); };
+  };
+
+  UI.openCheckout = function (id) {
+    const pl = PRO_PLANS.filter(function (x) { return x.id === id; })[0];
+    if (!pl) return;
+    let way = 'alipay';
+    const WAYS = [['alipay', '支付宝'], ['wechat', '微信支付'], ['apple', 'Apple Pay']];
+    openModal('确认订单',
+      '<div class="pay-row"><span>' + pl.title + '</span><b>¥' + pl.price + '</b></div>' +
+      '<div class="pay-row"><span>计费方式</span><span>' + pl.unit + '</span></div>' +
+      '<div class="pay-row"><span>包含</span><span>全部功能 · ' + (id === 'life' ? '永久' : '有效期内') + '</span></div>' +
+      '<p class="hint" style="margin:12px 0 2px">支付方式</p>' +
+      '<div class="pay-ways" id="payWays">' + WAYS.map(function (w, i) {
+        return '<button class="pay-way' + (i === 0 ? ' on' : '') + '" data-way="' + w[0] + '">' + w[1] + '</button>';
+      }).join('') + '</div>' +
+      '<p class="hint" id="payNote">' + (id === 'life' ? '一次付清，之后不再扣款。' : '到期前 24 小时可以取消，不会自动扣下一期。') + '</p>' +
+      '<div class="row-btns"><button class="ghost-btn" id="payCancel">取消</button>' +
+      '<button class="ghost-btn primary" id="payGo">确认支付 ¥' + pl.price + '</button></div>');
+    $('#payWays').addEventListener('click', function (e) {
+      const b = e.target.closest('.pay-way');
+      if (!b) return;
+      way = b.dataset.way;
+      $$('#payWays .pay-way').forEach(function (x) { x.classList.toggle('on', x === b); });
+    });
+    $('#payCancel').onclick = function () { closeModal(); };
+    $('#payGo').onclick = function () {
+      const btn = $('#payGo');
+      btn.disabled = true;
+      btn.textContent = '正在支付…';
+      setTimeout(function () {
+        proSave({ plan: id, via: 'pay', way: way, since: Date.now() });
+        openModal('开通成功',
+          '<div class="pro-done"><div class="ring">✓</div><b>' + pl.title + ' 已经开通</b>' +
+          '<p>' + (id === 'life' ? '以后所有版本都在这份订阅里，不会再收一次钱。' : '有效期内同步、导出、模板都是最高档。') +
+          '<br>右上角的 PRO 徽章会一直亮着。</p></div>' +
+          '<div class="row-btns" style="justify-content:center"><button class="ghost-btn primary" id="okBtn">好</button></div>');
+        $('#okBtn').onclick = function () { closeModal(); };
+        UI.toast(pl.title + ' 已开通', 2600);
+      }, 900);
+    };
+  };
+
+  UI.openCodeRedeem = function () {
+    const st = proLoad();
+    openModal('兑换码',
+      '<p class="hint" style="margin-top:0">兑换码区分大小写以外的空格，粘贴进去就行。' +
+      (st.plan ? '<br>当前已经是 ' + (PLAN_NAME[st.plan] || 'Pro') + '，再兑换会覆盖成新的档位。' : '') + '</p>' +
+      '<div class="code-box"><input id="codeInput" placeholder="INKBOARD-XXXX-XXXX-XXXX" spellcheck="false" />' +
+      '<button class="ghost-btn primary" id="codeGo">激活</button></div>' +
+      '<p class="hint" id="codeMsg" style="min-height:16px"></p>');
+    const go = function () {
+      const v = String(($('#codeInput') || {}).value || '').trim().toUpperCase();
+      if (!v) { $('#codeMsg').textContent = '先把兑换码填进来'; return; }
+      if (sha256Hex(v) === LIFE_SHA) {
+        proSave({ plan: 'life', via: 'code', since: Date.now() });
+        openModal('兑换成功',
+          '<div class="pro-done"><div class="ring">✓</div><b>终身 Pro 已激活</b>' +
+          '<p>这个码对应你这一份终身授权，别外传。' +
+          '<br>以后换了机器，重新输入同一个码就能再激活。</p></div>' +
+          '<div class="row-btns" style="justify-content:center"><button class="ghost-btn primary" id="okBtn2">好</button></div>');
+        $('#okBtn2').onclick = function () { closeModal(); };
+        UI.toast('终身 Pro 已激活', 3000);
+        return;
+      }
+      $('#codeMsg').textContent = '这个兑换码不存在，或者已经被别处用掉了';
+    };
+    $('#codeGo').onclick = go;
+    $('#codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    setTimeout(function () { const i = $('#codeInput'); if (i) i.focus(); }, 60);
+  };
+
+  /* ---------------- 专注计时 ---------------- */
+  const FOCUS_KEY = 'inkboard.focus';
+  const focus = { min: 25, total: 25 * 60, left: 25 * 60, running: false, active: false, timer: null };
+
+  function dayKey(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function focusLoad() {
+    let st = null;
+    try { st = JSON.parse(localStorage.getItem(FOCUS_KEY) || 'null'); } catch (_) { st = null; }
+    if (!st || st.day !== dayKey()) st = { day: dayKey(), minutes: 0, rounds: 0 };
+    return st;
+  }
+  function focusSave(st) {
+    try { localStorage.setItem(FOCUS_KEY, JSON.stringify(st)); } catch (_) { }
+    renderFocusStat();
+  }
+  function renderFocusStat() {
+    const el = $('#focusStat');
+    if (!el) return;
+    const st = focusLoad();
+    el.textContent = st.minutes ? ('今天专注 ' + st.minutes + ' 分钟 · ' + st.rounds + ' 轮') : '今天还没开始，专注时长会记在这里';
+  }
+  function fmtTime(sec) {
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2);
+  }
+  function focusRender() {
+    const pill = $('#focusPill');
+    if (!pill) return;
+    const on = focus.active && focus.left > 0;
+    pill.hidden = !on;
+    pill.classList.toggle('paused', !focus.running);
+    const t = $('#focusTime');
+    if (t) t.textContent = fmtTime(focus.left);
+    const s = $('#focusState');
+    if (s) s.textContent = focus.running ? '专注中' : '已暂停';
+    const ring = $('#fpRing');
+    if (ring) ring.style.setProperty('--p', (100 - (focus.left / focus.total) * 100).toFixed(1) + '%');
+    const go = $('#btnFocusGo');
+    if (go) go.textContent = focus.running ? '暂停' : (focus.left < focus.total && focus.left > 0 ? '继续' : '开始专注');
+  }
+  function focusTick() {
+    if (!focus.running) return;
+    focus.left -= 1;
+    if (focus.left <= 0) { focus.left = 0; focusFinish(); }
+    focusRender();
+  }
+  function focusStart() {
+    if (focus.running) { focus.running = false; clearInterval(focus.timer); focus.timer = null; UI.toast('先停一下，回来接着计时', 1800); focusRender(); return; }
+    if (focus.left <= 0) focus.left = focus.total;
+    focus.running = true;
+    focus.active = true;
+    clearInterval(focus.timer);
+    focus.timer = setInterval(focusTick, 1000);
+    focusRender();
+    UI.toast('开始专注 ' + focus.min + ' 分钟 · 这段时间别碰手机', 2600);
+  }
+  function focusReset() {
+    focus.running = false;
+    focus.active = false;
+    clearInterval(focus.timer);
+    focus.timer = null;
+    focus.left = focus.total;
+    focusRender();
+  }
+  function chime() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ac = new AC();
+      [880, 1108.73, 1318.51].forEach(function (hz, i) {
+        const o = ac.createOscillator(), g = ac.createGain();
+        const at = ac.currentTime + i * 0.17;
+        o.type = 'sine';
+        o.frequency.value = hz;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.16, at + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.42);
+        o.connect(g); g.connect(ac.destination);
+        o.start(at); o.stop(at + 0.46);
+      });
+      setTimeout(function () { try { ac.close(); } catch (_) { } }, 1600);
+    } catch (_) { }
+  }
+  function focusFinish() {
+    focus.running = false;
+    focus.active = false;
+    clearInterval(focus.timer);
+    focus.timer = null;
+    const st = focusLoad();
+    st.minutes += focus.min;
+    st.rounds += 1;
+    focusSave(st);
+    chime();
+    UI.toast('专注完成：' + focus.min + ' 分钟。起来走两步，喝水', 4200);
+    focus.left = focus.total;
+    focusRender();
+  }
+  UI._focus = focus;
+
+  /* ---------------- 图章 ---------------- */
+  const STAMPS = ['✓', '✎', '！', '？', '①', '②', '③', '💡', '🔥', '❤', '📌', '🎯',
+    '✅', '❌', '🔖', '📚', '🧠', '⏱', '🎵', '⭐', '✂', '☑', '★', '☆'];
+
+  function stampImage(ch) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, 128, 128);
+    c.font = '96px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui,sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#20242C';
+    c.fillText(ch, 64, 68);
+    return cv.toDataURL('image/png');
+  }
+  function insertStamp(ch) {
+    if (!IB.shapes || !IB.shapes.addImage) return;
+    const R = IB.render;
+    const pt = R.screenToDoc(R.cssW / 2, R.cssH / 2);
+    IB.shapes.addImage(IB.doc.pageIndex, pt.x, pt.y, stampImage(ch), 120, 120);
+    UI.toast('盖章了，拖着就能挪位置', 1800);
+  }
+  UI._insertStamp = insertStamp;
+
+  function initStamps() {
+    const box = $('#stampGrid');
+    if (!box) return;
+    box.innerHTML = '';
+    STAMPS.forEach(function (ch) {
+      const b = document.createElement('button');
+      b.className = 'stamp';
+      b.textContent = ch;
+      b.title = '盖一个「' + ch + '」';
+      b.addEventListener('click', function () { insertStamp(ch); });
+      box.appendChild(b);
+    });
+  }
+
+  /* ---------------- 我的颜色 ---------------- */
+  const COLORS_KEY = 'inkboard.colors';
+  function colorsLoad() {
+    try { const a = JSON.parse(localStorage.getItem(COLORS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+  }
+  function colorsSave(a) {
+    try { localStorage.setItem(COLORS_KEY, JSON.stringify(a.slice(0, 18))); } catch (_) { }
+  }
+  function currentColor() {
+    return paletteFor(IB.tools.effectiveTool());
+  }
+  function renderMyColors() {
+    const box = $('#myColors');
+    if (!box) return;
+    const arr = colorsLoad();
+    box.innerHTML = '';
+    const cur = String(currentColor() || '').toUpperCase();
+    arr.forEach(function (c) {
+      const b = document.createElement('button');
+      b.className = 'my-color' + (String(c).toUpperCase() === cur ? ' on' : '');
+      b.style.background = c;
+      b.title = c + '（右键删除）';
+      b.addEventListener('click', function () { setColor(c); renderMyColors(); });
+      b.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+        colorsSave(colorsLoad().filter(function (x) { return x !== c; }));
+        renderMyColors();
+        UI.toast('删掉了这个颜色', 1500);
+      });
+      box.appendChild(b);
+    });
+    const hint = $('#myColorsHint');
+    if (hint) hint.style.display = arr.length ? 'none' : '';
+  }
+  function addMyColor() {
+    const c = String(currentColor() || '').trim();
+    if (!c) return;
+    const arr = colorsLoad();
+    if (arr.some(function (x) { return String(x).toUpperCase() === c.toUpperCase(); })) {
+      UI.toast('这个颜色已经在里面了', 1600);
+      return;
+    }
+    arr.unshift(c);
+    colorsSave(arr);
+    renderMyColors();
+    UI.toast('收好了：' + c, 1600);
+  }
+  UI._addMyColor = addMyColor;
+
+  function initProUI() {
+    if ($('#btnProOpen')) $('#btnProOpen').addEventListener('click', function () { UI.openProCenter(); });
+    if ($('#btnProCode')) $('#btnProCode').addEventListener('click', function () { UI.openCodeRedeem(); });
+    if ($('#btnSaveColor')) $('#btnSaveColor').addEventListener('click', addMyColor);
+    if ($('#btnFocusGo')) $('#btnFocusGo').addEventListener('click', focusStart);
+    if ($('#btnFocusReset')) $('#btnFocusReset').addEventListener('click', focusReset);
+    if ($('#focusLen')) {
+      $('#focusLen').addEventListener('click', function (e) {
+        const b = e.target.closest('button');
+        if (!b) return;
+        $$('#focusLen button').forEach(function (x) { x.classList.toggle('active', x === b); });
+        focus.min = Number(b.dataset.min) || 25;
+        focus.total = focus.min * 60;
+        focusReset();
+      });
+    }
+    if ($('#focusPill')) $('#focusPill').addEventListener('click', function () { focusStart(); });
+    /* 换颜色 / 换笔之后，把「我的颜色」里那颗选中态刷新一下 */
+    const oldSetColor = setColor;
+    void oldSetColor;
+    document.addEventListener('click', function (e) {
+      if (e.target.closest && (e.target.closest('#swatches') || e.target.closest('#myColors'))) renderMyColors();
+    }, true);
+    UI.syncPro();
+    initStamps();
+    renderMyColors();
+    renderFocusStat();
+    focusRender();
+  }
+  UI.initPro = initProUI;
+
   initUpdateUI();
+  initProUI();
 
 })(window.IB);

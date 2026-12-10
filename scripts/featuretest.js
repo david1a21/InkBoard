@@ -1475,6 +1475,67 @@ IB.__ft.stepV13 = async function () {
 
     IB.ui.setLayout('classic');
 
+    /* 会员中心：三档套餐、收银台、PRO 徽章 */
+    (function () {
+      const badge = document.getElementById('proBadge');
+      ok2('免费状态不显示 PRO 徽章', !!badge && badge.hidden === true, badge && badge.hidden);
+      IB.ui.openProCenter();
+      const cards = document.querySelectorAll('#modalBody .plan-card');
+      const names = Array.prototype.map.call(cards, function (b) { return b.dataset.plan; });
+      ok2('会员中心摆出三档订阅', cards.length === 3 && names.join(',') === 'month,year,life', names.join(','));
+      ok2('三档价格分别写着 18 / 128 / 398',
+        (document.getElementById('modalBody').innerText || '').indexOf('¥18') > 0 &&
+        (document.getElementById('modalBody').innerText || '').indexOf('¥128') > 0 &&
+        (document.getElementById('modalBody').innerText || '').indexOf('¥398') > 0);
+      document.querySelector('#modalBody [data-plan="year"]').click();
+      const payBtn = document.getElementById('payGo');
+      ok2('点套餐会走收银台，金额对得上', !!payBtn && /¥128/.test(payBtn.textContent), payBtn && payBtn.textContent);
+      ok2('收银台给三种支付方式', document.querySelectorAll('#payWays .pay-way').length === 3);
+      document.getElementById('modalClose').click();
+      IB.ui.setPro && IB.ui.setPro(null);
+    })();
+
+    /* 会员：付款流程与兑换码（hash 校验不泄漏原文） */
+    (function () {
+      const before = IB.ui._sha256('abc');
+      ok2('内置 SHA-256 跟标准答案一致',
+        before === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', before);
+      IB.ui.openCodeRedeem();
+      document.getElementById('codeInput').value = 'INKBOARD-NOT-A-REAL-CODE';
+      document.getElementById('codeGo').click();
+      ok2('乱填的兑换码会被拒',
+        /不存在|用掉/.test(document.getElementById('codeMsg').textContent),
+        document.getElementById('codeMsg').textContent);
+      ok2('没激活成功就还是免费版', document.getElementById('proPlanName').textContent === '免费版');
+      document.getElementById('modalClose').click();
+    })();
+
+    /* 图章与我的颜色 */
+    (function () {
+      const n0 = (IB.doc.doc.pages[IB.doc.pageIndex].shapes || []).length;
+      IB.ui._insertStamp('★');
+      const sh = (IB.doc.doc.pages[IB.doc.pageIndex].shapes || []);
+      ok2('点图章会在当前页放一个图形对象',
+        sh.length === n0 + 1 && sh[sh.length - 1].kind === 'image' && /^data:image\/png/.test(sh[sh.length - 1].src || ''),
+        sh.length - n0);
+      const c0 = document.querySelectorAll('#myColors .my-color').length;
+      IB.ui._addMyColor();
+      ok2('「我的颜色」能把当前颜色存下来', document.querySelectorAll('#myColors .my-color').length === c0 + 1);
+    })();
+
+    /* 专注计时：开始后浮出计时胶囊，暂停后不消失 */
+    (function () {
+      const pill = document.getElementById('focusPill');
+      ok2('没开始专注时不占屏幕', !!pill && pill.hidden === true, pill && pill.hidden);
+      document.getElementById('btnFocusGo').click();
+      ok2('开始专注后浮出计时胶囊', pill.hidden === false && /^\d\d:\d\d$/.test(document.getElementById('focusTime').textContent),
+        document.getElementById('focusTime').textContent);
+      document.getElementById('btnFocusGo').click();
+      ok2('暂停后胶囊留在原地等人回来', pill.hidden === false && pill.classList.contains('paused'));
+      document.getElementById('btnFocusReset').click();
+      ok2('归零后胶囊收起来', pill.hidden === true);
+    })();
+
     IB.tools.setTool('pen');
   } catch (e) {
     V.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));
