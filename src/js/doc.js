@@ -39,7 +39,8 @@ window.IB = window.IB || {};
     bgColor: '#1B1713',       // 画布底色（纸张之外的那圈背景），可自定义
     inkFlavor: 0,             // 笔锋强度 0 = 关（宽度只听压感）/ 0.45 轻 / 1 标准
     feelPreset: 'normal',     // precise | normal | smooth —— 一键手感
-    touchDrawing: true        // 关掉触控手势时，手指也不落笔（防掌托）
+    touchDrawing: true,       // 关掉触控手势时，手指也不落笔（防掌托）
+    flow: 'paged'             // paged = 一页一张纸 / tile = 一页一条可以一直往右写的长卷
   };
 
   const D = (IB.doc = {
@@ -212,6 +213,7 @@ window.IB = window.IB || {};
         textOut[lid] = p.texts[lid].map(IB.text.clean);
       });
       const out = { id: p.id, w: p.w, h: p.h, template: p.template, bg: p.bg || null, ink: inkOut, texts: textOut };
+      if (p.tileW) out.tileW = Math.round(p.tileW);
       if (p.tapes && p.tapes.length) {
         out.tapes = p.tapes.map(function (t) {
           return { id: t.id, x: Math.round(t.x * 10) / 10, y: Math.round(t.y * 10) / 10, w: Math.round(t.w * 10) / 10, h: Math.round(t.h * 10) / 10, hidden: t.hidden ? 1 : 0 };
@@ -283,7 +285,8 @@ window.IB = window.IB || {};
         }),
         shapes: (p.shapes || []).map(IB.shapes.fromCleanShape),
         minds: (p.minds || []).map(IB.shapes.fromCleanMind),
-        bookmark: !!p.bookmark
+        bookmark: !!p.bookmark,
+        tileW: p.tileW || 0
       };
       Object.keys(p.ink || {}).forEach(function (lid) {
         page.ink[lid] = (p.ink[lid] || []).map(ink.fromClean);
@@ -316,7 +319,7 @@ window.IB = window.IB || {};
   }
 
   function newPage(d) {
-    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {}, texts: {}, tapes: [], shapes: [], minds: [], bookmark: false };
+    const page = { id: U.uid('pg'), title: '', w: d.paper.w, h: d.paper.h, template: d.paper.template || 'blank', bg: null, ink: {}, texts: {}, tapes: [], shapes: [], minds: [], bookmark: false, tileW: 0 };
     d.layers.forEach(function (l) { page.ink[l.id] = []; page.texts[l.id] = []; });
     return page;
   }
@@ -588,6 +591,70 @@ window.IB = window.IB || {};
     D.touch();
     emit('change', { reason: 'page-add' });
     return p;
+  };
+
+  /* ---------------- 平铺模式（一页一条长卷） ----------------
+     分页模式下每页就是一张纸，写满了只能翻页；
+     平铺模式下每页的纸可以一直往右延伸，一整章就在同一条纸上写完，
+     导出时再按纸宽自动切回一页一页。 */
+  D.isTile = function () {
+    return !!(D.doc && D.doc.settings && D.doc.settings.flow === 'tile');
+  };
+
+  /* 这一页的纸有多宽：分页模式下就是纸宽，平铺模式下是长卷的当前长度 */
+  D.pageWidth = function (page) {
+    if (!page) return 0;
+    if (D.isTile() && page.tileW > page.w) return page.tileW;
+    return page.w;
+  };
+
+  D.setFlow = function (mode) {
+    const d = D.doc;
+    if (!d) return;
+    const before = d.settings.flow || 'paged';
+    const after = mode === 'tile' ? 'tile' : 'paged';
+    if (before === after) return;
+    const seeds = [];
+    const apply = function () {
+      d.settings.flow = after;
+      if (after === 'tile') {
+        // 每条长卷先给三页纸的长度，写到边上会自动再长
+        for (let i = 0; i < d.pages.length; i++) {
+          const p = d.pages[i];
+          if (!p.tileW || p.tileW < p.w) { seeds[i] = p.tileW; p.tileW = p.w * 3; }
+        }
+      }
+      D.touch();
+      emit('pages');
+      emit('invalidate');
+      emit('change', { reason: 'flow' });
+    };
+    const revert = function () {
+      d.settings.flow = before;
+      for (let i = 0; i < seeds.length; i++) if (seeds[i] != null) d.pages[i].tileW = seeds[i];
+      D.touch();
+      emit('pages');
+      emit('invalidate');
+      emit('change', { reason: 'flow' });
+    };
+    apply();
+    D.history.push({ label: after === 'tile' ? '切到平铺模式' : '切回分页模式', undo: revert, redo: apply });
+  };
+
+  /* 写到边上就自动再接一页纸那么长。这一步不记撤销：
+     它不改变任何内容，只是把纸变长，记进去只会让 ⌘Z 变得难用。 */
+  D.growTile = function (idx, needW) {
+    const page = D.doc && D.doc.pages[idx];
+    if (!page || !D.isTile()) return false;
+    const cur = page.tileW || page.w;
+    if (!needW || needW <= cur - page.w * 0.5) return false;
+    const next = cur + page.w;
+    page.tileW = next;
+    D.touch();
+    emit('pages');
+    emit('invalidate');
+    emit('change', { reason: 'tile-grow' });
+    return true;
   };
 
   /* 复制一页：连笔迹、文字、图形、导图一起搬（新 id，互不牵连） */

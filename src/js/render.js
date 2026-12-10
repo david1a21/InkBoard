@@ -92,7 +92,7 @@ window.IB = window.IB || {};
     let y = 0;
     for (let i = 0; i < doc.pages.length; i++) {
       const p = doc.pages[i];
-      out.push({ page: p, x: 0, y: y, w: p.w, h: p.h, index: i });
+      out.push({ page: p, x: 0, y: y, w: IB.doc.pageWidth(p), h: p.h, index: i });
       y += p.h + R.gap;
     }
     R.pageRects = out;
@@ -186,9 +186,15 @@ window.IB = window.IB || {};
     const m = margin == null ? 0.9 : margin;
     const g = R.gutterTop || 0;
     const availH = Math.max(120, R.cssH - g);
-    const s = U.clamp(Math.min((R.cssW * m) / r.w, (availH * m) / r.h), R.minScale, R.maxScale);
+    /* 平铺模式下整条长卷可能有十几屏宽，"适应页面"只按一屏来算，
+       否则一按就把字缩成一条线 */
+    const tile = IB.doc.isTile && IB.doc.isTile();
+    const w = tile ? r.page.w : r.w;
+    const s = U.clamp(Math.min((R.cssW * m) / w, (availH * m) / r.h), R.minScale, R.maxScale);
     R.view.scale = s;
-    R.view.x = (R.cssW - r.w * s) / 2;
+    /* 平铺时纸是横着无限长的：靠"居中"会把纸的左端推到屏幕中间、右边一大片空荡，
+       看着像从外面飘进来一张纸。改成把纸的左端贴在视口左边，往右一直延伸出去。 */
+    R.view.x = tile ? Math.round(R.cssW * 0.04) : (R.cssW - r.w * s) / 2;
     R.view.y = g + (availH - r.h * s) / 2 - r.y * s;
     R.invalidate(); R.invalidateLive();
     IB.doc.emit('view');
@@ -199,7 +205,9 @@ window.IB = window.IB || {};
     const r = rects[idx];
     if (!r) return;
     const s = R.view.scale;
-    R.view.x = (R.cssW - r.w * s) / 2;
+    const tile = IB.doc.isTile && IB.doc.isTile();
+    const w = tile ? r.page.w : r.w;
+    R.view.x = tile ? Math.round(R.cssW * 0.04) : (R.cssW - w * s) / 2;
     R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
     R.invalidate(); R.invalidateLive();
     IB.doc.emit('view');
@@ -538,11 +546,12 @@ window.IB = window.IB || {};
     let pages = '';
     for (let i = 0; i < d.pages.length; i++) {
       const pg = d.pages[i];
-      pages += (pg.template || '') + (pg.bg && pg.bg.src ? '1' : '0') + '|';
+      pages += (pg.template || '') + (pg.bg && pg.bg.src ? '1' : '0') + (pg.tileW || 0) + '|';
     }
     return [base.width, base.height, R.view.scale, R.view.x, R.view.y,
       (d.settings && d.settings.bgColor) || '', p.color, p.template,
-      p.spacing, p.lineColor, p.margin, p.showMargin, pages].join('~');
+      p.spacing, p.lineColor, p.margin, p.showMargin, pages,
+      (d.settings && d.settings.flow) || 'paged'].join('~');
   }
 
   /* 噪点贴图：只生成一次，之后作为 pattern 平铺。
@@ -984,6 +993,76 @@ window.IB = window.IB || {};
     return c;
   };
 
+  /* 只渲染纸上的一段（平铺模式导出时按纸宽切片用）。
+     模板线始终按"整条长卷"的尺度铺，所以相邻两页切出来的行线能接得上。 */
+  R.renderRegionCanvas = function (idx, x0, w, scale) {
+    const doc = IB.doc.doc;
+    const page = doc.pages[idx];
+    const s = scale || 2;
+    const full = IB.doc.pageWidth(page);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * s));
+    c.height = Math.max(1, Math.round(page.h * s));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = doc.paper.color || '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(s, 0, 0, s, -x0 * s, 0);
+    if (page.bg && page.bg.src) {
+      const img = getImage(page.bg.src);
+      if (img.complete && x0 < page.w) ctx.drawImage(img, 0, 0, page.w, page.h);
+    }
+    drawTemplate(ctx, page, { x: 0, y: 0, w: full, h: page.h, page: page });
+    if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);
+    for (let li = 0; li < doc.layers.length; li++) {
+      const layer = doc.layers[li];
+      if (!layer.visible) continue;
+      const sc = document.createElement('canvas');
+      sc.width = c.width; sc.height = c.height;
+      const sx = sc.getContext('2d');
+      sx.setTransform(s, 0, 0, s, -x0 * s, 0);
+      const arr = page.ink[layer.id] || [];
+      for (let i = 0; i < arr.length; i++) ink.draw(sx, arr[i]);
+      const txArr = (page.texts || {})[layer.id] || [];
+      for (let i = 0; i < txArr.length; i++) if (txArr[i] && txArr[i].text) IB.text.draw(sx, txArr[i]);
+      ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
+      ctx.drawImage(sc, 0, 0, w, page.h);
+      ctx.globalAlpha = 1;
+    }
+    return c;
+  };
+
+  /* 一条长卷上"内容写到哪儿了"——导出时按这个决定要切几张，不导出整片空白 */
+  R.contentRight = function (page) {
+    let r = page.w * 0.6;
+    const inkMap = page.ink || {};
+    Object.keys(inkMap).forEach(function (lid) {
+      (inkMap[lid] || []).forEach(function (st) {
+        if (st.bbox) { r = Math.max(r, st.bbox.x + st.bbox.w); return; }
+        // 还没算包围盒的笔迹（刚导入/刚写完的）就按点逐个看，别漏掉最右边那一笔
+        const pts = st.points || [];
+        for (let i = 0; i < pts.length; i++) if (pts[i].x > r) r = pts[i].x;
+      });
+    });
+    const txMap = page.texts || {};
+    Object.keys(txMap).forEach(function (lid) {
+      (txMap[lid] || []).forEach(function (t) {
+        if (t && t.text) r = Math.max(r, (t.x || 0) + (t.w || 0));
+      });
+    });
+    (page.shapes || []).forEach(function (sh) {
+      if (sh.w != null && sh.x != null) r = Math.max(r, sh.x + sh.w);
+      if (sh.cx != null && sh.w != null) r = Math.max(r, sh.cx + sh.w / 2);
+    });
+    (page.minds || []).forEach(function (md) {
+      (md.nodes || []).forEach(function (n) {
+        const bx = (md.x || 0) + (n.x || 0) + (n.w || 0);
+        if (bx > r) r = bx;
+      });
+    });
+    (page.tapes || []).forEach(function (t) { r = Math.max(r, (t.x || 0) + (t.w || 0)); });
+    return r;
+  };
+
   /* 缩略图专用：复用两块离屏 canvas，不再每页每层都新建一个
      （原来 renderPageCanvas 里每个图层都 document.createElement('canvas')，
        60 页 × 2~3 层就是一百多个画布，GC 压力全堆在滚动列表的时候）。
@@ -1053,6 +1132,20 @@ window.IB = window.IB || {};
 
   /* 导出当前页为 PNG dataURL（给定缩放） */
   R.exportPagePNG = function (idx, scale) {
-    return R.renderPageCanvas(idx, scale).toDataURL('image/png');
+    const page = IB.doc.doc.pages[idx];
+    const s = scale || 2;
+    /* 平铺模式下"当前页"就是一条长卷：PNG 直接导整条（不是只导首段），
+       但设备像素数得压一下，几万像素宽的画布会把内存吃光 */
+    if (page && IB.doc.isTile && IB.doc.isTile()) {
+      const full = IB.doc.pageWidth(page);
+      if (full > page.w + 1) {
+        const right = Math.max(page.w, Math.min(full, R.contentRight(page) + 60));
+        let sc = s;
+        const MAXPX = 9000;
+        if (right * sc > MAXPX) sc = MAXPX / right;
+        return R.renderRegionCanvas(idx, 0, right, sc).toDataURL('image/png');
+      }
+    }
+    return R.renderPageCanvas(idx, s).toDataURL('image/png');
   };
 })(window.IB);

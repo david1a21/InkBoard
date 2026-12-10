@@ -717,6 +717,15 @@ window.IB = window.IB || {};
     const pageIdx = IB.doc.pageIndex;
     const layerId = IB.doc.activeLayerId;
     IB.doc.addStrokes(pageIdx, layerId, strokes, { incremental: true });
+    /* 平铺模式：写到纸的右端就自动再接一张，纸永远不会"用完" */
+    if (IB.doc.isTile && IB.doc.isTile()) {
+      let mx = 0;
+      for (let i = 0; i < strokes.length; i++) {
+        const bb = strokes[i].bbox;
+        if (bb && bb.x + bb.w > mx) mx = bb.x + bb.w;
+      }
+      if (mx) IB.doc.growTile(pageIdx, mx + 80);
+    }
     const drawn = IB.render.afterStrokeCommit(pageIdx, layerId, strokes);
     if (drawn === false && IB.render.holdLiveForBase) IB.render.holdLiveForBase();
     IB.render.invalidateLive();
@@ -1239,6 +1248,10 @@ window.IB = window.IB || {};
       const factor = U.clamp(Math.exp(-e.deltaY * 0.012), 0.62, 1.7);
       IB.render.zoomAt(px, py, factor);
     } else if (e.shiftKey) {
+      IB.render.panBy(-e.deltaY, 0);
+    } else if (IB.doc.isTile && IB.doc.isTile() && Math.abs(e.deltaX) < Math.abs(e.deltaY) * 0.5) {
+      /* 平铺模式下纸是横着长的：鼠标滚轮那点纵向滚动在这儿没用，
+         直接换成横向——滚轮往下一格，纸就往右走一屏 */
       IB.render.panBy(-e.deltaY, 0);
     } else {
       IB.render.panBy(-e.deltaX, -e.deltaY);

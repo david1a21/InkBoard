@@ -1265,6 +1265,44 @@ IB.__ft.stepV13 = async function () {
 
     IB.ui.setLayout('classic');
 
+    /* 1.10：平铺模式——一页是一条可以一直往右写的长卷 */
+    IB.ui.setLayout('xo');
+    while (IB.doc.doc.pages.length > 1) IB.doc.removePage(IB.doc.doc.pages.length - 1);
+    IB.ui.goPage(0);
+    IB.doc.history.clear();
+    const tw0 = IB.doc.doc.pages[0].w;
+    IB.doc.setFlow('tile');
+    ok2('切到平铺模式', IB.doc.isTile() === true, IB.doc.doc.settings.flow);
+    ok2('长卷先铺三张纸那么长', IB.doc.pageWidth(IB.doc.doc.pages[0]) === tw0 * 3, IB.doc.pageWidth(IB.doc.doc.pages[0]));
+    ok2('画布按长卷的真实宽度排版', IB.render.layout()[0].w === tw0 * 3, IB.render.layout()[0].w);
+
+    const lidT = IB.doc.doc.layers[0].id;
+    IB.doc.addStrokes(0, lidT, [{
+      id: 'st-far', color: '#20242C', size: 3, brush: 'pen',
+      points: [{ x: tw0 * 3.6, y: 300, p: 0.6 }, { x: tw0 * 3.7, y: 320, p: 0.6 }]
+    }]);
+    IB.doc.growTile(0, tw0 * 3.7 + 80);
+    ok2('写到边上会自动再接一张纸', IB.doc.pageWidth(IB.doc.doc.pages[0]) === tw0 * 4, IB.doc.pageWidth(IB.doc.doc.pages[0]));
+
+    const segs = IB.exporter.segmentsOf(0);
+    ok2('导出时按纸宽切成多张', segs.length === 4, segs.length);
+    ok2('每段都给足一整张纸宽', segs.every(function (g) { return g.w === tw0; }), segs.map(function (g) { return Math.round(g.w); }));
+    ok2('相邻两段首尾相接', segs[1].x0 === segs[0].w, [segs[0].x0, segs[0].w, segs[1].x0]);
+
+    const region = IB.render.renderRegionCanvas(0, tw0, tw0 / 2, 1);
+    ok2('切片渲染只画那一段', region.width === Math.round(tw0 / 2) && region.height === IB.doc.doc.pages[0].h,
+      [region.width, region.height]);
+
+    IB.doc.history.clear();
+    IB.doc.setFlow('paged');
+    ok2('切回分页模式长卷收起', IB.doc.isTile() === false && IB.render.layout()[0].w === tw0,
+      [IB.doc.doc.settings.flow, IB.render.layout()[0].w]);
+    IB.doc.history.undo();
+    ok2('切换平铺可以撤销', IB.doc.isTile() === true, IB.doc.doc.settings.flow);
+    IB.doc.setFlow('paged');
+    IB.doc.history.clear();
+    IB.ui.setLayout('classic');
+
     IB.tools.setTool('pen');
   } catch (e) {
     V.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack : e));

@@ -1075,6 +1075,21 @@ window.IB = window.IB || {};
         IB.doc.setPaper({ showMargin: e.target.checked }, e.target.checked ? '显示页边线' : '隐藏页边线');
       });
     }
+    /* 平铺模式：一页变一条长卷，纸往右无限延伸，导出时按纸宽切回一页一页 */
+    const tile = $('#tileToggle');
+    if (tile) {
+      tile.addEventListener('change', function (e) {
+        const on = !!e.target.checked;
+        IB.doc.setFlow(on ? 'tile' : 'paged');
+        IB.ui.renderPages();
+        IB.render.fitPage(IB.doc.pageIndex);
+        if (on) {
+          UI.toast('平铺模式：这一页现在是一条长卷，往右写就行，写到边上会自动再接一张', 4200);
+        } else {
+          UI.toast('已切回分页模式，长卷按纸宽折回一页一页', 3600);
+        }
+      });
+    }
 
     $('#curveSlider').addEventListener('input', function (e) {
       IB.doc.doc.settings.pressureCurve = parseFloat(e.target.value);
@@ -1199,6 +1214,8 @@ window.IB = window.IB || {};
     if (sp) sp.value = p.spacing || 46;
     if (sv) sv.textContent = p.spacing || 46;
     if (mg) mg.checked = !!p.showMargin;
+    const tt = $('#tileToggle');
+    if (tt) tt.checked = !!(IB.doc.isTile && IB.doc.isTile());
   };
 
   UI.syncSettings = function () {
@@ -2248,9 +2265,17 @@ window.IB = window.IB || {};
   /* ---------------- 导出 ---------------- */
   function showExport() {
     const doc = IB.doc.doc;
-    const pageName = doc.pages[IB.doc.pageIndex].title || ('第 ' + (IB.doc.pageIndex + 1) + ' 页');
+    const cur = doc.pages[IB.doc.pageIndex];
+    const pageName = cur.title || ('第 ' + (IB.doc.pageIndex + 1) + ' 页');
+    let tileNote = '';
+    if (IB.doc.isTile() && IB.doc.pageWidth(cur) > cur.w + 1) {
+      const segs = IB.exporter.segmentsOf(IB.doc.pageIndex).length;
+      tileNote = '<p class="hint" style="margin-top:-4px">当前这一页是<b>长卷</b>（约 ' +
+        (Math.round(IB.doc.pageWidth(cur) / cur.w * 10) / 10) + ' 张纸长）。导出 PDF 时会按纸宽自动切成 ' +
+        segs + ' 张，PNG 则导成一整条长图。</p>';
+    }
     openModal('导出', 
-      '<p class="hint">当前笔记本「' + escapeHtml(doc.title) + '」共 ' + doc.pages.length + ' 页。PDF 会把笔迹按 2 倍分辨率栅格化，任何设备都能打开。</p>' +
+      '<p class="hint">当前笔记本「' + escapeHtml(doc.title) + '」共 ' + doc.pages.length + ' 页。PDF 会把笔迹按 2 倍分辨率栅格化，任何设备都能打开。</p>' + tileNote +
       '<div class="export-grid">' +
       '<button class="export-card" data-x="png-one"><b>PNG · 当前页</b><small>' + escapeHtml(pageName) + '</small></button>' +
       '<button class="export-card" data-x="png-all"><b>PNG · 全部页</b><small>选一个文件夹，逐页写出</small></button>' +
@@ -2281,17 +2306,26 @@ window.IB = window.IB || {};
       }
       const dir = await IB.storage.chooseDir();
       if (!dir || dir.canceled) { UI.toast('已取消'); return; }
-      const prog = UI.progress('导出 PNG', indices.length + ' 页 · 逐页写出');
+      /* 平铺（长卷）的一页可能是好几屏宽。整条塞进一张 PNG 会被压成一条细带，
+         所以这里按"段"导出：分页笔记每页一张，长卷按纸宽切成若干张连续的图。 */
+      const segs = IB.exporter.planSegments(indices);
+      const perPage = {};
+      segs.forEach(function (g) { perPage[g.idx] = (perPage[g.idx] || 0) + 1; });
+      const prog = UI.progress('导出 PNG', segs.length + ' 张 · 逐张写出');
       let done = 0;
+      const segNo = {};
       try {
-        for (let i = 0; i < indices.length; i++) {
-          const idx = indices[i];
-          const cv = IB.render.renderPageCanvas(idx, 2);
+        for (let i = 0; i < segs.length; i++) {
+          const seg = segs[i];
+          const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, 2);
           const b64 = String(cv.toDataURL('image/png')).split(',')[1] || '';
-          const nm = base + '-' + String(idx + 1).padStart(2, '0') + '.png';
+          segNo[seg.idx] = (segNo[seg.idx] || 0) + 1;
+          let nm = base + '-' + String(seg.idx + 1).padStart(2, '0');
+          if (perPage[seg.idx] > 1) nm += '-' + segNo[seg.idx];
+          nm += '.png';
           await IB.storage.writeInto({ dir: dir.dir, name: nm, b64: b64 });
           done++;
-          prog.set((i + 1) / (indices.length + 0.5), '第 ' + (i + 1) + ' / ' + indices.length + ' 页');
+          prog.set((i + 1) / (segs.length + 0.5), '第 ' + (i + 1) + ' / ' + segs.length + ' 张');
           await UI.tick();
         }
         prog.set(1, '完成');
@@ -2376,8 +2410,9 @@ window.IB = window.IB || {};
     await UI.tick();
     let bytes;
     try {
-      const jpegs = await IB.exporter.renderPageJpegs(indices, { scale: 2, quality: 0.92 }, function (i, n) {
-        prog.set(i / (n + 1) * 0.94, '渲染第 ' + i + ' / ' + n + ' 页');
+      const segs = IB.exporter.planSegments(indices);
+      const jpegs = await IB.exporter.renderSegJpegs(segs, { scale: 2, quality: 0.92 }, function (i, n) {
+        prog.set(i / (n + 1) * 0.94, '渲染第 ' + i + ' / ' + n + ' 段');
       });
       prog.set(0.96, '拼装 PDF…');
       await UI.tick();

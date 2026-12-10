@@ -12,10 +12,57 @@ window.IB = window.IB || {};
 
   /* 文档像素 → PDF 点（pt）。
      普通页按 150dpi 设计（1240px ≈ A4 595pt），PDF 底图页是 pt × 1.6。 */
-  X.pagePoints = function (page) {
+  X.pagePoints = function (page, w) {
     const isPdf = page.bg && page.bg.type === 'pdf';
     const k = isPdf ? 1 / 1.6 : 72 / 150;
-    return { w: Math.round(page.w * k * 100) / 100, h: Math.round(page.h * k * 100) / 100 };
+    const pw = w == null ? page.w : w;
+    return { w: Math.round(pw * k * 100) / 100, h: Math.round(page.h * k * 100) / 100 };
+  };
+
+  /* 一页要切成几段才能导出。
+     分页模式下永远只有一段；平铺模式（一条长卷）按纸宽切，最后一段只切到
+     "内容写到的地方"，免得导出五张只写了一行的白纸。 */
+  X.segmentsOf = function (idx) {
+    const doc = IB.doc.doc;
+    const page = doc && doc.pages[idx];
+    if (!page) return [];
+    const full = IB.doc.pageWidth(page);
+    if (full <= page.w + 1) return [{ idx: idx, x0: 0, w: page.w, h: page.h }];
+    const right = Math.min(full, IB.render.contentRight(page) + 60);
+    const cols = Math.max(1, Math.ceil(right / page.w));
+    const out = [];
+    for (let c = 0; c < cols; c++) {
+      /* 每一段都给足一整张纸宽：内容只写到第 3 张的一小截时，最后那页也还是一整张纸，
+         导出/打印出来尺寸统一，不会出现一条几十像素宽的窄条。 */
+      out.push({ idx: idx, x0: c * page.w, w: page.w, h: page.h });
+    }
+    return out;
+  };
+
+  X.planSegments = function (indices) {
+    const out = [];
+    for (let i = 0; i < indices.length; i++) {
+      const segs = X.segmentsOf(indices[i]);
+      for (let j = 0; j < segs.length; j++) out.push(segs[j]);
+    }
+    return out;
+  };
+
+  function segJpeg(seg, scale, quality) {
+    const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, scale || 2);
+    const dataUrl = cv.toDataURL('image/jpeg', quality == null ? 0.92 : quality);
+    return { b64: dataUrl.split(',')[1] || '', w: cv.width, h: cv.height };
+  }
+
+  X.renderSegJpegs = async function (segs, opts, onStep) {
+    opts = opts || {};
+    const out = [];
+    for (let i = 0; i < segs.length; i++) {
+      out.push(segJpeg(segs[i], opts.scale || 2, opts.quality));
+      if (onStep) onStep(i + 1, segs.length);
+      await new Promise(function (r) { setTimeout(r, 0); });
+    }
+    return out;
   };
 
   /* 一页 → JPEG 字节 */
@@ -57,7 +104,8 @@ window.IB = window.IB || {};
       offset += bytes.length;
     };
 
-    const n = indices.length;
+    const segs = X.planSegments(indices);
+    const n = segs.length;
     const objCount = 2 + n * 3;                     // 1 catalog + 1 pages + 每页 3 个对象
     const objOffset = new Array(objCount + 1).fill(0);
     const beginObj = function (num) { objOffset[num] = offset; push(num + ' 0 obj\n'); };
@@ -75,10 +123,10 @@ window.IB = window.IB || {};
     push('<< /Type /Pages /Count ' + n + ' /Kids [' + kids.join(' ') + '] >>\nendobj\n');
 
     for (let i = 0; i < n; i++) {
-      const idx = indices[i];
-      const page = doc.pages[idx];
-      const pt = X.pagePoints(page);
-      const jpg = (jpegs && jpegs[i]) || pageJpeg(idx, opts.scale || 2, opts.quality);
+      const seg = segs[i];
+      const page = doc.pages[seg.idx];
+      const pt = X.pagePoints(page, seg.w);
+      const jpg = (jpegs && jpegs.length === n && jpegs[i]) || segJpeg(seg, opts.scale || 2, opts.quality);
       const imgNum = 3 + i * 3 + 2;
       const contNum = 3 + i * 3 + 1;
       const pageNum = 3 + i * 3;
