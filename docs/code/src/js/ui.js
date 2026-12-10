@@ -3630,6 +3630,10 @@ window.IB = window.IB || {};
     const el = $('#ctxMenu');
     if (el) { el.hidden = true; el.innerHTML = ''; }
     ctx = null;
+    /* 收起来同样会让舞台重新合成一次，顺手把画布再补一帧 */
+    if (IB.render && IB.render.invalidate) {
+      window.requestAnimationFrame(function () { if (IB.render) IB.render.invalidate(); });
+    }
   }
   UI.closeCtxMenu = closeCtxMenu;
 
@@ -3739,9 +3743,7 @@ window.IB = window.IB || {};
       el.appendChild(ctxItem('插入图片…', '', function () {
         pickImageFile(function (f) { UI.insertImageBlob(f, cx, cy); });
       }));
-      el.appendChild(ctxItem('粘贴', 'Ctrl V', function () {
-        if (!(IB.tools.paste && IB.tools.paste())) UI.toast('剪贴板里没有能粘的东西');
-      }));
+      el.appendChild(ctxItem('粘贴', 'Ctrl V', function () { UI.pasteSmart(cx, cy); }));
       const sp1 = document.createElement('div'); sp1.className = 'ctx-sep'; el.appendChild(sp1);
       el.appendChild(ctxItem('撤销', 'Ctrl Z', function () { IB.doc.history.undo(); }));
       el.appendChild(ctxItem('重做', 'Ctrl Y', function () { IB.doc.history.redo(); }));
@@ -3760,6 +3762,12 @@ window.IB = window.IB || {};
     if (y + h > sr.height - 8) y = Math.max(8, y - h);
     el.style.left = Math.round(x) + 'px';
     el.style.top = Math.round(y) + 'px';
+    /* 菜单是磨砂玻璃层，弹出来的这一下浏览器会重新合成整个舞台；
+       少数显卡驱动在这时候会把画布的可视缓存丢掉——数据还在，屏幕上却白了一片，
+       看起来就像「右键之后刚写的字消失了」。下一帧补一次整屏重绘，把它画回来。 */
+    if (IB.render && IB.render.invalidate) {
+      window.requestAnimationFrame(function () { IB.render.invalidate(); });
+    }
   };
 
   document.addEventListener('pointerdown', function (e) {
@@ -4063,6 +4071,80 @@ window.IB = window.IB || {};
     }
   };
 
+  function blobToDataURL(blob) {
+    return new Promise(function (resolve, reject) {
+      const fr = new FileReader();
+      fr.onerror = reject;
+      fr.onload = function () { resolve(String(fr.result || '')); };
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  /* 从系统剪贴板里捞一张图，按「最可能成功」的顺序挨个试：
+     ① 主进程 clipboard.readImage —— 截图工具、微信、系统截图都走这条
+     ② 浏览器剪贴板 API —— 网页版 / 老安装包没有上面那个通道时用
+     ③ 剪贴板里的纯文本 —— 可能是 data:image 串，或者一条图片网址
+     都拿不到才返回空串。 */
+  async function readClipboardImage() {
+    try {
+      if (window.inkboard && window.inkboard.clipImage) {
+        const u = await window.inkboard.clipImage();
+        if (u) return u;
+      }
+    } catch (_) { }
+    try {
+      if (navigator.clipboard && navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        for (let i = 0; i < items.length; i++) {
+          const types = items[i].types || [];
+          for (let j = 0; j < types.length; j++) {
+            if (/^image\//.test(types[j])) {
+              const blob = await items[i].getType(types[j]);
+              if (blob) return await blobToDataURL(blob);
+            }
+          }
+        }
+      }
+    } catch (_) { }
+    /* ③ 有些来源只把图当成一段文本：「复制图片地址」、dataURL、贴进来的 base64 */
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const txt = String(await navigator.clipboard.readText() || '').trim();
+        if (/^data:image\//i.test(txt)) return txt;
+        if (/^https?:\/\/\S+\.(png|jpe?g|webp|gif|bmp|avif)(\?\S*)?$/i.test(txt)) {
+          const r = await fetch(txt);
+          if (r.ok) {
+            const b = await r.blob();
+            if (/^image\//.test(b.type)) return await blobToDataURL(b);
+          }
+        }
+      }
+    } catch (_) { }
+    return '';
+  }
+  UI.readClipboardImage = readClipboardImage;
+
+  /* 一个「粘贴」按钮该有的全部行为：
+     先贴内部复制的图形/笔迹，没有就看系统剪贴板里有没有图。 */
+  UI.pasteSmart = async function (clientX, clientY) {
+    if (IB.tools && IB.tools.paste && IB.tools.paste()) return true;
+    const url = await readClipboardImage();
+    if (!url) {
+      /* 说得具体一点：从「访达 / 资源管理器」复制的是文件本身，
+         不是位图，读不到很正常——直接拖文件进来最快。 */
+      UI.toast('剪贴板里没读到图片：如果复制的是图片文件，直接把它拖进页面，或右键「插入图片…」');
+      return false;
+    }
+    try {
+      const blob = await (await fetch(url)).blob();
+      const sh = await UI.insertImageBlob(blob, clientX, clientY);
+      return !!sh;
+    } catch (_) {
+      UI.toast('这张图读不出来，换一张试试');
+      return false;
+    }
+  };
+
   function typingNow() {
     const ae = document.activeElement;
     if (!ae) return false;
@@ -4071,20 +4153,48 @@ window.IB = window.IB || {};
   }
 
   document.addEventListener('paste', function (e) {
-    if (typingNow()) return;
     const cd = e.clipboardData;
     if (!cd) return;
     const items = cd.items || [];
+    let imgFile = null;
     for (let i = 0; i < items.length; i++) {
-      if (items[i].kind === 'file' && /^image\//.test(items[i].type)) {
-        const f = items[i].getAsFile();
-        if (f) {
-          e.preventDefault();
-          UI.insertImageBlob(f);
-          return;
-        }
+      if (items[i].kind === 'file' && /^image\//.test(items[i].type)) { imgFile = items[i].getAsFile(); break; }
+    }
+    /* 在标题框里贴图也是「想贴一张图」，别因为焦点在输入框就整条吞掉；
+       文字粘贴照旧交给输入框自己处理。 */
+    const ae = document.activeElement;
+    const inTitle = !!(ae && ae.id === 'docTitle');
+    if (typingNow() && !(imgFile && inTitle)) return;
+
+    if (imgFile) {
+      e.preventDefault();
+      UI.insertImageBlob(imgFile);
+      return;
+    }
+
+    /* 从网页上「复制图片」有时只给 text/html，图片是一段 dataURL */
+    let html = '';
+    try { html = cd.getData('text/html') || ''; } catch (_) { }
+    if (/<img[^>]+src=/i.test(html)) {
+      const m = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+      if (m && /^data:image\//i.test(m[1])) {
+        e.preventDefault();
+        fetch(m[1]).then(function (r) { return r.blob(); })
+          .then(function (b) { UI.insertImageBlob(b); })
+          .catch(function () { UI.toast('这张图读不出来，换一张试试'); });
+        return;
       }
     }
+
+    /* 最后兜底：有的来源（截图工具、微信）什么都不给，直接问系统剪贴板 */
+    if (typingNow()) return;
+    if (e.defaultPrevented) return;
+    readClipboardImage().then(function (url) {
+      if (!url) return;
+      fetch(url).then(function (r) { return r.blob(); })
+        .then(function (b) { UI.insertImageBlob(b); })
+        .catch(function () { });
+    });
   });
 
   let dropHot = false;

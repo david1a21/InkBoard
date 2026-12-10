@@ -3,7 +3,7 @@
  */
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -441,6 +441,53 @@ function registerProtocol() {
 }
 
 /* ---------------- IPC：存储 ---------------- */
+/* 系统剪贴板里的图片：右键「粘贴」和 Ctrl+V 的兜底。
+   渲染进程的 paste 事件拿不到内容的情况不少见（截图工具、微信、网页复制图片），
+   主进程直接问系统最靠谱。 */
+ipcMain.handle('clipboard:readImage', async () => {
+  try {
+    const img = clipboard.readImage();
+    if (img && !img.isEmpty()) return img.toDataURL();
+  } catch (_) { }
+  /* 从访达 / 资源管理器里「复制」一张图片时，剪贴板里放的是文件地址而不是位图，
+     上面的 readImage 一定是空的 —— 用户看到的就是「明明复制了照片，却说剪贴板没东西」。
+     这里把文件路径挑出来，直接读成图片交给界面。 */
+  try {
+    const cands = [];
+    const push = function (s) {
+      if (!s) return;
+      String(s).split(/\r?\n/).forEach(function (line) {
+        line = line.trim().replace(/^file:\/\//i, '');
+        try { line = decodeURIComponent(line); } catch (_) { }
+        if (line) cands.push(line);
+      });
+    };
+    push(clipboard.read('public.file-url'));
+    push(clipboard.read('text/uri-list'));
+    push(clipboard.read('FileNameW'));
+    push(clipboard.read('text/plain'));
+    const IMG = /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tiff?)$/i;
+    for (let i = 0; i < cands.length; i++) {
+      const p = cands[i];
+      if (!IMG.test(p)) continue;
+      try {
+        const st = await fsp.stat(p);
+        if (!st.isFile() || st.size > 40 * 1024 * 1024) continue;
+        const buf = await fsp.readFile(p);
+        const ext = path.extname(p).toLowerCase();
+        const mime = ext === '.png' ? 'image/png'
+          : ext === '.webp' ? 'image/webp'
+            : ext === '.gif' ? 'image/gif'
+              : ext === '.bmp' ? 'image/bmp'
+                : ext === '.avif' ? 'image/avif'
+                  : 'image/jpeg';
+        return 'data:' + mime + ';base64,' + buf.toString('base64');
+      } catch (_) { continue; }
+    }
+  } catch (_) { }
+  return '';
+});
+
 ipcMain.handle('app:info', () => ({
   platform: process.platform,
   version: app.getVersion(),

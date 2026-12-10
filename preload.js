@@ -6,6 +6,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('inkboard', {
   info: () => ipcRenderer.invoke('app:info'),
+  // 系统剪贴板里的图片（没有就返回空串）
+  clipImage: () => ipcRenderer.invoke('clipboard:readImage'),
   save: (data) => ipcRenderer.invoke('storage:save', { data }),
   // 大文档走这条：渲染进程自己 stringify 一次，主进程直接落盘，
   // 省掉整份对象的跨进程克隆和主进程再 stringify 一遍

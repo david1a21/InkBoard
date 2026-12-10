@@ -1,9 +1,9 @@
 {
-  "version": "1.11.1",
-  "shell": "1.10.5",
-  "builtAt": "2026-12-10T16:54:38.187Z",
+  "version": "1.11.2",
+  "shell": "1.11.2",
+  "builtAt": "2026-12-10T23:39:50.625Z",
   "count": 18,
-  "bytes": 701751,
+  "bytes": 713833,
   "files": {
     "src/css/app.css": "66ebcf19e3741f63b0a11b7cd0aa6dfe",
     "src/index.html": "5f48d279ccaa67c0c424bcc8712af307",
@@ -19,8 +19,8 @@
     "src/js/shapes.js": "fdfcf34d5c01926ba30596e440ec7c00",
     "src/js/storage.js": "7935898dd3416db360f453717e8a045f",
     "src/js/text.js": "8c75e62070bd51c10b0b600620f09fd0",
-    "src/js/tools.js": "98e28cd1d08f29ae3484473875afe411",
-    "src/js/ui.js": "e5fe8b7d89f05a89270bd168f1d9d7fa",
+    "src/js/tools.js": "16718930a87e24ec41fbe91e00e87595",
+    "src/js/ui.js": "d65b79e856fa2f3e4e9296aaa7fe6f7f",
     "src/js/util.js": "46eae72294af8d378b223812aaf5ca68",
     "src/sync.js": "9f6a6aba28e22a3fe691a21b22f9eaa7"
   },
@@ -39,8 +39,8 @@
     "src/js/shapes.js": 56984,
     "src/js/storage.js": 7627,
     "src/js/text.js": 7080,
-    "src/js/tools.js": 62932,
-    "src/js/ui.js": 200896,
+    "src/js/tools.js": 70141,
+    "src/js/ui.js": 205769,
     "src/js/util.js": 10562,
     "src/sync.js": 15279
   },
