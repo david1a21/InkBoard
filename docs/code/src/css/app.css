@@ -1342,6 +1342,13 @@ body.writing .icon-btn { transition: none !important; }
 .hud-item b { color: var(--text); }
 /* 页面条与画布之间原本是一条硬边界，加一层极淡的内高光让两者像是同一台机器上的两层 */
 .pagestrip { box-shadow: inset 0 1px 0 rgba(var(--hi-rgb), 0.06); }
+/* 最深那条规则在后面会把它改成 --shell-2（比画布暗一档），于是窗口底部像缺了一块。
+   这里让它与画布桌面同一亮度、往上投一层极淡的影，两层才连得住。 */
+.pagestrip {
+  background: linear-gradient(180deg, #272119 0%, #1E1A16 100%);
+  border-top: 1px solid rgba(var(--hi-rgb), 0.06);
+  box-shadow: inset 0 1px 0 rgba(var(--hi-rgb), 0.05), 0 -12px 30px rgba(var(--sh-rgb), 0.20);
+}
 
 /* ---------- 导入/导出进度浮层 ---------- */
 .prog-mask {
@@ -2458,7 +2465,11 @@ body[data-mode="light"] .titlebar { box-shadow: 0 1px 0 rgba(var(--sh-rgb), 0.16
 body[data-mode="light"] .toolbar { background: color-mix(in srgb, var(--panel) 94%, transparent); }
 /* 抽屉是整块实底，浅色下别再让底下的工具条透出影子 */
 body[data-mode="light"] .bookdrawer { background: var(--panel); border-right-color: var(--line); }
-body[data-mode="light"] .pagestrip { background: linear-gradient(180deg, var(--glass-solid) 0%, var(--glass-solid-2) 100%); }
+body[data-mode="light"] .pagestrip {
+  background: linear-gradient(180deg, #FFFEFB 0%, #F3EEE4 100%);
+  border-top-color: rgba(74, 56, 36, 0.1);
+  box-shadow: 0 -10px 24px rgba(90, 70, 42, 0.09);
+}
 body[data-mode="light"] .page-card { border-color: rgba(var(--hi-rgb), 0.16); }
 body[data-mode="light"] .page-add { border-color: rgba(var(--hi-rgb), 0.2); }
 body[data-mode="light"] input::placeholder,

@@ -1,7 +1,7 @@
 {
   "name": "inkboard",
   "productName": "InkBoard",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "description": "InkBoard — 为手眼分离而生的数位板矢量手写笔记 (tablet-first vector ink notes with PDF annotation)",
   "main": "main.js",
   "author": {
