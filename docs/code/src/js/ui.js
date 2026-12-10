@@ -38,6 +38,17 @@ window.IB = window.IB || {};
   let toastTimer = null;
 
   UI.init = function () {
+    /* 保存失败别只丢在控制台：用户只看到内容「回去了」却不知道为什么 */
+    if (IB.doc && IB.doc.on) {
+      IB.doc.on('save-error', function (e) {
+        const msg = String((e && e.message) || e || '');
+        const tip = /quota|exceed|storage/i.test(msg)
+          ? '存不下了：这页图片太大或笔记太多，删几张再试'
+          : '写入磁盘失败，先别关窗口';
+        UI.toast('保存失败 · ' + tip, 6000);
+      });
+    }
+
     UI.applyTheme();
     buildSwatches();
     buildBgRow();
@@ -3701,6 +3712,43 @@ window.IB = window.IB || {};
       sep.className = 'ctx-sep';
       el.appendChild(sep);
       el.appendChild(ctxItem('删除图形', 'Del', function () { IB.shapes.removeSelected(); }, true));
+    } else if (kind === 'image' && hit.shape) {
+      const sh = hit.shape;
+      const at = IB.shapes.pageOfShape(IB.doc.pageIndex, sh);
+      const pi = at ? at.idx : IB.doc.pageIndex;
+      IB.shapes.select(pi, { type: 'shape', shape: sh });
+      el.appendChild(ctxItem('替换图片…', '', function () {
+        pickImageFile(function (f) {
+          readImageFile(f, function (src) { IB.shapes.setImageSrc(pi, sh, src); });
+        });
+      }));
+      el.appendChild(ctxItem('铺满纸宽', '', function () { IB.shapes.imageFitWidth(pi, sh); }));
+      el.appendChild(ctxItem('原始大小', '', function () { IB.shapes.imageActualSize(pi, sh); }));
+      const pg = IB.doc.doc.pages[pi];
+      if (pg && (sh.x < 0 || sh.y < 0 || sh.x + sh.w > pg.w || sh.y + sh.h > pg.h)) {
+        el.appendChild(ctxItem('移回纸内', '', function () { IB.shapes.moveIntoPage(pi, sh); }));
+      }
+      let sp = document.createElement('div'); sp.className = 'ctx-sep'; el.appendChild(sp);
+      el.appendChild(ctxItem('置顶', '', function () { IB.shapes.bringToFront(pi, sh); }));
+      el.appendChild(ctxItem('置底', '', function () { IB.shapes.bringToBack(pi, sh); }));
+      el.appendChild(ctxItem('复制一份', 'Ctrl D', function () { IB.shapes.duplicateShape(pi, sh); }));
+      sp = document.createElement('div'); sp.className = 'ctx-sep'; el.appendChild(sp);
+      el.appendChild(ctxItem('删除图片', 'Del', function () { IB.shapes.removeSelected(); }, true));
+    } else if (kind === 'blank') {
+      const cx = clientX, cy = clientY;
+      el.appendChild(ctxItem('插入图片…', '', function () {
+        pickImageFile(function (f) { UI.insertImageBlob(f, cx, cy); });
+      }));
+      el.appendChild(ctxItem('粘贴', 'Ctrl V', function () {
+        if (!(IB.tools.paste && IB.tools.paste())) UI.toast('剪贴板里没有能粘的东西');
+      }));
+      const sp1 = document.createElement('div'); sp1.className = 'ctx-sep'; el.appendChild(sp1);
+      el.appendChild(ctxItem('撤销', 'Ctrl Z', function () { IB.doc.history.undo(); }));
+      el.appendChild(ctxItem('重做', 'Ctrl Y', function () { IB.doc.history.redo(); }));
+      const sp2 = document.createElement('div'); sp2.className = 'ctx-sep'; el.appendChild(sp2);
+      el.appendChild(ctxItem('在这一页下面加一页', '', function () { addPageAfterCurrent(); }));
+      el.appendChild(ctxItem('导出这一页 PNG', '', function () { runExport('png-page'); }));
+      el.appendChild(ctxItem(document.body.classList.contains('zen') ? '退出全屏' : '全屏', 'F11', function () { UI.toggleFullscreen(); }));
     }
 
     el.hidden = false;
@@ -3909,7 +3957,7 @@ window.IB = window.IB || {};
   /* ---------------- 贴图：粘贴 / 拖入 / 选文件 ----------------
      做题最常干的事就是把题目截图挪到纸上。图片走图形那一套对象：能拖、能缩放、
      能置顶、能删、能撤销，导出 PDF 时也一起画出去。 */
-  const IMG_MAX_EDGE = 1600;
+  const IMG_MAX_EDGE = 1800;
 
   function imgTargetSize(pxW, pxH) {
     const paper = (IB.doc.doc && IB.doc.doc.paper) || { w: 1240, h: 1754 };
@@ -3941,7 +3989,11 @@ window.IB = window.IB || {};
     return sh;
   }
 
-  /* 压一下体积：长边超 1600 就缩，带透明的存 PNG，其余存 JPEG */
+  /* 压一下体积：长边超 1800 就缩。
+     带透明的存 WebP（体积一般是 PNG 的 1/8，还保留 alpha），其余存 JPEG。
+     以前 PNG 是原封不动塞进存档的，一张手机截图 6~8MB，
+     塞几张存档就二三十兆 —— 每次自动保存都要写这么多，久了必然卡，
+     网页版还会直接顶爆 localStorage 配额（表现就是「图片重开就没了」）。 */
   function blobToImageSrc(blob) {
     return new Promise(function (resolve, reject) {
       const fr = new FileReader();
@@ -3959,12 +4011,13 @@ window.IB = window.IB || {};
           ctx.drawImage(img, 0, 0, w, h);
           let src;
           try {
-            src = cv.toDataURL('image/jpeg', 0.86);
+            const webp = cv.toDataURL('image/webp', 0.92);
+            src = (webp && webp.indexOf('data:image/webp') === 0) ? webp : cv.toDataURL('image/png');
           } catch (_) {
-            src = String(fr.result);
+            src = cv.toDataURL('image/png');
           }
-          /* JPEG 会把透明区域刷成黑色，带 alpha 的图退回 PNG */
-          resolve({ src: src, w: w, h: h, raw: String(fr.result) });
+          const raw = String(fr.result);
+          resolve({ src: src, w: w, h: h, raw: (raw.length < src.length ? raw : src) });
         };
         img.src = String(fr.result);
       };
@@ -3974,6 +4027,27 @@ window.IB = window.IB || {};
 
   function hasAlphaHint(type) {
     return /png|webp|gif|svg/i.test(String(type || ''));
+  }
+
+  /* 选一张本地图（右键菜单、空白处插图的入口） */
+  function pickImageFile(cb) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.style.display = 'none';
+    inp.addEventListener('change', function () {
+      const f = inp.files && inp.files[0];
+      document.body.removeChild(inp);
+      if (f) cb(f);
+    });
+    document.body.appendChild(inp);
+    inp.click();
+  }
+  /* 读成 dataURL（带透明的保 PNG，其余压 JPEG） */
+  function readImageFile(file, cb) {
+    blobToImageSrc(file).then(function (rec) {
+      cb(hasAlphaHint(file.type) ? rec.raw : rec.src);
+    }).catch(function () { UI.toast('这张图读不出来，换一张试试'); });
   }
 
   UI.insertImageBlob = async function (blob, clientX, clientY) {

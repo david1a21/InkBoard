@@ -219,7 +219,7 @@ window.IB = window.IB || {};
           return { id: t.id, x: Math.round(t.x * 10) / 10, y: Math.round(t.y * 10) / 10, w: Math.round(t.w * 10) / 10, h: Math.round(t.h * 10) / 10, hidden: t.hidden ? 1 : 0 };
         });
       }
-      if (p.shapes && p.shapes.length) out.shapes = p.shapes.map(IB.shapes.cleanShape);
+      if (p.shapes && p.shapes.length) out.shapes = p.shapes.map(IB.shapes.cleanShapeForSave);
       if (p.minds && p.minds.length) out.minds = p.minds.map(IB.shapes.cleanMind);
       if (p.bookmark) out.bookmark = 1;
       if (p.title) out.title = p.title;

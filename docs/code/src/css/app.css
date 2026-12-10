@@ -3138,3 +3138,23 @@ body:not(.layout-xo) .ps-list { align-items: center !important; height: auto !im
 
 /* 全屏：上面那条 padding 的 !important 会顶掉清零，这里再压一次 */
 body.zen .pagestrip { padding: 0 !important; height: 0 !important; border: 0 !important; box-shadow: none !important; background: transparent !important; }
+
+/* ---------- 右键菜单：深色壳里也得是深色玻璃，别突然一张白纸 ---------- */
+body:not([data-mode="light"]) .ctx-menu {
+  background: rgba(30, 26, 22, 0.94);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: rgba(239, 232, 219, 0.94);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62), var(--lift);
+  backdrop-filter: blur(30px) saturate(180%);
+  min-width: 178px;
+  border-radius: 14px;
+  padding: 6px;
+}
+body:not([data-mode="light"]) .ctx-item { border-radius: 9px; padding: 7px 10px; }
+body:not([data-mode="light"]) .ctx-item:hover { background: rgba(200, 146, 90, 0.20); }
+body:not([data-mode="light"]) .ctx-item.danger { color: #F09B8C; }
+body:not([data-mode="light"]) .ctx-item.danger:hover { background: rgba(240, 120, 100, 0.16); }
+body:not([data-mode="light"]) .ctx-key { color: rgba(239, 232, 219, 0.42); }
+body:not([data-mode="light"]) .ctx-label { color: rgba(239, 232, 219, 0.42); }
+body:not([data-mode="light"]) .ctx-sep { background: rgba(255, 255, 255, 0.08); }
+body[data-mode="light"] .ctx-menu { border-radius: 14px; box-shadow: 0 20px 48px rgba(90, 70, 42, 0.22); }

@@ -208,6 +208,27 @@ window.IB = window.IB || {};
   }
 
   /* 图片：走 render 的图片缓存，加载完再补一帧，免得第一次是空白 */
+  /* 拖动/缩放图片期间用一张「低清副本」来画：
+     原图动辄 3~20MB，每帧重采样一次会把主线程按在地上，手感就是「拖半天才跟上来」。
+     低清副本长边 1200，缩放到屏幕上根本看不出差别，松手后画回原图。 */
+  const lowCache = new Map();
+  function primeLow(sh) {
+    const src = sh && sh.src;
+    if (!src || lowCache.has(src)) return;
+    const img = IB.render.getImage(src, function () { primeLow(sh); });
+    if (!img || !img.complete || !img.naturalWidth) return;
+    const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    if (k > 0.94) { lowCache.set(src, img); return; }
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(img.naturalWidth * k));
+    cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const c2 = cv.getContext('2d');
+    c2.imageSmoothingQuality = 'high';
+    c2.drawImage(img, 0, 0, cv.width, cv.height);
+    lowCache.set(src, cv);
+  }
+  S.primeLow = primeLow;
+
   function drawImageShape(ctx, sh) {
     const b = S.box(sh);
     if (!sh.src) {
@@ -217,8 +238,9 @@ window.IB = window.IB || {};
       ctx.restore();
       return;
     }
-    const img = IB.render.getImage(sh.src, function () { IB.render.invalidate(); });
-    if (img && img.complete && img.naturalWidth) {
+    const low = sh._low ? lowCache.get(sh.src) : null;
+    const img = low || IB.render.getImage(sh.src, function () { IB.render.invalidate(); });
+    if (img && (img.complete || img.getContext) && (img.naturalWidth || img.width)) {
       ctx.drawImage(img, b.x, b.y, b.w, b.h);
       return;
     }
@@ -608,7 +630,33 @@ window.IB = window.IB || {};
     const shapes = page.shapes || [];
     for (let i = 0; i < shapes.length; i++) S.drawShape(ctx, shapes[i]);
     ctx.restore();
+    if (!rect.canvas) drawOverflow(ctx, rect);
   };
+
+  /* 纸外的部分：贴在纸上时会被页矩形裁掉，这里用「反向裁剪」把落在页外的
+     那一半补画一遍。图片可以随手拖到纸外当参考、当便签，不再一刀切掉。 */
+  function drawOverflow(ctx, rect) {
+    const shapes = rect.page.shapes || [];
+    if (!shapes.length) return;
+    const out = [];
+    let x0 = 0, y0 = 0, x1 = rect.w, y1 = rect.h;
+    for (let i = 0; i < shapes.length; i++) {
+      const b = S.box(shapes[i]);
+      if (b.x >= 0 && b.y >= 0 && b.x + b.w <= rect.w && b.y + b.h <= rect.h) continue;
+      out.push(shapes[i]);
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+    }
+    if (!out.length) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x + x0 - 2, rect.y + y0 - 2, (x1 - x0) + 4, (y1 - y0) + 4);
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.clip('evenodd');
+    ctx.translate(rect.x, rect.y);
+    for (let i = 0; i < out.length; i++) S.drawShape(ctx, out[i]);
+    ctx.restore();
+  }
 
   /* 单页导出用（无屏幕矩形，页内坐标直接是文档坐标） */
   S.drawPageFlat = function (ctx, page) {
@@ -728,7 +776,7 @@ window.IB = window.IB || {};
   /* 命中控制点（屏幕容差换算成文档距离） */
   S.hitHandle = function (pt, scale) {
     if (sel.type !== 'shape' || !sel.shape) return null;
-    const tol = 11 / Math.max(0.2, scale);
+    const tol = 15 / Math.max(0.2, scale);
     const hs = S.handles(sel.shape);
     for (let i = 0; i < hs.length; i++) {
       if (Math.hypot(pt.x - hs[i].x, pt.y - hs[i].y) < tol) return hs[i].id;
@@ -789,6 +837,100 @@ window.IB = window.IB || {};
     IB.doc.scheduleSave();
     IB.render.invalidate();
     return mind;
+  };
+
+  /* ---------------- 图片：右键菜单用到的那几手 ---------------- */
+  S.pageOfShape = function (pageIdx, sh) {
+    const pages = (IB.doc.doc && IB.doc.doc.pages) || [];
+    const first = pages[pageIdx];
+    if (first && (first.shapes || []).indexOf(sh) >= 0) return { page: first, idx: pageIdx };
+    for (let i = 0; i < pages.length; i++) {
+      if ((pages[i].shapes || []).indexOf(sh) >= 0) return { page: pages[i], idx: i };
+    }
+    return null;
+  };
+
+  function editShapeAt(pageIdx, sh, label, fn) {
+    const p = S.pageOfShape(pageIdx, sh);
+    if (!p) return false;
+    const before = snapOf(p.page);
+    fn(p.page, sh);
+    imgStore.set(sh.id, sh.src || '');
+    const changed = S.commitChange(p.idx, before, label);
+    IB.doc.touch(); IB.doc.scheduleSave();
+    IB.render.invalidate(); IB.render.invalidateLive();
+    return changed;
+  }
+  S.editShapeAt = editShapeAt;
+
+  S.setImageSrc = function (pageIdx, sh, src) {
+    return editShapeAt(pageIdx, sh, '换图', function () { sh.src = src; });
+  };
+  /* 铺满纸宽：截图贴上来最常用的一件事 */
+  S.imageFitWidth = function (pageIdx, sh) {
+    return editShapeAt(pageIdx, sh, '图片铺满纸宽', function (page, o) {
+      const w = Math.round(page.w * 0.92);
+      const r = o.h / (o.w || 1);
+      o.w = w; o.h = Math.max(40, Math.round(w * r));
+      o.x = Math.round((page.w - o.w) / 2);
+    });
+  };
+  /* 原始像素大小（长边不超过纸宽，免得一张大图直接铺满三屏） */
+  S.imageActualSize = function (pageIdx, sh) {
+    return editShapeAt(pageIdx, sh, '图片原始大小', function (page, o) {
+      const img = IB.render.getImage(o.src);
+      const nw = (img && img.naturalWidth) || o.w, nh = (img && img.naturalHeight) || o.h;
+      const k = Math.min(1, (page.w * 0.92) / Math.max(1, nw));
+      o.w = Math.max(40, Math.round(nw * k));
+      o.h = Math.max(24, Math.round(nh * k));
+    });
+  };
+  /* 图片甩到纸外了、又不想手动拽回来：一键平移进纸内（只挪不缩） */
+  S.moveIntoPage = function (pageIdx, sh) {
+    const p = S.pageOfShape(pageIdx, sh);
+    if (!p) return false;
+    const page = p.page;
+    const b = S.box(sh);
+    let dx = 0, dy = 0;
+    const pad = 24;
+    if (b.w >= page.w - pad * 2) dx = pad - b.x;
+    else if (b.x < pad) dx = pad - b.x;
+    else if (b.x + b.w > page.w - pad) dx = (page.w - pad) - (b.x + b.w);
+    if (b.h >= page.h - pad * 2) dy = pad - b.y;
+    else if (b.y < pad) dy = pad - b.y;
+    else if (b.y + b.h > page.h - pad) dy = (page.h - pad) - (b.y + b.h);
+    if (!dx && !dy) return false;
+    const before = snapOf(page);
+    sh.x = Math.round(sh.x + dx);
+    sh.y = Math.round(sh.y + dy);
+    const changed = S.commitChange(p.idx, before, '移回纸内');
+    IB.doc.touch(); IB.doc.scheduleSave();
+    IB.render.invalidate(); IB.render.invalidateLive();
+    return changed;
+  };
+
+  /* 复制一份，往右下错开一点，方便并排比 */
+  S.duplicateShape = function (pageIdx, sh) {
+    const p = S.pageOfShape(pageIdx, sh);
+    if (!p) return null;
+    const before = snapOf(p.page);
+    const copy = S.fromCleanShape(S.cleanShapeForSave(sh));
+    copy.id = U.uid('sh');
+    copy.x = Math.round(sh.x + 26); copy.y = Math.round(sh.y + 26);
+    imgStore.set(copy.id, copy.src || '');
+    p.page.shapes.push(copy);
+    S.commitChange(p.idx, before, '复制图形');
+    S.select(p.idx, { type: 'shape', shape: copy });
+    IB.doc.touch(); IB.doc.scheduleSave();
+    IB.render.invalidate();
+    return copy;
+  };
+  S.bringToBack = function (pageIdx, sh) {
+    return editShapeAt(pageIdx, sh, '置底', function (page, o) {
+      const arr = page.shapes || [];
+      const i = arr.indexOf(o);
+      if (i > 0) { arr.splice(i, 1); arr.unshift(o); }
+    });
   };
 
   /* 换配色：导图配色是"一眼就换"的东西，必须能撤销 */
@@ -896,9 +1038,10 @@ window.IB = window.IB || {};
     if (sel.type === 'shape' && sel.shape) {
       const h = S.hitHandle(pt, s);
       if (h) {
+        if (sel.shape.kind === 'image') { primeLow(sel.shape); sel.shape._low = true; }
         drag = {
           kind: 'scale', handle: h, start: { x: pt.x, y: pt.y }, before: snapOf(pageOf(sel.pageIdx)),
-          box: S.box(sel.shape), kindBackup: {
+          last: padBox(S.box(sel.shape)), box: S.box(sel.shape), kindBackup: {
             x: sel.shape.x, y: sel.shape.y, w: sel.shape.w, h: sel.shape.h
           },
           ratio: (function () { const b = S.box(sel.shape); return b.h ? b.w / b.h : 1; })()
@@ -924,9 +1067,11 @@ window.IB = window.IB || {};
     S.select(idx, hit);
     const before = snapOf(page);
     if (hit.type === 'shape') {
+      if (hit.shape.kind === 'image') { primeLow(hit.shape); hit.shape._low = true; }
       drag = {
         kind: 'move', start: { x: pt.x, y: pt.y },
-        origin: { x: hit.shape.x, y: hit.shape.y }, moved: 0, before: before
+        origin: { x: hit.shape.x, y: hit.shape.y }, moved: 0, before: before,
+        last: padBox(S.box(hit.shape))
       };
     } else if (hit.node === S.rootOf(hit.mind)) {
       /* 拖中心节点 = 整张导图搬家（中心节点没有父级，换父级本来也没意义） */
@@ -949,7 +1094,7 @@ window.IB = window.IB || {};
       drag.moved = Math.max(drag.moved || 0, Math.hypot(dx, dy));
       sel.shape.x = Math.round(drag.origin.x + dx);
       sel.shape.y = Math.round(drag.origin.y + dy);
-      IB.render.invalidateLive();
+      liveRepaintShape();
       return;
     }
     if (drag.kind === 'movemind') {
@@ -970,9 +1115,38 @@ window.IB = window.IB || {};
     }
     if (drag.kind === 'scale') {
       applyScale(dx, dy, e.shiftKey);
-      IB.render.invalidateLive();
+      liveRepaintShape();
     }
   };
+
+  /* ---------------- 拖动时让对象本身跟着走 ----------------
+     以前拖动只重画「选框」，那圈虚线在动、图还钉在原地，抬笔才跳过去。
+     现在按帧把这一页的纸从静态层贴回来、重画这页的内容，再叠选框。 */
+  function padBox(b) { return { x: b.x - 10, y: b.y - 10, w: b.w + 20, h: b.h + 20 }; }
+  function unionRect(a, b) {
+    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+    const x1 = Math.max(a.x + a.w, b.x + b.w), y1 = Math.max(a.y + a.h, b.y + b.h);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  let repaintBox = null, repaintIdx = -1, repaintRaf = 0;
+  function liveRepaintShape() {
+    if (!sel.shape) return;
+    const cur = padBox(S.box(sel.shape));
+    const ub = drag.last ? unionRect(drag.last, cur) : cur;
+    drag.last = cur;
+    const idx = sel.pageIdx;
+    if (repaintIdx !== idx) { repaintBox = null; repaintIdx = idx; }
+    repaintBox = repaintBox ? unionRect(repaintBox, ub) : ub;
+    if (repaintRaf) return;
+    repaintRaf = requestAnimationFrame(function () {
+      repaintRaf = 0;
+      const b = repaintBox, i = repaintIdx;
+      repaintBox = null;
+      if (b && IB.render.repaintRect) IB.render.repaintRect(i, b);
+      else IB.render.invalidate();
+    });
+    IB.render.invalidateLive();
+  }
 
   function applyScale(dx, dy, lockRatio) {
     const sh = sel.shape;
@@ -1030,8 +1204,10 @@ window.IB = window.IB || {};
         IB.doc.touch(); IB.doc.scheduleSave();
       }
     }
+    if (sel.shape) sel.shape._low = false;
     if (moved > 0) IB.render.invalidate();
     drag = null;
+    repaintBox = null; repaintIdx = -1;
     hover = null;
     IB.render.invalidateLive();
     return true;
@@ -1235,7 +1411,7 @@ window.IB = window.IB || {};
       ctx.strokeRect(b.x, b.y, b.w, b.h);
       ctx.setLineDash([]);
       const hs = S.handles(sel.shape);
-      const r = 4.5 / scale;
+      const r = 5.5 / scale;
       hs.forEach(function (h) {
         ctx.beginPath();
         ctx.rect(h.x - r, h.y - r, r * 2, r * 2);
@@ -1291,6 +1467,10 @@ window.IB = window.IB || {};
 
   /* ---------- 序列化 ---------- */
 
+  /* 图片的 dataURL 只在「存档」里写一遍；撤销快照只存 id 引用，
+     否则拖一次就复制一张几 MB 的图，内存会飞。 */
+  const imgStore = new Map();
+
   S.cleanShape = function (sh) {
     const o = {
       id: sh.id, k: sh.kind,
@@ -1301,15 +1481,30 @@ window.IB = window.IB || {};
     };
     if (sh.text) o.t = sh.text;
     if (sh.dash) o.d = sh.dash;
+    if (sh.kind === 'image') {
+      if (sh.src) imgStore.set(sh.id, sh.src);
+      o.img = sh.id;
+    }
+    return o;
+  };
+  /* 存档用：图片数据真写进去，不然重开就只剩个灰框 */
+  S.cleanShapeForSave = function (sh) {
+    const o = S.cleanShape(sh);
+    if (sh.kind === 'image') o.src = sh.src || '';
     return o;
   };
   S.fromCleanShape = function (o) {
-    return {
+    const sh = {
       id: o.id || U.uid('sh'), kind: o.k || 'rect',
       x: o.x || 0, y: o.y || 0, w: o.w || 10, h: o.h || 10,
       stroke: o.s || '#B4794A', fill: o.f || 'paper', width: o.lw || 2.4,
       text: o.t || '', size: o.sz || 28, color: o.c || '#2B2A26', dash: o.d || 0
     };
+    if (sh.kind === 'image') {
+      sh.src = o.src || imgStore.get(o.img || sh.id) || '';
+      if (sh.src) imgStore.set(sh.id, sh.src);
+    }
+    return sh;
   };
   S.cleanMind = function (m) {
     return {

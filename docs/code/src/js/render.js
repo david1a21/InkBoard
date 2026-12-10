@@ -1023,6 +1023,38 @@ window.IB = window.IB || {};
     R.inkMs = U.now() - t0;
   };
 
+  /* 局部重绘一块文档区域（拖动图形/图片、缩放图片时用）：
+     只把这块的纸贴回来、重画这一页的内容，不再整屏重铺。 */
+  R.repaintRect = function (idx, box) {
+    if (!IB.doc.doc || !box) return false;
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) { R.invalidate(); return false; }
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    const rect = rects[idx];
+    if (!rect) { R.invalidate(); return false; }
+    if (!stCanvas || staticKey() !== stKey) buildStatic();
+    const s = R.view.scale, d = R.dpr;
+    const x = Math.floor((box.x * s + R.view.x) * d) - 1;
+    const y = Math.floor((box.y * s + R.view.y) * d) - 1;
+    const w = Math.ceil(box.w * s * d) + 2;
+    const h = Math.ceil(box.h * s * d) + 2;
+    if (w <= 1 || h <= 1) return false;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.save();
+    bctx.beginPath();
+    bctx.rect(x, y, w, h);
+    bctx.clip();
+    bctx.drawImage(stCanvas, x, y, w, h, x, y, w, h);
+    bctx.restore();
+    bctx.setTransform(s * d, 0, 0, s * d, R.view.x * d, R.view.y * d);
+    bctx.save();
+    bctx.beginPath();
+    bctx.rect(box.x, box.y, box.w, box.h);
+    bctx.clip();
+    paintInk(bctx, [rect], R.visibleDocRect());
+    bctx.restore();
+    return true;
+  };
+
   /* ---------------- live 渲染 ---------------- */
   /* 实时层：优先「增量追加」——只把新增的那几段画上去，不清屏、不重建整条笔划。
      只有换笔/换视图/荧光笔/套索/橡皮预览时才整层重绘。 */

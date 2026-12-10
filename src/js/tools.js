@@ -64,16 +64,33 @@ window.IB = window.IB || {};
     stage.addEventListener('pointercancel', onUp, { passive: false });
     stage.addEventListener('pointerleave', onLeave);
     /* 右键：点到图形 / 导图节点就弹菜单，点空白什么都不做 */
+    /* 画布之外的空白（顶部空白、资料栏边角）右键也要有菜单，
+       不然用户以为右键整个失效了 */
+    document.addEventListener('contextmenu', function (e) {
+      if (!IB.shapes || !IB.ui || !IB.ui.openCtxMenu) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('#board, #stage, #pageStrip, #toolbar, #panel, .modal, .popover, .ctx-menu, input, textarea, select')) return;
+      e.preventDefault();
+      const pt = docPos(e);
+      IB.ui.openCtxMenu(e.clientX, e.clientY, 'blank', { pageIdx: IB.doc.pageIndex, x: pt.x, y: pt.y });
+    }, { capture: false });
+
     stage.addEventListener('contextmenu', function (e) {
       e.preventDefault();
       if (!IB.shapes || !IB.ui || !IB.ui.openCtxMenu) return;
       const hp = pageYAt(e);
       const pt = docPos(e, hp ? hp.y : gesturePageY);
       const idx = hp ? hp.index : IB.doc.pageIndex;
-      const hit = IB.shapes.hitAt(IB.doc.page(idx), pt);
+      const page = IB.doc.page(idx);
+      const hit = page ? IB.shapes.hitAt(page, pt) : null;
       if (hit && hit.type === 'node') IB.ui.openCtxMenu(e.clientX, e.clientY, 'mind', hit);
-      else if (hit && hit.type === 'shape') IB.ui.openCtxMenu(e.clientX, e.clientY, 'shape', hit);
-      else if (IB.ui.closeCtxMenu) IB.ui.closeCtxMenu();
+      else if (hit && (hit.type === 'collapse') && hit.node) IB.ui.openCtxMenu(e.clientX, e.clientY, 'mind', hit);
+      else if (hit && hit.type === 'shape') {
+        IB.ui.openCtxMenu(e.clientX, e.clientY, hit.shape && hit.shape.kind === 'image' ? 'image' : 'shape', hit);
+      } else {
+        /* 点空白也给一个菜单：贴图、撤销、新建页这些不用再去翻顶栏 */
+        IB.ui.openCtxMenu(e.clientX, e.clientY, 'blank', { pageIdx: idx, x: pt.x, y: pt.y });
+      }
     });
     if ('onpointerrawupdate' in window) {
       stage.addEventListener('pointerrawupdate', onRaw, { passive: true });
@@ -1085,6 +1102,9 @@ window.IB = window.IB || {};
   }
 
   function clearSelection() {
+    /* 图形/图片/导图节点的选中框也要一起收掉：以前换页只清了笔迹套索，
+       上一页那张图的选框就赖在屏幕上不走了。 */
+    if (IB.shapes && IB.shapes.clear) IB.shapes.clear();
     if (!selection) return;
     selection = null;
     notifySelection();
