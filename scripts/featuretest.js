@@ -1194,6 +1194,39 @@ IB.__ft.stepV13 = async function () {
       { mode: IB.ui.stripMode, html: (document.getElementById('pageList') || {}).innerHTML ? String(document.getElementById('pageList').innerHTML).slice(0, 120) : 'empty' });
     ok2('当前笔记本在列表里高亮',
       !!document.querySelector('#pageList .book-mini.active'));
+    /* 笔侧键：能选的动作够多，而且换到临时工具后抬笔会自己还原 */
+    (function () {
+      const sel = document.getElementById('sidePrimary');
+      const opts = sel ? Array.prototype.map.call(sel.options, function (o) { return o.value; }) : [];
+      ok2('侧键可选动作覆盖橡皮/套索/撤销/翻页', ['eraser', 'lasso', 'undo', 'redo', 'prevPage', 'nextPage', 'fit'].every(function (v) { return opts.indexOf(v) >= 0; }), opts.join(','));
+      ok2('副键的可选动作与主键一致',
+        Array.prototype.map.call(document.getElementById('sideSecondary').options, function (o) { return o.value; }).join(',') === opts.join(','));
+      const st = IB.doc.doc.settings;
+      const old1 = st.sideKeyPrimary;
+      st.sideKeyPrimary = 'nextPage';
+      const r1 = IB.tools._sideAction({ pointerType: 'pen', button: 5, buttons: 32 });
+      const r2 = IB.tools._sideAction({ pointerType: 'mouse', button: 3, buttons: 8 });
+      st.sideKeyPrimary = old1;
+      ok2('笔侧键与鼠标侧键都按同一套绑定走', r1 === 'nextPage' && r2 === 'nextPage', r1 + '/' + r2);
+    })();
+
+    /* 按住侧键临时切橡皮，抬笔要还原成笔 */
+    (function () {
+      const st = IB.doc.doc.settings;
+      const back = st.sideKeyPrimary;
+      st.sideKeyPrimary = 'eraser';
+      const host = IB.tools.stage || document.getElementById('board');
+      const rect = host.getBoundingClientRect();
+      const opts = { pointerType: 'pen', pointerId: 91, button: 5, buttons: 33, clientX: rect.left + 700, clientY: rect.top + 420, bubbles: true, cancelable: true, pressure: 0.6 };
+      host.dispatchEvent(new PointerEvent('pointerdown', opts));
+      const during = IB.tools.effectiveTool();
+      host.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, opts, { buttons: 0 })));
+      const after = IB.tools.effectiveTool();
+      st.sideKeyPrimary = back;
+      ok2('侧键按下临时变橡皮', during === 'eraser', during);
+      ok2('抬笔后自动还原成原来的笔', after !== 'eraser', after);
+    })();
+
     /* 笔记本卡右键：改名 / 删除 就地能做 */
     (function () {
       const card = document.querySelector('#pageList .book-mini');

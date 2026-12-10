@@ -34,6 +34,10 @@ window.IB = window.IB || {};
   // gesturePageY = 这一笔落在哪一页（该页在文档里的 y 原点）；overlayPageY = 光标所在页。
   let gesturePageY = 0, overlayPageY = 0;
   let spaceDown = false, tempTool = null;
+  /* sideTemp：这次按下是「笔侧键临时切成某个工具」，抬笔就要还原。
+     以前侧键把 tempTool 设成橡皮之后就再也没还回去，按一次就永久变成橡皮了。 */
+  let sideTemp = false;
+  const SIDE_TEMP = { eraser: 1, lasso: 1, highlighter: 1 };
   let panState = null;
   let eraseState = null;
   let lasso = null;
@@ -247,8 +251,16 @@ window.IB = window.IB || {};
       }
     }
     if (side === 'undo') { IB.doc.history.undo(); return; }
-    if (side === 'eraser' && T.effectiveTool() !== 'eraser') {
-      tempTool = 'eraser';
+    if (side === 'redo') { IB.doc.history.redo(); return; }
+    if (side === 'prevPage' || side === 'nextPage') {
+      if (IB.ui && IB.ui.goPage) IB.ui.goPage(IB.doc.pageIndex + (side === 'nextPage' ? 1 : -1));
+      return;
+    }
+    if (side === 'fit') { IB.render.fitPage(IB.doc.pageIndex); return; }
+    /* 临时工具：按住侧键期间换成它，抬笔自动换回来 */
+    if (SIDE_TEMP[side] && T.effectiveTool() !== side) {
+      tempTool = side;
+      sideTemp = true;
       IB.ui && IB.ui.syncToolUI && IB.ui.syncToolUI();
     }
     if (e.button === 2 && T.effectiveTool() !== 'eraser') return; // 右键留给菜单
@@ -368,12 +380,21 @@ window.IB = window.IB || {};
     if (mode === null) updateHover(e);
   }
 
+  function endSideTemp() {
+    if (!sideTemp) return;
+    sideTemp = false;
+    tempTool = null;
+    IB.ui && IB.ui.syncToolUI && IB.ui.syncToolUI();
+  }
+
   function onUp(e) {
     if (e.pointerType === 'touch') { handleTouchUp(e); return; }
+    if (sideTemp && mode === null) endSideTemp();
     if (mode === 'hold') {
       mode = null;
       pointerId = null;
       if (IB.ui && IB.ui.shapeRingRelease) IB.ui.shapeRingRelease();
+      endSideTemp();
       return;
     }
     if (mode === 'holdshape') mode = null;
@@ -381,9 +402,10 @@ window.IB = window.IB || {};
       IB.shapes.onUp(e, docPos(e));
       pointerId = null;
       if (e.pointerType === 'mouse' && stage) { hoverCursor = ''; stage.style.cursor = baseCursor(); }
+      endSideTemp();
       return;
     }
-    if (mode === 'pan') { mode = null; panState = null; stage.style.cursor = ''; return; }
+    if (mode === 'pan') { mode = null; panState = null; stage.style.cursor = ''; endSideTemp(); return; }
     if (mode === 'draw') finishStroke();
     else if (mode === 'erase') finishErase();
     else if (mode === 'lasso') finishLasso();
@@ -393,6 +415,7 @@ window.IB = window.IB || {};
     mode = null;
     pointerId = null;
     document.body.classList.remove('writing');
+    endSideTemp();
   }
 
   function onLeave() {
@@ -426,16 +449,27 @@ window.IB = window.IB || {};
   }
 
   /* ---------------- 侧键 ---------------- */
+  /* 侧键 → 动作。
+     笔：笔杆上的主键（有的板子报 button 5 / buttons 位 32）、副键（很多板子直接当右键报 button 2）。
+     鼠标：拇指那两个侧键是 button 3（后退）和 button 4（前进），一并接进来。 */
   function sideAction(e) {
     const s = IB.doc.doc.settings;
+    let key = null;
     if (e.pointerType === 'pen') {
-      if ((e.buttons & 32) || e.button === 5) return s.sideKeyPrimary || 'eraser';
-      if (e.button === 2) return s.sideKeySecondary || 'undo';
-      return null;
+      if ((e.buttons & 32) || e.button === 5) key = 'sideKeyPrimary';
+      else if (e.button === 2) key = 'sideKeySecondary';
+    } else {
+      if (e.button === 3) key = 'sideKeyPrimary';
+      else if (e.button === 4) key = 'sideKeySecondary';
+      else if (e.button === 2) key = 'sideKeySecondary';
     }
-    if (e.button === 2) return s.sideKeySecondary || 'undo';
-    return null;
+    if (!key) return null;
+    const v = s[key];
+    return v === undefined ? (key === 'sideKeyPrimary' ? 'eraser' : 'undo') : (v || 'none');
   }
+
+  /* 测试用：直接问「这个事件会被判成什么侧键动作」 */
+  T._sideAction = sideAction;
 
   function canWrite() {
     const layer = IB.doc.activeLayer();

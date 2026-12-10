@@ -252,19 +252,32 @@
               <label>笔侧键 · 主键</label>
               <select id="sidePrimary">
                 <option value="eraser">临时橡皮擦</option>
-                <option value="undo">撤销 (Ctrl+Z)</option>
+                <option value="lasso">套索选择（临时）</option>
+                <option value="highlighter">荧光笔（临时）</option>
+                <option value="undo">撤销</option>
+                <option value="redo">重做</option>
                 <option value="pan">画布平移</option>
+                <option value="prevPage">上一页</option>
+                <option value="nextPage">下一页</option>
+                <option value="fit">适配页面</option>
                 <option value="none">无</option>
               </select>
             </div>
             <div class="field">
               <label>笔侧键 · 副键</label>
               <select id="sideSecondary">
-                <option value="undo">撤销 (Ctrl+Z)</option>
                 <option value="eraser">临时橡皮擦</option>
+                <option value="lasso">套索选择（临时）</option>
+                <option value="highlighter">荧光笔（临时）</option>
+                <option value="undo">撤销</option>
+                <option value="redo">重做</option>
                 <option value="pan">画布平移</option>
+                <option value="prevPage">上一页</option>
+                <option value="nextPage">下一页</option>
+                <option value="fit">适配页面</option>
                 <option value="none">无</option>
               </select>
+              <p class="hint">临时类动作按住生效、抬笔自动还原；鼠标拇指侧键也走这两个设置。</p>
             </div>
           </section>
 
