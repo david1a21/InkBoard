@@ -69,6 +69,8 @@ window.IB = window.IB || {};
     (document.getElementById('board') || document.getElementById('stage')).appendChild(flash);
 
     setInterval(UI.tickHud, 260);
+    // 工具条上的粗细滑杆是常驻的，开机先按真实值铺一次填充
+    syncRanges();
   };
 
 
@@ -627,8 +629,27 @@ window.IB = window.IB || {};
     const p = $('#panel');
     p.classList.remove('hidden');
     if (tab) selectTab(tab);
+    syncRanges(p);
     IB.tools.refreshRect();
   }
+
+  /* 滑块的值画成一段填充：不用去读右边那串数字，一眼就知道现在多粗、多强 */
+  function paintRange(el) {
+    if (!el || el.type !== 'range') return;
+    const min = el.min === '' ? 0 : parseFloat(el.min);
+    const max = el.max === '' ? 100 : parseFloat(el.max);
+    const v = parseFloat(el.value);
+    const p = max > min ? Math.max(0, Math.min(1, (v - min) / (max - min))) : 0;
+    el.style.setProperty('--p', (p * 100).toFixed(2) + '%');
+  }
+  function syncRanges(root) {
+    const list = (root || document).querySelectorAll('input[type="range"]');
+    for (let i = 0; i < list.length; i++) paintRange(list[i]);
+  }
+  UI.paintRange = paintRange;
+  UI.syncRanges = syncRanges;
+  document.addEventListener('input', function (e) { paintRange(e.target); }, true);
+  document.addEventListener('change', function (e) { paintRange(e.target); }, true);
   function closePanel() {
     $('#panel').classList.add('hidden');
     IB.tools.refreshRect();

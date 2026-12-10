@@ -403,54 +403,51 @@ window.IB = window.IB || {};
     ctx.restore();
   }
 
-  function drawPaper(ctx, rect) {
+  /* 纸的"浮起感"分成两趟画：先给所有看得见的页铺光与影，再铺纸面。
+     以前一页画完就画下一页的影，下一页的暗影会顺着模糊糊到上一页的纸上，
+     页数一多，纸的下半截就发灰。 */
+  function drawPaperShadow(ctx, rect) {
+    const s = R.view.scale;
+    if (s > 2.2) return;   // 放大到这个程度纸边已经在屏幕外，投影纯属浪费
+    /* 深色底上「投影」几乎看不见（黑色叠在暖炭底上只差几个色阶），
+       真正让纸浮起来的是光：在纸外围铺一圈被模糊过的暖光，
+       像台灯打在纸上、把光溢到了桌面。用 ctx.filter 一次性模糊。 */
+    ctx.save();
+    ctx.filter = 'blur(' + Math.round(26 / s) + 'px)';
+    ctx.fillStyle = 'rgba(255, 226, 180, 0.24)';
+    ctx.beginPath();
+    ctx.roundRect(rect.x - 10 / s, rect.y - 10 / s, rect.w + 20 / s, rect.h + 20 / s, 24 / s);
+    ctx.fill();
+    ctx.restore();
+    /* 底部一层更实的暗影：给纸一点「压在桌面上」的重量 */
+    ctx.save();
+    ctx.filter = 'blur(' + Math.round(22 / s) + 'px)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+    ctx.beginPath();
+    ctx.roundRect(rect.x + 8 / s, rect.y + 16 / s, rect.w - 16 / s, rect.h - 8 / s, 14 / s);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPaperBody(ctx, rect) {
     const s = R.view.scale;
     ctx.save();
-    // 放大到 2.2 倍以上时纸张边缘基本在屏幕外，投影纯属浪费：跳过，滚动缩放更跟手
-    if (s <= 2.2) {
-      /* 深色底上「投影」几乎看不见（黑色叠在暖炭底上只差几个色阶），
-         真正让纸浮起来的是光：在纸外围铺一圈被模糊过的暖光，
-         像台灯打在纸上、把光溢到了桌面。用 ctx.filter 一次性模糊，
-         没有矩形层叠的硬边，且只在静态层重建时算一次。 */
-      ctx.save();
-      ctx.filter = 'blur(' + Math.round(26 / s) + 'px)';
-      ctx.fillStyle = 'rgba(255, 226, 180, 0.22)';
-      ctx.beginPath();
-      ctx.roundRect(rect.x - 10 / s, rect.y - 10 / s, rect.w + 20 / s, rect.h + 20 / s, 24 / s);
-      ctx.fill();
-      ctx.restore();
-      /* 底部一层更实的暗影：给纸一点「压在桌面上」的重量 */
-      ctx.save();
-      ctx.filter = 'blur(' + Math.round(22 / s) + 'px)';
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-      ctx.beginPath();
-      ctx.roundRect(rect.x + 8 / s, rect.y + 14 / s, rect.w - 16 / s, rect.h - 8 / s, 14 / s);
-      ctx.fill();
-      ctx.restore();
-    }
     ctx.fillStyle = IB.doc.doc.paper.color || '#FFFDF7';
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-    ctx.restore();
 
     if (rect.page.bg && rect.page.bg.src) {
       const img = getImage(rect.page.bg.src, function () { R.invalidate(); });
       if (img.complete && img.naturalWidth) {
-        ctx.save();
-        ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
         ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
-        ctx.restore();
       }
     }
     drawTemplate(ctx, rect.page, rect);
 
-    /* 纸边：外侧一圈暖灰细线，内侧一道 1px 高光——纸看起来有厚度，
-       而不是一块贴在图上的白色方块。 */
-    ctx.save();
-    ctx.strokeStyle = 'rgba(88, 74, 58, 0.26)';
+    /* 纸边：一圈极细的暖灰线就够了，别再叠白色高光（那会让纸边发亮、发脆） */
+    ctx.strokeStyle = 'rgba(70, 58, 45, 0.20)';
     ctx.lineWidth = 1 / s;
-    ctx.strokeRect(rect.x + 0.5 / s, rect.y + 0.5 / s, rect.w - 1 / s, rect.h - 1 / s);
-    ctx.strokeStyle = 'rgba(255, 252, 244, 0.55)';
-    ctx.strokeRect(rect.x + 2 / s, rect.y + 2 / s, rect.w - 4 / s, rect.h - 4 / s);
+    ctx.strokeRect(rect.x + 0.5 / s, rect.y + 0.5 / s,
+      Math.max(1, rect.w - 1 / s), Math.max(1, rect.h - 1 / s));
     ctx.restore();
   }
 
@@ -586,7 +583,7 @@ window.IB = window.IB || {};
     if (luminance(bg) < 0.45) {
       const grad = stCtx.createRadialGradient(stCanvas.width / 2, stCanvas.height * 0.45, 0,
         stCanvas.width / 2, stCanvas.height * 0.45, Math.max(stCanvas.width, stCanvas.height) * 0.75);
-      grad.addColorStop(0, 'rgba(122, 98, 68, 0.16)');
+      grad.addColorStop(0, 'rgba(126, 100, 68, 0.20)');
       grad.addColorStop(0.55, 'rgba(70, 56, 40, 0.07)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       stCtx.fillStyle = grad;
@@ -613,11 +610,14 @@ window.IB = window.IB || {};
     stCtx.fillStyle = vg;
     stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
     stCtx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+    const shown = [];
     for (let i = 0; i < rects.length; i++) {
       const rect = rects[i];
       if (!U.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) continue;
-      drawPaper(stCtx, rect);
+      shown.push(rect);
     }
+    for (let i = 0; i < shown.length; i++) drawPaperShadow(stCtx, shown[i]);
+    for (let i = 0; i < shown.length; i++) drawPaperBody(stCtx, shown[i]);
     R.bgNow = bg;
     stKey = staticKey();
   }

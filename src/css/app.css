@@ -2169,3 +2169,193 @@ body.layout-xo .page-add { width: 74px; }
 }
 .page-add.cont { color: rgba(255, 255, 255, 0.42); border-color: rgba(255, 255, 255, 0.16); }
 .page-add.cont:hover { color: var(--accent-2); border-color: color-mix(in srgb, var(--accent) 46%, transparent); }
+
+/* ============================================================
+   v1.9.12 视觉精修：把「能用」推到「看着舒服」
+   只动外观，不动任何一处交互或布局尺寸。
+   ============================================================ */
+
+/* 顶栏：一条极细的亮边压在上面，深色才有"金属/玻璃"的厚度，而不是一块平涂 */
+.titlebar {
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--tb-1) 94%, #fff 6%) 0%,
+    var(--tb-2) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 246, 232, 0.05), 0 1px 0 rgba(0, 0, 0, 0.4);
+  border-bottom: none;
+}
+.brand { font-size: 13px; font-weight: 600; letter-spacing: 0.5px; }
+.brand .logo { font-size: 14px; text-shadow: 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent); }
+.brand::after {
+  content: ''; width: 1px; height: 16px; margin-left: 4px;
+  background: color-mix(in srgb, #fff 9%, transparent);
+  display: block;
+}
+.doc-title { width: 176px; font-size: 13px; font-weight: 500; padding: 5px 8px; }
+.doc-title:hover { background: rgba(255, 246, 232, 0.035); }
+.doc-title:focus { background: rgba(255, 246, 232, 0.055); }
+
+/* 保存状态：一个点 + 一行小字就够了，别再套胶囊 */
+.save-state {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 2px !important;
+  font-size: 10.5px !important;
+  letter-spacing: 0.3px;
+  color: color-mix(in srgb, var(--muted) 78%, transparent) !important;
+}
+.save-state i { width: 5px !important; height: 5px !important; box-shadow: none !important; }
+
+/* 顶栏控件：统一 30 见方的圆角方块，视觉重量一致 */
+.icon-btn { width: 30px; height: 30px; border-radius: 9px; }
+.icon-btn svg { width: 17px; height: 17px; }
+
+/* 页码与缩放：两个胶囊做成一族，别再一个描边一个实底 */
+.chip-group {
+  height: 28px;
+  padding: 0 2px;
+  gap: 1px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid color-mix(in srgb, #fff 5%, transparent);
+}
+.chip-btn { width: 24px; height: 24px; border-radius: 7px; }
+.chip-text { font-size: 11px; color: color-mix(in srgb, var(--muted) 92%, transparent); }
+.chip-text b { font-size: 12px; }
+.chip-btn.wide {
+  height: 28px; min-width: 56px; border-radius: 9px;
+  border: 1px solid color-mix(in srgb, #fff 5%, transparent);
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 11px;
+}
+
+/* 工具条：把浮条做成「一片有厚度的玻璃」，按钮之间留出呼吸 */
+.toolbar {
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  border: 1px solid color-mix(in srgb, #fff 7%, transparent);
+  box-shadow:
+    0 12px 30px -14px rgba(0, 0, 0, 0.8),
+    0 2px 6px -2px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 246, 232, 0.05);
+}
+body.layout-xo .toolbar { padding: 6px 8px; border-radius: 14px; gap: 1px; }
+.tool { width: 36px; height: 36px; border-radius: 10px; }
+.tool svg { width: 19px; height: 19px; stroke-width: 1.6; }
+.tool.active {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: color-mix(in srgb, var(--accent-2) 88%, #fff);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent),
+    inset 0 1px 0 rgba(255, 246, 232, 0.06);
+}
+body.layout-xo .toolbar .tb-divider {
+  height: 20px; margin: 0 6px;
+  background: color-mix(in srgb, #fff 8%, transparent);
+}
+
+/* 提示条：轻一点，别像一块盖在纸上的板 */
+.toast {
+  background: color-mix(in srgb, #17130F 84%, transparent);
+  border: 1px solid color-mix(in srgb, #fff 7%, transparent);
+  border-radius: 10px;
+  padding: 7px 13px;
+  font-size: 11.5px;
+  letter-spacing: 0.2px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 30px -14px rgba(0, 0, 0, 0.85);
+}
+
+/* 面板：圆角放大一档，投影更远更散，浮起来才有层次 */
+.panel {
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, #fff 7%, transparent);
+  box-shadow: 0 28px 80px -34px rgba(0, 0, 0, 0.9), 0 2px 8px -3px rgba(0, 0, 0, 0.5);
+}
+
+/* 滚动条：细、暗、圆头 */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, #fff 12%, transparent);
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, #fff 20%, transparent); }
+
+/* 页面卡：深框里嵌一张纸，而不是一块白贴纸漂在深色上 */
+.page-card {
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(18, 15, 12, 0.55);
+  border: 1px solid color-mix(in srgb, #fff 8%, transparent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 18px -8px rgba(0, 0, 0, 0.55);
+}
+.page-card img { border-radius: 6px; }
+.page-card.active {
+  border-color: color-mix(in srgb, var(--accent) 88%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 8px 20px -8px rgba(0, 0, 0, 0.6),
+    0 0 18px -6px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+/* 标题/页码：深色半透明遮罩压白字，跟深色外壳是一套；白底黑字太抢戏 */
+.page-card .pc-title {
+  left: 3px; right: 3px; top: 3px;
+  border-radius: 6px 6px 0 0;
+  font-size: 8.5px; line-height: 12px;
+  color: color-mix(in srgb, #FFF6E8 88%, transparent);
+  background: linear-gradient(180deg, rgba(18, 15, 12, 0.78), rgba(18, 15, 12, 0));
+  padding: 1px 3px 7px;
+}
+.page-card .pc-num {
+  left: 3px; right: 3px; bottom: 3px;
+  border-radius: 0 0 6px 6px;
+  font-size: 9px; line-height: 13px;
+  color: color-mix(in srgb, #FFF6E8 72%, transparent);
+  background: linear-gradient(0deg, rgba(18, 15, 12, 0.72), rgba(18, 15, 12, 0));
+}
+/* 页面条与画布之间给一道极细的分界，两层才分得开 */
+.pagestrip { box-shadow: inset -1px 0 0 color-mix(in srgb, #fff 4%, transparent); }
+
+/* 页卡标签遮罩收一点：暗带别把纸压脏，只做一层薄薄的压边 */
+.page-card .pc-title {
+  background: linear-gradient(180deg, rgba(18, 15, 12, 0.62), rgba(18, 15, 12, 0));
+  padding: 1px 3px 6px;
+}
+.page-card .pc-num {
+  background: linear-gradient(0deg, rgba(18, 15, 12, 0.56), rgba(18, 15, 12, 0));
+}
+.page-card.active { box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.6), 0 0 16px -6px color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* 页卡再收一档：缝宽 4px，纸才嵌得进去；标题字号与页码对齐优化 */
+.page-card { padding: 4px; border-radius: 10px; border-color: color-mix(in srgb, #fff 6%, transparent); }
+.page-card img { border-radius: 6px; }
+.page-card .pc-title { left: 4px; right: 4px; top: 4px; font-size: 9px; line-height: 12px; }
+.page-card .pc-num { left: 4px; right: 4px; bottom: 4px; font-size: 9px; }
+.save-state { gap: 6px !important; font-size: 11px !important; }
+
+/* 滑块：左段是"已经走过的路"（铜色），右段是"还能走的路"（灰）。
+   以前整条轨道都是一个渐变色，看起来永远像拉满。 */
+.panel input[type='range']::-webkit-slider-runnable-track,
+.pop-size input[type='range']::-webkit-slider-runnable-track,
+.size-box input[type='range']::-webkit-slider-runnable-track {
+  background-color: transparent;
+  background-image: linear-gradient(90deg,
+    color-mix(in srgb, var(--accent) 92%, #fff) 0 var(--p, 50%),
+    color-mix(in srgb, #fff 11%, transparent) var(--p, 50%) 100%);
+}
+
+/* 软件渲染下 backdrop-filter 是每帧都要重算的一笔大开销：
+   工具条和提示条底下本来就是深色画布，用实色（带一点点透明度）视觉几乎没差，
+   却能把这笔开销直接省掉。 */
+.toolbar,
+body.layout-xo .toolbar {
+  backdrop-filter: none !important;
+  background: color-mix(in srgb, var(--panel) 96%, transparent) !important;
+}
+.toast {
+  backdrop-filter: none !important;
+  background: color-mix(in srgb, #191410 92%, transparent) !important;
+}
+
+/* 页面条的分界线跟着布局走：竖排画右侧，横排画上侧 */
+.pagestrip { box-shadow: none; }
+body.layout-xo .pagestrip { box-shadow: inset -1px 0 0 color-mix(in srgb, #fff 4%, transparent); }
+body.layout-classic .pagestrip { box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 4%, transparent); }
