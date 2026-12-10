@@ -596,9 +596,12 @@ window.IB = window.IB || {};
     const page = rect.page;
     if (!S.hasContent(page)) return;
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(rect.x, rect.y, rect.w, rect.h);
-    ctx.clip();
+    /* 无限画布没有页边界：画布之外不许画的东西，在这儿全都放行 */
+    if (!rect.canvas) {
+      ctx.beginPath();
+      ctx.rect(rect.x, rect.y, rect.w, rect.h);
+      ctx.clip();
+    }
     ctx.translate(rect.x, rect.y);
     const minds = page.minds || [];
     for (let i = 0; i < minds.length; i++) drawMind(ctx, minds[i]);
@@ -1062,6 +1065,8 @@ window.IB = window.IB || {};
     const pi = pageIndexOf(mind);
     const page = pageOf(pi);
     if (!page) return false;
+    /* 无限画布：整片区域都能放，导图爱放哪儿放哪儿，别往纸里拽 */
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) return false;
     const L = S.layout(mind);
     if (!L || !L.list.length) return false;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;

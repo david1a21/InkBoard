@@ -26,6 +26,23 @@ window.IB = window.IB || {};
     const doc = IB.doc.doc;
     const page = doc && doc.pages[idx];
     if (!page) return [];
+    /* 无限画布：按「实际写到哪儿」切成一页一页，左上角从内容处开始 */
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) {
+      const bb = IB.render.contentBBox(page);
+      if (!bb) return [{ idx: idx, x0: 0, y0: 0, w: page.w, h: page.h }];
+      const pad = 60;
+      const left = bb.x - pad, top = bb.y - pad;
+      const right = bb.x + bb.w + pad, bottom = bb.y + bb.h + pad;
+      const cols = Math.max(1, Math.ceil((right - left) / page.w));
+      const rows = Math.max(1, Math.ceil((bottom - top) / page.h));
+      const out = [];
+      for (let r = 0; r < rows; r++) {
+        for (let cc = 0; cc < cols; cc++) {
+          out.push({ idx: idx, x0: left + cc * page.w, y0: top + r * page.h, w: page.w, h: page.h });
+        }
+      }
+      return out;
+    }
     const full = IB.doc.pageWidth(page);
     if (full <= page.w + 1) return [{ idx: idx, x0: 0, w: page.w, h: page.h }];
     const right = Math.min(full, IB.render.contentRight(page) + 60);
@@ -49,7 +66,7 @@ window.IB = window.IB || {};
   };
 
   function segJpeg(seg, scale, quality) {
-    const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, scale || 2);
+    const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, scale || 2, seg.y0 || 0, seg.h);
     const dataUrl = cv.toDataURL('image/jpeg', quality == null ? 0.92 : quality);
     return { b64: dataUrl.split(',')[1] || '', w: cv.width, h: cv.height };
   }
@@ -181,6 +198,19 @@ window.IB = window.IB || {};
   X.thumb = function (idx, width) {
     const page = IB.doc.doc.pages[idx];
     if (!page) return '';
+    /* 无限画布：缩略图要跟着「内容范围」走，不能只截纸的左上角那一块 */
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) {
+      const bb = IB.render.contentBBox(page) || { x: 0, y: 0, w: page.w, h: page.h };
+      const pad = 50;
+      const w = bb.w + pad * 2, hh = bb.h + pad * 2;
+      const sc = Math.max(0.02, Math.min(0.4, (width || 150) / w));
+      try {
+        const c = IB.render.renderRegionCanvas(idx, bb.x - pad, w, sc, bb.y - pad, hh);
+        return c.toDataURL('image/jpeg', 0.62);
+      } catch (e) {
+        return '';
+      }
+    }
     const scale = Math.max(0.06, Math.min(0.3, (width || 150) / page.w));
     try {
       const c = IB.render.renderThumbCanvas

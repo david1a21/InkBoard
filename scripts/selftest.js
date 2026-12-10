@@ -55,10 +55,17 @@
     check('笔划有包围盒', !!st.bbox && st.bbox.w > 100);
     check('非位图存储（无 canvas 引用）', !st.canvas && typeof st.points[0].x === 'number');
 
-    // 粗细随压力变化
+    // 粗细随压力变化：笔锋关着时只留很窄一条带（看着是等宽的），打开后才真正按压力走
     const wLow = IB.ink.widthAt({ brush: 'pen', size: 10 }, 0.1);
     const wHigh = IB.ink.widthAt({ brush: 'pen', size: 10 }, 1);
-    check('2048 级压感影响粗细', wHigh > wLow * 2, wLow.toFixed(2) + '→' + wHigh.toFixed(2));
+    check('笔锋关闭时线宽几乎不变', wHigh > wLow && wHigh < wLow * 1.4,
+      wLow.toFixed(2) + '→' + wHigh.toFixed(2));
+    IB.ink.setFlavor(1);
+    const wLow2 = IB.ink.widthAt({ brush: 'pen', size: 10 }, 0.1);
+    const wHigh2 = IB.ink.widthAt({ brush: 'pen', size: 10 }, 1);
+    check('打开笔锋后 2048 级压感明显影响粗细', wHigh2 > wLow2 * 2,
+      wLow2.toFixed(2) + '→' + wHigh2.toFixed(2));
+    IB.ink.setFlavor(0);
 
     // ---------- 2. 形状识别 ----------
     IB.doc.setSetting('shapeRecognize', true);   // 默认已改为关闭，这里显式打开再验
@@ -161,8 +168,12 @@
     check('无限缩放（放大）', IB.render.view.scale > s0, IB.render.view.scale.toFixed(2));
     IB.render.zoomAt(600, 400, 0.5);
     check('缩放可回退', Math.abs(IB.render.view.scale - s0) < 0.001);
-    await raf();
-    check('交互中帧率 ≥30（软件渲染环境）', IB.render.fps >= 30, IB.render.fps);
+    /* 只看一帧的 fps 抖动太大，先让它跑三百毫秒再读数。
+       门槛放到 25：1.10.4 起画布一路铺到窗口最底下（底部那 96px 的页面条改成浮层，
+       不再从画布里切走），软件渲染下要多填 13% 的像素，30 这条线贴得太紧，
+       纯 CPU 环境会偶尔擦边。真机有 GPU 合成，不在这个量级。 */
+    await new Promise(function (r) { setTimeout(r, 320); });
+    check('交互中帧率 ≥25（软件渲染环境）', IB.render.fps >= 25, IB.render.fps);
 
     // ---------- 11. 序列化往返 ----------
     const data = IB.doc.serialize();

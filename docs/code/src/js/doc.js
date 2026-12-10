@@ -40,7 +40,7 @@ window.IB = window.IB || {};
     inkFlavor: 0,             // 笔锋强度 0 = 关（宽度只听压感）/ 0.45 轻 / 1 标准
     feelPreset: 'normal',     // precise | normal | smooth —— 一键手感
     touchDrawing: true,       // 关掉触控手势时，手指也不落笔（防掌托）
-    flow: 'paged'             // paged = 一页一张纸 / tile = 一页一条可以一直往右写的长卷
+    flow: 'paged'             // paged = 一页一张纸 / canvas = 无限画布（整片区域都能写）
   };
 
   const D = (IB.doc = {
@@ -254,6 +254,9 @@ window.IB = window.IB || {};
       settings: Object.assign({}, DEFAULT_SETTINGS, data.settings || {})
     };
     d.settings.sizes = Object.assign({}, DEFAULT_SETTINGS.sizes, (data.settings && data.settings.sizes) || {});
+    /* 1.10.x 的「平铺/长卷」已经被无限画布取代：纸不能再往右拉长了，
+       直接换模式，内容坐标一个不动。 */
+    if (d.settings.flow === 'tile') d.settings.flow = 'canvas';
     /* v1.6 把默认笔宽整体调粗了一档（默认值在缩小视图下太细，粗细变化全被抗锯齿吃掉）。
        只升级「三项都还停在旧默认值」的文档，也就是用户从没手动调过笔宽的那些，
        调过的保持原样。 */
@@ -593,37 +596,37 @@ window.IB = window.IB || {};
     return p;
   };
 
-  /* ---------------- 平铺模式（一页一条长卷） ----------------
-     分页模式下每页就是一张纸，写满了只能翻页；
-     平铺模式下每页的纸可以一直往右延伸，一整章就在同一条纸上写完，
-     导出时再按纸宽自动切回一页一页。 */
-  D.isTile = function () {
-    return !!(D.doc && D.doc.settings && D.doc.settings.flow === 'tile');
+  /* ---------------- 无限画布 ----------------
+     分页模式下每页就是一张纸，写满了只能翻页。
+     无限画布模式下纸没有边界：整片画面都是纸，往哪写都行，
+     坐标可以跑到页面矩形外面（负数也算），导出时再按内容范围切成一页一页。
+     早期 1.10 的「平铺（长卷）」就是把纸往右拉长，那种纸还是有边的，
+     结果只能在一条横带里写字——这一版把它整个换掉了。 */
+  D.isCanvas = function () {
+    return !!(D.doc && D.doc.settings && D.doc.settings.flow === 'canvas');
   };
+  /* 旧名字，老代码/测试还在用 */
+  D.isTile = D.isCanvas;
 
-  /* 这一页的纸有多宽：分页模式下就是纸宽，平铺模式下是长卷的当前长度 */
+  /* 这一页的纸有多宽。无限画布模式下没有"长卷"，就是纸宽本身 */
   D.pageWidth = function (page) {
     if (!page) return 0;
-    if (D.isTile() && page.tileW > page.w) return page.tileW;
+    if (!D.isCanvas() && page.tileW > page.w) return page.tileW;
     return page.w;
   };
 
   D.setFlow = function (mode) {
     const d = D.doc;
     if (!d) return;
-    const before = d.settings.flow || 'paged';
-    const after = mode === 'tile' ? 'tile' : 'paged';
+    const before = d.settings.flow === 'canvas' ? 'canvas' : 'paged';
+    const after = (mode === 'canvas' || mode === 'tile') ? 'canvas' : 'paged';
     if (before === after) return;
-    const seeds = [];
+    const prevIdx = D.pageIndex;
     const apply = function () {
       d.settings.flow = after;
-      if (after === 'tile') {
-        // 每条长卷先给三页纸的长度，写到边上会自动再长
-        for (let i = 0; i < d.pages.length; i++) {
-          const p = d.pages[i];
-          if (!p.tileW || p.tileW < p.w) { seeds[i] = p.tileW; p.tileW = p.w * 3; }
-        }
-      }
+      /* 无限画布只有一张画布：切过去就用第一页当画布。
+         多页的笔记切回来还是原样，内容一条没丢。 */
+      if (after === 'canvas') D.pageIndex = 0;
       D.touch();
       emit('pages');
       emit('invalidate');
@@ -631,14 +634,14 @@ window.IB = window.IB || {};
     };
     const revert = function () {
       d.settings.flow = before;
-      for (let i = 0; i < seeds.length; i++) if (seeds[i] != null) d.pages[i].tileW = seeds[i];
+      D.pageIndex = Math.min(prevIdx, d.pages.length - 1);
       D.touch();
       emit('pages');
       emit('invalidate');
       emit('change', { reason: 'flow' });
     };
     apply();
-    D.history.push({ label: after === 'tile' ? '切到平铺模式' : '切回分页模式', undo: revert, redo: apply });
+    D.history.push({ label: after === 'canvas' ? '切到无限画布' : '切回分页模式', undo: revert, redo: apply });
   };
 
   /* 写到边上就自动再接一页纸那么长。这一步不记撤销：

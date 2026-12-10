@@ -103,6 +103,15 @@ window.IB = window.IB || {};
   R.layout = function () {
     const doc = IB.doc.doc;
     const out = [];
+    /* 无限画布：只有一块「纸」，没有页间距、没有上下边界，
+       坐标原点就是纸的左上角，内容可以往四个方向的任意处写。 */
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) {
+      const p = doc.pages[Math.min(IB.doc.pageIndex, doc.pages.length - 1)];
+      if (!p) { R.pageRects = []; return []; }
+      out.push({ page: p, x: 0, y: 0, w: p.w, h: p.h, index: IB.doc.pageIndex, canvas: true });
+      R.pageRects = out;
+      return out;
+    }
     let y = 0;
     for (let i = 0; i < doc.pages.length; i++) {
       const p = doc.pages[i];
@@ -198,8 +207,10 @@ window.IB = window.IB || {};
     IB.doc.emit('view');
   };
 
-  /* 放大/缩小之后如果视口里连一页都看不到，就把当前页拉回视口中央。
-     否则会「越放大越空」，只剩背景色，看起来像内容全没了。 */
+  /* 以前放大之后如果视口里一页都看不到，会把当前页「拽」回屏幕中央。
+     结果就是：想放大看边角、或者把视线挪到纸外面，画面自己跳回去。
+     现在一刀砍掉——视图完全听手，想看哪儿就看哪儿。函数留着给外部调用，
+     内部任何缩放/平移都不再自动触发。 */
   function ensurePageVisible() {
     const rects = R.layout();
     if (!rects.length) return false;
@@ -228,7 +239,6 @@ window.IB = window.IB || {};
     v.y = py - before.y * next;
     markPreview();
     if (hard) R.flushPreview();   // 按钮/快捷键点一下，要立刻清楚，不留糊帧
-    ensurePageVisible();
     IB.doc.emit('view');
   };
 
@@ -241,7 +251,6 @@ window.IB = window.IB || {};
     R.view.y = cy - before.y * R.view.scale;
     markPreview();
     if (hard) R.flushPreview();
-    ensurePageVisible();
     IB.doc.emit('view');
   };
 
@@ -251,6 +260,58 @@ window.IB = window.IB || {};
     IB.doc.emit('view');
   };
 
+  /* 一页上「内容写到哪儿」的包围盒（页面局部坐标）。
+     无限画布没有页边界，只能靠这个知道该往哪儿对焦、导出要切多宽。 */
+  R.contentBBox = function (page) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const put = function (x, y, w, h) {
+      if (x < x0) x0 = x;
+      if (y < y0) y0 = y;
+      if (x + w > x1) x1 = x + w;
+      if (y + h > y1) y1 = y + h;
+    };
+    const inkMap = (page && page.ink) || {};
+    Object.keys(inkMap).forEach(function (lid) {
+      (inkMap[lid] || []).forEach(function (st) {
+        let bb = st.bbox;
+        if (!bb) {
+          bb = { x: Infinity, y: Infinity, w: 0, h: 0 };
+          const pts = st.points || [];
+          let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+          for (let i = 0; i < pts.length; i++) {
+            if (pts[i].x < a) a = pts[i].x;
+            if (pts[i].y < b) b = pts[i].y;
+            if (pts[i].x > c) c = pts[i].x;
+            if (pts[i].y > d) d = pts[i].y;
+          }
+          if (a !== Infinity) bb = { x: a, y: b, w: c - a, h: d - b };
+        }
+        if (bb && bb.x !== Infinity) put(bb.x, bb.y, bb.w, bb.h);
+      });
+    });
+    const txMap = (page && page.texts) || {};
+    Object.keys(txMap).forEach(function (lid) {
+      (txMap[lid] || []).forEach(function (t) {
+        if (!t || !t.text) return;
+        const lines = String(t.text).split('\n').length;
+        const size = t.size || 34;
+        put(t.x || 0, t.y || 0, t.w || 200, size * (t.lh || 1.5) * lines);
+      });
+    });
+    ((page && page.shapes) || []).forEach(function (sh) {
+      if (sh.x == null || sh.w == null) return;
+      put(sh.x, sh.y, sh.w, sh.h || 0);
+    });
+    ((page && page.minds) || []).forEach(function (md) {
+      (md.nodes || []).forEach(function (n) {
+        put((md.x || 0) + (n.x || 0), (md.y || 0) + (n.y || 0), n.w || 0, n.h || 0);
+      });
+    });
+    ((page && page.tapes) || []).forEach(function (t) { put(t.x || 0, t.y || 0, t.w || 0, t.h || 0); });
+    if (x0 === Infinity) return null;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  };
+
   R.fitPage = function (idx, margin) {
     const rects = R.layout();
     const r = rects[idx == null ? IB.doc.pageIndex : idx];
@@ -258,6 +319,20 @@ window.IB = window.IB || {};
     const m = margin == null ? 0.9 : margin;
     const g = R.gutterTop || 0;
     const availH = Math.max(120, R.cssH - g);
+    /* 无限画布：对焦到「有内容的区域」，没内容就给一张纸的大小 */
+    if (r.canvas) {
+      const pg = r.page;
+      const bb = R.contentBBox(pg) || { x: 0, y: 0, w: pg.w * 0.7, h: pg.h * 0.5 };
+      const pad = 90;
+      const bw = bb.w + pad * 2, bh = bb.h + pad * 2;
+      const sc = U.clamp(Math.min((R.cssW * m) / bw, (availH * m) / bh), R.minScale, R.maxScale);
+      R.view.scale = sc;
+      R.view.x = (R.cssW - bw * sc) / 2 - (bb.x - pad) * sc;
+      R.view.y = g + (availH - bh * sc) / 2 - (bb.y - pad) * sc;
+      R.invalidate(); R.invalidateLive();
+      IB.doc.emit('view');
+      return;
+    }
     /* 平铺模式下整条长卷可能有十几屏宽，"适应页面"只按一屏来算，
        否则一按就把字缩成一条线 */
     const tile = IB.doc.isTile && IB.doc.isTile();
@@ -277,9 +352,19 @@ window.IB = window.IB || {};
     const r = rects[idx];
     if (!r) return;
     const s = R.view.scale;
-    const tile = IB.doc.isTile && IB.doc.isTile();
-    const w = tile ? r.page.w : r.w;
-    R.view.x = tile ? Math.round(R.cssW * 0.04) : (R.cssW - w * s) / 2;
+    if (r.canvas) {
+      const pg = r.page;
+      const bb = R.contentBBox(pg) || { x: 0, y: 0, w: pg.w * 0.7, h: pg.h * 0.5 };
+      const cx = bb.x + bb.w / 2, cy = bb.y + bb.h / 2;
+      R.view.x = R.cssW / 2 - cx * s;
+      R.view.y = (R.gutterTop || 0) + Math.max(120, R.cssH - (R.gutterTop || 0)) / 2 - cy * s;
+      R.invalidate(); R.invalidateLive();
+      IB.doc.emit('view');
+      return;
+    }
+    const tile = false;
+    const w = r.w;
+    R.view.x = (R.cssW - w * s) / 2;
     R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
     R.invalidate(); R.invalidateLive();
     IB.doc.emit('view');
@@ -648,6 +733,54 @@ window.IB = window.IB || {};
     return _noisePat;
   }
 
+  /* 无限画布的「纸」：没有边界，模板按文档坐标一格一格铺到视口外，
+     平移时线条跟着一起走，看上去就是一整张铺不到头的纸。 */
+  function drawCanvasSheet(ctx, page, vr) {
+    const p = IB.doc.doc.paper || {};
+    const spacing = Math.max(18, p.spacing || 46);
+    const color = p.lineColor || '#D8D2C4';
+    const tpl = page.template || 'blank';
+    if (tpl === 'blank') return;
+    const dot = tpl === 'dot';
+    const lines = tpl === 'line';
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vr.x - 2, vr.y - 2, vr.w + 4, vr.h + 4);
+    ctx.clip();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.1;
+    const x0 = Math.floor(vr.x / spacing) * spacing;
+    const y0 = Math.floor(vr.y / spacing) * spacing;
+    if (dot) {
+      const r = Math.max(0.9, spacing * 0.045);
+      for (let y = y0; y < vr.y + vr.h + spacing; y += spacing) {
+        for (let x = x0; x < vr.x + vr.w + spacing; x += spacing) {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+      return;
+    }
+    ctx.beginPath();
+    for (let y = y0; y < vr.y + vr.h + spacing; y += spacing) {
+      ctx.moveTo(Math.round(vr.x), Math.round(y) + 0.5);
+      ctx.lineTo(Math.round(vr.x + vr.w), Math.round(y) + 0.5);
+    }
+    /* 单行本只画横线；方格以及其它「整页版式」的模板在无限画布上统一铺方格——
+       康奈尔、错题本那些是靠页边界定位的，铺不到头，方格是唯一可能的等价物。 */
+    if (!lines) {
+      for (let x = x0; x < vr.x + vr.w + spacing; x += spacing) {
+        ctx.moveTo(Math.round(x) + 0.5, Math.round(vr.y));
+        ctx.lineTo(Math.round(x) + 0.5, Math.round(vr.y + vr.h));
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function buildStatic() {
     if (!stCanvas) { stCanvas = document.createElement('canvas'); stCtx = stCanvas.getContext('2d'); }
     if (stCanvas.width !== base.width || stCanvas.height !== base.height) {
@@ -659,7 +792,10 @@ window.IB = window.IB || {};
     const viewRect = R.visibleDocRect();
     stCtx.setTransform(1, 0, 0, 1, 0, 0);
     stCtx.clearRect(0, 0, stCanvas.width, stCanvas.height);
-    const bg = (IB.ui && IB.ui.canvasBg) ? IB.ui.canvasBg() : ((doc.settings && doc.settings.bgColor) || '#1B1713');
+    const canvasMode = IB.doc.isCanvas && IB.doc.isCanvas();
+    const bg = canvasMode
+      ? (doc.paper.color || '#FFFDF7')
+      : ((IB.ui && IB.ui.canvasBg) ? IB.ui.canvasBg() : ((doc.settings && doc.settings.bgColor) || '#1B1713'));
     stCtx.fillStyle = bg;
     stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
     if (luminance(bg) < 0.45) {
@@ -683,7 +819,15 @@ window.IB = window.IB || {};
         stCtx.restore();
       }
     }
-    /* 四周一圈极淡暗角：视线自然收回纸上，画面不至于「白纸浮在一片均匀的黑」 */
+    /* 四周一圈极淡暗角：视线自然收回纸上，画面不至于「白纸浮在一片均匀的黑」。
+       无限画布是整片纸，不需要这层暗角，给了反而像一块被框住的纸。 */
+    if (canvasMode) {
+      stCtx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
+      drawCanvasSheet(stCtx, doc.pages[Math.min(IB.doc.pageIndex, doc.pages.length - 1)], viewRect);
+      R.bgNow = bg;
+      stKey = staticKey();
+      return;
+    }
     const vg = stCtx.createRadialGradient(
       stCanvas.width / 2, stCanvas.height * 0.5, Math.min(stCanvas.width, stCanvas.height) * 0.38,
       stCanvas.width / 2, stCanvas.height * 0.5, Math.max(stCanvas.width, stCanvas.height) * 0.78);
@@ -725,9 +869,11 @@ window.IB = window.IB || {};
       const tapes = rect.page.tapes;
       if (!tapes || !tapes.length) continue;
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(rect.x, rect.y, rect.w, rect.h);
-      ctx.clip();
+      if (!rect.canvas) {
+        ctx.beginPath();
+        ctx.rect(rect.x, rect.y, rect.w, rect.h);
+        ctx.clip();
+      }
       for (let j = 0; j < tapes.length; j++) {
         const t = tapes[j];
         if (t.hidden) continue;
@@ -790,14 +936,18 @@ window.IB = window.IB || {};
         const arr = rect.page.ink[layer.id];
         const tx = (rect.page.texts || {})[layer.id];
         if (!((arr && arr.length) || (tx && tx.length))) continue;
-        const ps = pageScreen(rect);
+        /* 无限画布没有页边界，隔离层直接用整块画布 */
+        const ps = rect.canvas
+          ? { x: 0, y: 0, w: base.width, h: base.height }
+          : pageScreen(rect);
         if (ps.w <= 0 || ps.h <= 0) continue;
         sc.setTransform(1, 0, 0, 1, 0, 0);
         sc.clearRect(ps.x, ps.y, ps.w, ps.h);
         sc.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
         sc.save();
         sc.beginPath();
-        sc.rect(rect.x, rect.y, rect.w, rect.h);
+        if (rect.canvas) sc.rect(viewRect.x - 2, viewRect.y - 2, viewRect.w + 4, viewRect.h + 4);
+        else sc.rect(rect.x, rect.y, rect.w, rect.h);
         sc.clip();
         drawStrokesOfPage(sc, rect, layer, viewRect);
         drawTextsOfPage(sc, rect, layer, viewRect);
@@ -836,6 +986,8 @@ window.IB = window.IB || {};
 
   R.invalidateInk = function (idx) {
     if (idx == null) { dirtyBase = true; return; }
+    /* 无限画布的笔迹没有页边界，页级局部重绘切不出干净的矩形，直接全量 */
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) { dirtyBase = true; return; }
     dirtyInk.add(idx);
   };
 
@@ -843,6 +995,7 @@ window.IB = window.IB || {};
      荧光笔 / 橡皮 / 半透明图层提交时走这里，代替整屏重绘。 */
   R.paintDirtyInk = function () {
     if (!IB.doc.doc || !dirtyInk.size) return;
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) { dirtyInk.clear(); dirtyBase = true; return; }
     const t0 = U.now();
     if (!stCanvas || staticKey() !== stKey) buildStatic();
     const rects = R.layout();
@@ -1073,23 +1226,30 @@ window.IB = window.IB || {};
 
   /* 只渲染纸上的一段（平铺模式导出时按纸宽切片用）。
      模板线始终按"整条长卷"的尺度铺，所以相邻两页切出来的行线能接得上。 */
-  R.renderRegionCanvas = function (idx, x0, w, scale) {
+  R.renderRegionCanvas = function (idx, x0, w, scale, y0, hgt) {
     const doc = IB.doc.doc;
     const page = doc.pages[idx];
     const s = scale || 2;
+    y0 = y0 || 0;
     const full = IB.doc.pageWidth(page);
+    const hh = hgt || page.h;
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w * s));
-    c.height = Math.max(1, Math.round(page.h * s));
+    c.height = Math.max(1, Math.round(hh * s));
     const ctx = c.getContext('2d');
     ctx.fillStyle = doc.paper.color || '#fff';
     ctx.fillRect(0, 0, c.width, c.height);
-    ctx.setTransform(s, 0, 0, s, -x0 * s, 0);
+    ctx.setTransform(s, 0, 0, s, -x0 * s, -y0 * s);
     if (page.bg && page.bg.src) {
       const img = getImage(page.bg.src);
       if (img.complete && x0 < page.w) ctx.drawImage(img, 0, 0, page.w, page.h);
     }
-    drawTemplate(ctx, page, { x: 0, y: 0, w: full, h: page.h, page: page });
+    /* 无限画布：纸没有边界，模板按整片铺 */
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) {
+      drawCanvasSheet(ctx, page, { x: x0, y: y0, w: w, h: hh });
+    } else {
+      drawTemplate(ctx, page, { x: 0, y: 0, w: full, h: page.h, page: page });
+    }
     if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);
     for (let li = 0; li < doc.layers.length; li++) {
       const layer = doc.layers[li];
@@ -1097,13 +1257,13 @@ window.IB = window.IB || {};
       const sc = document.createElement('canvas');
       sc.width = c.width; sc.height = c.height;
       const sx = sc.getContext('2d');
-      sx.setTransform(s, 0, 0, s, -x0 * s, 0);
+      sx.setTransform(s, 0, 0, s, -x0 * s, -y0 * s);
       const arr = page.ink[layer.id] || [];
       for (let i = 0; i < arr.length; i++) ink.draw(sx, arr[i]);
       const txArr = (page.texts || {})[layer.id] || [];
       for (let i = 0; i < txArr.length; i++) if (txArr[i] && txArr[i].text) IB.text.draw(sx, txArr[i]);
       ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
-      ctx.drawImage(sc, 0, 0, w, page.h);
+      ctx.drawImage(sc, 0, 0, w, hh);
       ctx.globalAlpha = 1;
     }
     return c;
@@ -1214,15 +1374,16 @@ window.IB = window.IB || {};
     const s = scale || 2;
     /* 平铺模式下"当前页"就是一条长卷：PNG 直接导整条（不是只导首段），
        但设备像素数得压一下，几万像素宽的画布会把内存吃光 */
-    if (page && IB.doc.isTile && IB.doc.isTile()) {
-      const full = IB.doc.pageWidth(page);
-      if (full > page.w + 1) {
-        const right = Math.max(page.w, Math.min(full, R.contentRight(page) + 60));
-        let sc = s;
-        const MAXPX = 9000;
-        if (right * sc > MAXPX) sc = MAXPX / right;
-        return R.renderRegionCanvas(idx, 0, right, sc).toDataURL('image/png');
-      }
+    if (page && IB.doc.isCanvas && IB.doc.isCanvas()) {
+      const bb = R.contentBBox(page) || { x: 0, y: 0, w: page.w, h: page.h };
+      const pad = 60;
+      const x0 = bb.x - pad, y0 = bb.y - pad;
+      const w = bb.w + pad * 2, hgt = bb.h + pad * 2;
+      let sc = s;
+      const MAXPX = 9000;
+      const k = Math.min(MAXPX / w, MAXPX / hgt);
+      if (k < sc) sc = k;
+      return R.renderRegionCanvas(idx, x0, w, sc, y0, hgt).toDataURL('image/png');
     }
     return R.renderPageCanvas(idx, s).toDataURL('image/png');
   };

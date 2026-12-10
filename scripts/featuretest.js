@@ -56,11 +56,18 @@ IB.__ft.stepBrush = async function () {
     const pen = __ftStroke('pen', 10, [0.08, 0.4, 0.75, 1.0]);
     const fine = __ftStroke('fineliner', 10, [0.08, 0.4, 0.75, 1.0]);
     const bp = __ftStroke('brushpen', 10, [0.08, 0.4, 0.75, 1.0]);
+    /* 笔锋关掉的时候，压感只留一条很窄的带：整条线看着是等宽的。
+       以前这里仍按笔刷的 minRatio 走（0.16 起），轻按/收笔立刻细成针尖，
+       用户明明关了笔锋，看上去还是带锋——这是这一版修的东西。 */
+    const offRatio = IB.ink.widthAt(pen, 1.0) / IB.ink.widthAt(pen, 0.08);
+    ok('笔锋关闭时线宽基本一条线', offRatio > 1.0 && offRatio < 1.35, { ratio: offRatio.toFixed(2) });
+    ok('针管笔完全等粗', Math.abs(IB.ink.widthAt(fine, 0.08) - IB.ink.widthAt(fine, 1.0)) < 1e-6);
+    IB.ink.setFlavor(1);
     const penRatio = IB.ink.widthAt(pen, 1.0) / IB.ink.widthAt(pen, 0.08);
     const bpRatio = IB.ink.widthAt(bp, 1.0) / IB.ink.widthAt(bp, 0.08);
-    ok('钢笔随压感变粗细', penRatio > 1.8, { ratio: penRatio.toFixed(2) });
-    ok('针管笔完全等粗', Math.abs(IB.ink.widthAt(fine, 0.08) - IB.ink.widthAt(fine, 1.0)) < 1e-6);
+    ok('笔锋开到标准后钢笔随压感变粗细', penRatio > 1.8, { ratio: penRatio.toFixed(2) });
     ok('毛笔反差比钢笔更大（更出锋）', bpRatio > penRatio + 3, { pen: penRatio.toFixed(1), brushpen: bpRatio.toFixed(1) });
+    IB.ink.setFlavor(0);
 
     /* 3. 铅笔颗粒：同压力下宽度沿笔迹抖动 */
     const pc = __ftStroke('pencil', 12, [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6]);
@@ -430,8 +437,15 @@ IB.__ft.stepPages = async function () {
     await H.wait(260);
     ok('页面条能隐藏', strip.getBoundingClientRect().height === 0 || getComputedStyle(strip).display === 'none',
       { before: hShown, after: strip.getBoundingClientRect().height });
-    ok('隐藏后画布变高', board.getBoundingClientRect().height > bhShown + 40,
+    /* 页面条现在是浮在画布上的一层：藏与不藏，画布都一样高、一样铺到窗口最底下，
+       底部不该再出现一块「第二种颜色」的面积。 */
+    ok('页面条是浮层，藏起来画布尺寸不变',
+      Math.abs(board.getBoundingClientRect().height - bhShown) < 2,
       { before: Math.round(bhShown), after: Math.round(board.getBoundingClientRect().height) });
+    const stageEl = document.getElementById('stage');
+    ok('画布铺到窗口最底部（底下没有另一块底色）',
+      Math.abs(board.getBoundingClientRect().bottom - stageEl.getBoundingClientRect().bottom) < 2,
+      { board: Math.round(board.getBoundingClientRect().bottom), stage: Math.round(stageEl.getBoundingClientRect().bottom) });
     IB.ui.toggleStrip(false);
     await H.wait(200);
     ok('页面条能再显示回来', strip.getBoundingClientRect().height > 40);
@@ -565,15 +579,15 @@ IB.__ft.stepLive = async function () {
     // 放大到空白处会自动把页面拉回视口
     IB.render.fitPage(0);
     await H.wait(120);
+    /* 视图完全听手：跑到纸外面再放大，不能自己「跳回纸页面」 */
     IB.render.view.x = 99999; IB.render.view.y = 99999;
     IB.render.invalidate();
     IB.render.setZoom(8, { x: 600, y: 400 });
     await H.wait(180);
     const vr = IB.render.visibleDocRect();
-    const pr = IB.render.pageRects[0];
-    const hit = !(vr.y + vr.h < pr.y || vr.y > pr.y + pr.h || vr.x + vr.w < pr.x || vr.x > pr.x + pr.w);
-    ok('放大后视口里一定还有纸（不会只剩背景）', hit,
-      { vr: { x: Math.round(vr.x), y: Math.round(vr.y), w: Math.round(vr.w), h: Math.round(vr.h) } });
+    const pr0 = IB.render.pageRects[0];
+    ok('在纸外面放大不会自己跳回去', Math.abs(vr.x - pr0.x) > 50000 || Math.abs(vr.y - pr0.y) > 50000,
+      { vr: { x: Math.round(vr.x), y: Math.round(vr.y) }, page: { x: pr0.x, y: pr0.y } });
 
     // 形状识别默认关闭，开关能关能开
     ok('新文档默认不自动规整直线', IB.doc.doc.settings.shapeRecognize === false);
@@ -1089,8 +1103,9 @@ IB.__ft.stepV13 = async function () {
     const stripXo = document.getElementById('pageStrip').getBoundingClientRect();
     const boardXo = document.getElementById('board').getBoundingClientRect();
     const toolXo = document.getElementById('toolbar').getBoundingClientRect();
-    ok2('Xournal 布局：页面缩略条挪到左侧', stripXo.left < boardXo.left && stripXo.width < 130,
-      { stripLeft: Math.round(stripXo.left), boardLeft: Math.round(boardXo.left) });
+    ok2('Xournal 布局：页面缩略条挪到左侧', stripXo.left < boardXo.left + 20 &&
+      stripXo.left + stripXo.width < boardXo.left + boardXo.width / 2 && stripXo.width < 130,
+      { stripLeft: Math.round(stripXo.left), stripW: Math.round(stripXo.width) });
     ok2('Xournal 布局：工具栏横在顶部', toolXo.width > 300 && toolXo.height < 80 &&
       toolXo.top < boardXo.top + 30, { w: Math.round(toolXo.width), h: Math.round(toolXo.height) });
     ok2('切布局后画布按新宽度重新量过', Math.abs(IB.render.cssW - boardXo.width) < 2,
@@ -1162,9 +1177,10 @@ IB.__ft.stepV13 = async function () {
     ok2('笔尖贴边不触发（写字时不被抢）', !document.getElementById('toolbar').classList.contains('peek'));
     IB.ui.setEdgeHover(false);
     await H.wait(160);
-    ok2('关掉后页面条回到占位布局',
+    ok2('页面条始终是浮在画布上的一层（不占画布面积）',
       !document.body.classList.contains('edge-live') &&
-      getComputedStyle(document.getElementById('pageStrip')).position === 'static');
+      getComputedStyle(document.getElementById('pageStrip')).position === 'absolute' &&
+      getComputedStyle(document.getElementById('pageStrip')).backgroundColor === 'rgba(0, 0, 0, 0)');
 
     /* 页面条：页面 / 笔记本 两态切换 */
     ok2('页面条头上有页面和笔记本两个切换按钮',
@@ -1279,42 +1295,58 @@ IB.__ft.stepV13 = async function () {
 
     IB.ui.setLayout('classic');
 
-    /* 1.10：平铺模式——一页是一条可以一直往右写的长卷 */
+    /* 1.10.4：无限画布——纸没有边，整片区域都能写。
+       老版本是「一条往右无限延伸的长卷」，纸还是有边的，只能在一条横带里写。 */
     IB.ui.setLayout('xo');
     while (IB.doc.doc.pages.length > 1) IB.doc.removePage(IB.doc.doc.pages.length - 1);
     IB.ui.goPage(0);
     IB.doc.history.clear();
     const tw0 = IB.doc.doc.pages[0].w;
-    IB.doc.setFlow('tile');
-    ok2('切到平铺模式', IB.doc.isTile() === true, IB.doc.doc.settings.flow);
-    ok2('长卷先铺三张纸那么长', IB.doc.pageWidth(IB.doc.doc.pages[0]) === tw0 * 3, IB.doc.pageWidth(IB.doc.doc.pages[0]));
-    ok2('画布按长卷的真实宽度排版', IB.render.layout()[0].w === tw0 * 3, IB.render.layout()[0].w);
+    IB.doc.setFlow('canvas');
+    ok2('切到无限画布', IB.doc.isCanvas() === true, IB.doc.doc.settings.flow);
+    ok2('画布不再把纸往右拉长', IB.doc.pageWidth(IB.doc.doc.pages[0]) === tw0, IB.doc.pageWidth(IB.doc.doc.pages[0]));
+    ok2('无限画布只排一块纸', IB.render.layout().length === 1, IB.render.layout().length);
 
+    /* 往纸外面写：左边是负数、右下角越过了整张纸 */
     const lidT = IB.doc.doc.layers[0].id;
-    IB.doc.addStrokes(0, lidT, [{
-      id: 'st-far', color: '#20242C', size: 3, brush: 'pen',
-      points: [{ x: tw0 * 3.6, y: 300, p: 0.6 }, { x: tw0 * 3.7, y: 320, p: 0.6 }]
-    }]);
-    IB.doc.growTile(0, tw0 * 3.7 + 80);
-    ok2('写到边上会自动再接一张纸', IB.doc.pageWidth(IB.doc.doc.pages[0]) === tw0 * 4, IB.doc.pageWidth(IB.doc.doc.pages[0]));
+    IB.doc.addStrokes(0, lidT, [
+      { id: 'st-neg', color: '#20242C', size: 3, brush: 'pen', points: [{ x: -320, y: -240, p: 0.6 }, { x: -260, y: -200, p: 0.6 }] },
+      { id: 'st-far', color: '#20242C', size: 3, brush: 'pen', points: [{ x: tw0 * 2.2, y: 300, p: 0.6 }, { x: tw0 * 2.3, y: 320, p: 0.6 }] }
+    ]);
+    const bbT = IB.render.contentBBox(IB.doc.doc.pages[0]);
+    ok2('纸外写的笔迹也算进内容范围', bbT.x < -200 && bbT.x + bbT.w > tw0 * 2,
+      { left: Math.round(bbT.x), right: Math.round(bbT.x + bbT.w) });
 
+    /* 纸外面也能放思维导图，而且不许被拽回纸里 */
+    const mdOut = IB.shapes.addMind(0, -520, -380);
+    ok2('纸外也能放思维导图（不会被拽回纸里）',
+      !!mdOut && Math.abs(mdOut.x + 520) < 160 && Math.abs(mdOut.y + 380) < 160,
+      mdOut ? [Math.round(mdOut.x), Math.round(mdOut.y)] : null);
+
+    /* 导出：按实际写到的范围切页，而不是按拉长的纸 */
     const segs = IB.exporter.segmentsOf(0);
-    ok2('导出时按纸宽切成多张', segs.length === 4, segs.length);
-    ok2('每段都给足一整张纸宽', segs.every(function (g) { return g.w === tw0; }), segs.map(function (g) { return Math.round(g.w); }));
-    ok2('相邻两段首尾相接', segs[1].x0 === segs[0].w, [segs[0].x0, segs[0].w, segs[1].x0]);
-
-    const region = IB.render.renderRegionCanvas(0, tw0, tw0 / 2, 1);
-    ok2('切片渲染只画那一段', region.width === Math.round(tw0 / 2) && region.height === IB.doc.doc.pages[0].h,
+    ok2('导出时按内容范围切成多张', segs.length >= 3, segs.length);
+    ok2('每一段都是一整张纸大小', segs.every(function (g) { return g.w === tw0 && g.h === IB.doc.doc.pages[0].h; }),
+      segs.map(function (g) { return Math.round(g.w); }));
+    const region = IB.render.renderRegionCanvas(0, -600, 600, 1, -400, 700);
+    ok2('切片渲染能从纸外的坐标开始', region.width === 600 && region.height === 700,
       [region.width, region.height]);
 
-    IB.doc.history.clear();
+    /* 视图听手：在纸外放大，不许自己跳回纸 */
+    IB.render.view.x = -9999; IB.render.view.y = -9999;
+    IB.render.setZoom(6, { x: 400, y: 300 });
+    const vrT = IB.render.visibleDocRect();
+    ok2('在纸外面放大不会自己跳回去', Math.abs(vrT.x) > 5000, Math.round(vrT.x));
+
     IB.doc.setFlow('paged');
-    ok2('切回分页模式长卷收起', IB.doc.isTile() === false && IB.render.layout()[0].w === tw0,
+    await H.wait(80);
+    ok2('切回分页模式又变回一张纸', IB.doc.isCanvas() === false && IB.render.layout()[0].w === tw0,
       [IB.doc.doc.settings.flow, IB.render.layout()[0].w]);
     IB.doc.history.undo();
-    ok2('切换平铺可以撤销', IB.doc.isTile() === true, IB.doc.doc.settings.flow);
+    ok2('切换画布可以撤销', IB.doc.isCanvas() === true, IB.doc.doc.settings.flow);
     IB.doc.setFlow('paged');
     IB.doc.history.clear();
+
     IB.ui.setLayout('classic');
 
     IB.tools.setTool('pen');

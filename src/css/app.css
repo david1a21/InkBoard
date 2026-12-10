@@ -2495,3 +2495,40 @@ body[data-mode="light"] .page-add.cont { color: color-mix(in srgb, var(--text) 4
 }
 .panel .color-line::-webkit-color-swatch-wrapper { padding: 0; }
 .panel .color-line::-webkit-color-swatch { border: none; border-radius: 5px; }
+
+/* ============================================================
+   1.10.4：页面条彻底融进画布
+   ------------------------------------------------------------
+   底部一直有一块「跟画布不是一个颜色」的横条：深色下偏暗、浅色下直接
+   白得发亮，看着像窗口底下缺了一块。原因不是渐变没调对，而是这条带子
+   本来就有自己的底色变量，而画布那一层是会随主题、纸色、甚至无限画布
+   变白的——跟着算永远差一档。
+   现在直接把它的底色拿掉：页卡浮在画布上，画布是什么颜色它就是什么颜色。
+   ============================================================ */
+.pagestrip,
+body[data-mode="light"] .pagestrip,
+body.layout-xo .pagestrip,
+body.layout-classic .pagestrip {
+  background: transparent;
+  border-top: 0;
+  border-right: 0;
+  box-shadow: none;
+}
+body.layout-xo .pagestrip { border-right: 1px solid color-mix(in srgb, var(--text) 6%, transparent); }
+
+/* 页面条不再从画布里「切走」一条：它变成浮在画布上的一层，
+   画布一路铺到窗口最底下。这样底部不会再有第二种底色（深色下发黑、
+   浅色下发白的那一块），也没有两套颜色对不齐的可能。 */
+.stage { position: relative; }
+.pagestrip {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 22;
+  height: 96px;
+  flex: 0 0 auto;
+}
+body.layout-xo .pagestrip {
+  left: 0; right: auto; top: 0; bottom: 0;
+  width: 108px; height: auto;
+  border-right: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
+}

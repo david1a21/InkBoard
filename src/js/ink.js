@@ -54,7 +54,14 @@ window.IB = window.IB || {};
     const base = stroke.size;
     if (CONST_WIDTH[stroke.brush]) return base;
     const q = U.pressureCurve(p == null ? 0.5 : p, cfg.gamma);
-    let w = base * (cfg.minRatio + (1 - cfg.minRatio) * q);
+    const fl0 = ink.flavor || 0;
+    /* 笔锋关掉的时候，压感只剩很窄的一条带（0.86~1）。
+       以前这里仍然用笔刷自己的 minRatio（钢笔低到 0.16）：手轻一点、抬笔收尾时
+       线宽掉到六分之一，看上去就是一根带尖的笔锋——开关明明关了，看着却没关。
+       现在关就是真的关：整条线粗细基本一致，只留一点点按压力度。 */
+    let w = fl0 > 0
+      ? base * (cfg.minRatio + (1 - cfg.minRatio) * q)
+      : base * (0.86 + 0.14 * q);
     if (cfg.grain && i != null) {
       // 确定性伪随机：同一个点索引永远得到同一个宽度，
       // 这样实时增量绘制和整笔重绘的颗粒完全对得上，不会闪。

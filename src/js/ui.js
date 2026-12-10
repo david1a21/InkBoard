@@ -1150,18 +1150,18 @@ window.IB = window.IB || {};
         IB.doc.setPaper({ showMargin: e.target.checked }, e.target.checked ? '显示页边线' : '隐藏页边线');
       });
     }
-    /* 平铺模式：一页变一条长卷，纸往右无限延伸，导出时按纸宽切回一页一页 */
+    /* 无限画布：纸不再有边界，整片画面都是纸，往哪写都行 */
     const tile = $('#tileToggle');
     if (tile) {
       tile.addEventListener('change', function (e) {
         const on = !!e.target.checked;
-        IB.doc.setFlow(on ? 'tile' : 'paged');
+        IB.doc.setFlow(on ? 'canvas' : 'paged');
         IB.ui.renderPages();
         IB.render.fitPage(IB.doc.pageIndex);
         if (on) {
-          UI.toast('平铺模式：这一页现在是一条长卷，往右写就行，写到边上会自动再接一张', 4200);
+          UI.toast('无限画布：整片画面都是纸，往哪写都行，不用翻页。其它页先收起来，切回分页就能看到', 4600);
         } else {
-          UI.toast('已切回分页模式，长卷按纸宽折回一页一页', 3600);
+          UI.toast('已切回分页模式，画布内容按纸宽折回一页一页', 3600);
         }
       });
     }
@@ -1290,7 +1290,7 @@ window.IB = window.IB || {};
     if (sv) sv.textContent = p.spacing || 46;
     if (mg) mg.checked = !!p.showMargin;
     const tt = $('#tileToggle');
-    if (tt) tt.checked = !!(IB.doc.isTile && IB.doc.isTile());
+    if (tt) tt.checked = !!(IB.doc.isCanvas && IB.doc.isCanvas());
   };
 
   UI.syncSettings = function () {
@@ -2303,8 +2303,28 @@ window.IB = window.IB || {};
     const doc = IB.doc.doc;
     if (!doc) return;
     bindStripOnce(box);
+    const canvasMode = IB.doc.isCanvas && IB.doc.isCanvas();
     const ttl = $('.ps-title');
-    if (ttl) ttl.textContent = doc.pages.length > 1 ? doc.pages.length + ' 页' : '页面';
+    if (ttl) ttl.textContent = canvasMode ? '画布' : (doc.pages.length > 1 ? doc.pages.length + ' 页' : '页面');
+    if (canvasMode) {
+      /* 无限画布没有「第几页」：一张卡都不重排，只把当前这张同步一下 */
+      const cards0 = box.querySelectorAll('.page-card');
+      if (cards0.length === 1 && cards0[0].dataset.pid === doc.pages[0].id) {
+        syncPageCard(cards0[0], doc.pages[0], 0, doc);
+        const adds = box.querySelectorAll('.page-add');
+        for (let i = 0; i < adds.length; i++) adds[i].remove();
+        const cur0 = box.querySelector('.page-card.active');
+        if (cur0 && cur0.scrollIntoView) {
+          try { cur0.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) { }
+        }
+        if (!document.body.classList.contains('no-strip')) queueVisible(box);
+        return;
+      }
+      box.innerHTML = '';
+      box.appendChild(makePageCard(doc.pages[0], 0, doc));
+      if (!document.body.classList.contains('no-strip')) queueVisible(box);
+      return;
+    }
 
     /* 结构没变就只改状态：切页、改名、加书签都走这条，不再整条重建 */
     const old = box.querySelectorAll('.page-card');
@@ -2368,11 +2388,10 @@ window.IB = window.IB || {};
     const cur = doc.pages[IB.doc.pageIndex];
     const pageName = cur.title || ('第 ' + (IB.doc.pageIndex + 1) + ' 页');
     let tileNote = '';
-    if (IB.doc.isTile() && IB.doc.pageWidth(cur) > cur.w + 1) {
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) {
       const segs = IB.exporter.segmentsOf(IB.doc.pageIndex).length;
-      tileNote = '<p class="hint" style="margin-top:-4px">当前这一页是<b>长卷</b>（约 ' +
-        (Math.round(IB.doc.pageWidth(cur) / cur.w * 10) / 10) + ' 张纸长）。导出 PDF 时会按纸宽自动切成 ' +
-        segs + ' 张，PNG 则导成一整条长图。</p>';
+      tileNote = '<p class="hint" style="margin-top:-4px">这份笔记是<b>无限画布</b>：纸没有边界。' +
+        '导出时会按你实际写到的范围切成 ' + segs + ' 张纸，空白的地方不会被导出来。</p>';
     }
     openModal('导出', 
       '<p class="hint">当前笔记本「' + escapeHtml(doc.title) + '」共 ' + doc.pages.length + ' 页。PDF 会把笔迹按 2 倍分辨率栅格化，任何设备都能打开。</p>' + tileNote +
@@ -2417,7 +2436,7 @@ window.IB = window.IB || {};
       try {
         for (let i = 0; i < segs.length; i++) {
           const seg = segs[i];
-          const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, 2);
+          const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, 2, seg.y0 || 0, seg.h);
           const b64 = String(cv.toDataURL('image/png')).split(',')[1] || '';
           segNo[seg.idx] = (segNo[seg.idx] || 0) + 1;
           let nm = base + '-' + String(seg.idx + 1).padStart(2, '0');
