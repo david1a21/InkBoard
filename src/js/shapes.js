@@ -241,6 +241,17 @@ window.IB = window.IB || {};
     const low = sh._low ? lowCache.get(sh.src) : null;
     const img = low || IB.render.getImage(sh.src, function () { IB.render.invalidate(); });
     if (img && (img.complete || img.getContext) && (img.naturalWidth || img.width)) {
+      /* crop = 只显示源图的一块（0~1 归一化）：PDF 页、长截图裁掉白边都靠它 */
+      const cr = sh.crop;
+      if (cr && cr.w > 0.001 && cr.h > 0.001 && (cr.x > 0.001 || cr.y > 0.001 || cr.w < 0.999 || cr.h < 0.999)) {
+        const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+        const sx = Math.max(0, Math.min(1, cr.x)) * iw;
+        const sy = Math.max(0, Math.min(1, cr.y)) * ih;
+        const sw = Math.max(1, Math.min(iw - sx, cr.w * iw));
+        const sh2 = Math.max(1, Math.min(ih - sy, cr.h * ih));
+        ctx.drawImage(img, sx, sy, sw, sh2, b.x, b.y, b.w, b.h);
+        return;
+      }
       ctx.drawImage(img, b.x, b.y, b.w, b.h);
       return;
     }
@@ -912,6 +923,62 @@ window.IB = window.IB || {};
     return changed;
   };
 
+  /* ---------------- 图片裁剪 ----------------
+     裁剪态下拖四边就是「切掉一块」，剩下的内容不缩放（裁，不是拉伸）。
+     以前图片只有一个框，想裁掉 PDF 页的白边只能重做一张图。 */
+  let cropMode = false;
+  S.startCrop = function () {
+    if (sel.type === 'shape' && sel.shape && sel.shape.kind === 'image') {
+      cropMode = true;
+      IB.render.invalidateLive();
+      return true;
+    }
+    return false;
+  };
+  S.endCrop = function () {
+    if (!cropMode) return false;
+    cropMode = false;
+    IB.render.invalidateLive();
+    IB.doc.scheduleSave(400);
+    return true;
+  };
+  S.isCropping = function () { return cropMode; };
+
+  function applyCrop(dx, dy) {
+    const sh = sel.shape;
+    if (!sh) return;
+    const b = drag.box;
+    const c0 = drag.crop0;
+    const h = drag.handle;
+    let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+    if (h.indexOf('w') >= 0) x0 = b.x + dx;
+    if (h.indexOf('e') >= 0) x1 = b.x + b.w + dx;
+    if (h.indexOf('n') >= 0) y0 = b.y + dy;
+    if (h.indexOf('s') >= 0) y1 = b.y + b.h + dy;
+    const MIN = 28;
+    if (x1 - x0 < MIN) { if (h.indexOf('w') >= 0) x0 = x1 - MIN; else x1 = x0 + MIN; }
+    if (y1 - y0 < MIN) { if (h.indexOf('n') >= 0) y0 = y1 - MIN; else y1 = y0 + MIN; }
+    /* 一单位显示宽对应多少源图比例：拖动时保持这个密度不变，所以是裁剪不是拉伸 */
+    const pw = c0.w / Math.max(1, b.w);
+    const ph = c0.h / Math.max(1, b.h);
+    let W = x1 - x0, H = y1 - y0;
+    if (W * pw > 1) { W = 1 / pw; if (h.indexOf('w') >= 0) x0 = x1 - W; else x1 = x0 + W; }   // 源图不够宽了，别往外拉
+    if (H * ph > 1) { H = 1 / ph; if (h.indexOf('n') >= 0) y0 = y1 - H; else y1 = y0 + H; }
+    const cx = c0.x + (x0 - b.x) * pw;
+    const cy = c0.y + (y0 - b.y) * ph;
+    const cl = function (v, a, z) { return Math.max(a, Math.min(z, v)); };
+    sh.crop = {
+      x: cl(cx, 0, 1 - 0.01),
+      y: cl(cy, 0, 1 - 0.01),
+      w: cl((x1 - x0) * pw, 0.01, 1),
+      h: cl((y1 - y0) * ph, 0.01, 1)
+    };
+    if (sh.crop.x + sh.crop.w > 1) sh.crop.w = 1 - sh.crop.x;
+    if (sh.crop.y + sh.crop.h > 1) sh.crop.h = 1 - sh.crop.y;
+    sh.x = Math.round(x0); sh.y = Math.round(y0);
+    sh.w = Math.round(x1 - x0); sh.h = Math.round(y1 - y0);
+  }
+
   /* 复制一份，往右下错开一点，方便并排比 */
   S.duplicateShape = function (pageIdx, sh) {
     const p = S.pageOfShape(pageIdx, sh);
@@ -1038,6 +1105,22 @@ window.IB = window.IB || {};
     const idx = pageIdx == null ? IB.doc.pageIndex : pageIdx;
     const penMode = !!(opt && opt.penMode);
     /* 1) 已选中形状的控制点 */
+    if (cropMode && sel.type === 'shape' && sel.shape) {
+      const hh = S.hitHandle(pt, s);
+      if (hh) {
+        const c0 = sel.shape.crop || { x: 0, y: 0, w: 1, h: 1 };
+        drag = {
+          kind: 'crop', handle: hh, start: { x: pt.x, y: pt.y },
+          before: snapOf(pageOf(sel.pageIdx)), box: S.box(sel.shape),
+          crop0: { x: c0.x, y: c0.y, w: c0.w, h: c0.h }
+        };
+        return true;
+      }
+      /* 裁剪态点空白 = 结束裁剪 */
+      cropMode = false;
+      IB.render.invalidateLive();
+      return false;
+    }
     if (sel.type === 'shape' && sel.shape) {
       const h = S.hitHandle(pt, s);
       if (h) {
@@ -1116,6 +1199,14 @@ window.IB = window.IB || {};
       IB.render.invalidateLive();
       return;
     }
+    if (drag.kind === 'crop') {
+      applyCrop(dx, dy);
+      /* 裁剪会让图变小：局部重绘只会盖住「新旧框的并集」，边角容易留一条旧像素。
+         这是低频操作，整页重建最稳。 */
+      IB.render.invalidate();
+      IB.render.invalidateLive();
+      return;
+    }
     if (drag.kind === 'scale') {
       applyScale(dx, dy, e.shiftKey);
       liveRepaintShape();
@@ -1179,6 +1270,16 @@ window.IB = window.IB || {};
 
   S.onUp = function (e, pt) {
     if (!drag) return false;
+    if (drag.kind === 'crop') {
+      const before = drag.before;
+      const idx = sel.pageIdx;
+      drag = null;
+      S.commitChange(idx, before, '裁剪图片');
+      IB.doc.touch(); IB.doc.scheduleSave();
+      if (IB.render && IB.render.flushPreview) IB.render.flushPreview();
+      IB.render.invalidate(); IB.render.invalidateLive();
+      return true;
+    }
     const moved = drag.moved || 0;
     if (drag.kind === 'node' && hover) {
       /* 拖到目标节点上：挂成它的子节点 */
@@ -1413,14 +1514,25 @@ window.IB = window.IB || {};
       ctx.strokeStyle = accent;
       ctx.strokeRect(b.x, b.y, b.w, b.h);
       ctx.setLineDash([]);
+      /* 裁剪态：只在「正在拖边」的那一下压暗框外（松手就撤掉）。
+         以前常驻压暗，整张纸一直灰蒙蒙的，看着像页面坏了。 */
+      if (cropMode && drag && drag.kind === 'crop' && sel.shape.kind === 'image') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(b.x - 4000, b.y - 4000, b.w + 8000, b.h + 8000);
+        ctx.rect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = 'rgba(24,21,17,0.13)';
+        ctx.fill('evenodd');
+        ctx.restore();
+      }
       const hs = S.handles(sel.shape);
-      const r = 5.5 / scale;
+      const r = (cropMode ? 7 : 5.5) / scale;
       hs.forEach(function (h) {
         ctx.beginPath();
         ctx.rect(h.x - r, h.y - r, r * 2, r * 2);
-        ctx.fillStyle = '#FFFDF7';
+        ctx.fillStyle = cropMode ? '#C8925A' : '#FFFDF7';
         ctx.fill();
-        ctx.strokeStyle = accent;
+        ctx.strokeStyle = cropMode ? '#FFFDF7' : accent;
         ctx.lineWidth = 1.4 / scale;
         ctx.stroke();
       });
@@ -1455,6 +1567,12 @@ window.IB = window.IB || {};
     if (!sel.type) return null;
     if (sel.type === 'shape' && sel.shape) {
       const b = S.box(sel.shape);
+      /* 裁剪拖动时整页都被压暗了，脏区必须也报整页；
+         只报图框那圈的话，压暗的那一大片会永远留在 live 层上（页面越用越灰）。 */
+      if (cropMode && drag && drag.kind === 'crop') {
+        const pg = IB.doc.doc && IB.doc.doc.pages[IB.doc.pageIndex];
+        if (pg) return { x: 0, y: 0, w: pg.w, h: pg.h };
+      }
       const pad = 16;
       return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
     }
@@ -1487,6 +1605,12 @@ window.IB = window.IB || {};
     if (sh.kind === 'image') {
       if (sh.src) imgStore.set(sh.id, sh.src);
       o.img = sh.id;
+      if (sh.crop) {
+        o.cr = [
+          Math.round(sh.crop.x * 1e4) / 1e4, Math.round(sh.crop.y * 1e4) / 1e4,
+          Math.round(sh.crop.w * 1e4) / 1e4, Math.round(sh.crop.h * 1e4) / 1e4
+        ];
+      }
     }
     return o;
   };
@@ -1506,6 +1630,7 @@ window.IB = window.IB || {};
     if (sh.kind === 'image') {
       sh.src = o.src || imgStore.get(o.img || sh.id) || '';
       if (sh.src) imgStore.set(sh.id, sh.src);
+      if (o.cr && o.cr.length === 4) sh.crop = { x: o.cr[0], y: o.cr[1], w: o.cr[2], h: o.cr[3] };
     }
     return sh;
   };

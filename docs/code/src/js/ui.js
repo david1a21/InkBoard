@@ -1741,6 +1741,27 @@ window.IB = window.IB || {};
     try {
       const mode = await askPdfMode();
       if (!mode) return;
+      /* 「当图片放进当前页」：不走底图，而是变成可选中的图片对象，
+         拖着走、右键「裁剪图片」都行——底图是纸的一部分，本来就没法挪。 */
+      if (mode === 'object') {
+        IB.doc.history.group('导入 PDF', function () {
+          const p0 = IB.doc.page();
+          const W = Math.min(p0.w - 160, 900);
+          let y = 90;
+          pages.forEach(function (pg) {
+            const h = Math.max(1, Math.round((pg.h || 1200) * W / (pg.w || 900)));
+            IB.shapes.addImage(IB.doc.pageIndex, 80 + W / 2, y + h / 2, pg.src, W, h);
+            y += h + 40;
+          });
+        });
+        if (IB.shapes && IB.shapes.clear) IB.shapes.clear();
+        IB.render.layout();
+        IB.render.fitPage(IB.doc.pageIndex);
+        UI.refreshAll();
+        IB.render.invalidate();
+        UI.toast('已放进 ' + pages.length + ' 张页面图：拖它换位置，右键「裁剪图片…」裁白边', 4600);
+        return;
+      }
       const info = IB.pdf.applyToDoc(pages, mode) || {};
       // 定位到刚导入的第一页，并确保有可书写的图层，否则用户会以为「写不上」
       if (typeof info.firstIndex === 'number' && info.firstIndex < IB.doc.doc.pages.length) {
@@ -1857,7 +1878,8 @@ window.IB = window.IB || {};
     return new Promise(function (resolve) {
       openModal(title || '导入 PDF', '<p>解析成功，请选择放置方式：</p>' +
         '<div class="row-btns"><button class="ghost-btn" data-pdf="replace">' + (replaceLabel || '放在当前页（覆盖底图）') + '</button>' +
-        '<button class="ghost-btn" data-pdf="append">追加为新页面</button></div>');
+        '<button class="ghost-btn" data-pdf="append">追加为新页面</button>' +
+        '<button class="ghost-btn" data-pdf="object">当图片放进当前页<br><span class="hint">能随便拖、能裁剪</span></button></div>');
       $$('#modalBody [data-pdf]').forEach(function (b) {
         b.onclick = function () { closeModal(); resolve(b.dataset.pdf); };
       });
@@ -3265,7 +3287,16 @@ window.IB = window.IB || {};
       autoGrow(ta);
     });
     ta.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { e.preventDefault(); UI.commitTextEditor(); return; }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (IB.shapes && IB.shapes.isCropping && IB.shapes.isCropping()) {
+          IB.shapes.endCrop();
+          UI.toast('裁剪结束', 1400);
+          return;
+        }
+        UI.commitTextEditor();
+        return;
+      }
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); UI.commitTextEditor(); return; }
       e.stopPropagation();     // 打字时不要把 B / E / T 当快捷键
     });
@@ -4068,6 +4099,10 @@ window.IB = window.IB || {};
       }));
       el.appendChild(ctxItem('铺满纸宽', '', function () { IB.shapes.imageFitWidth(pi, sh); }));
       el.appendChild(ctxItem('原始大小', '', function () { IB.shapes.imageActualSize(pi, sh); }));
+      el.appendChild(ctxItem('裁剪图片…', '', function () {
+        IB.shapes.select(pi, { type: 'shape', shape: sh });
+        if (IB.shapes.startCrop()) UI.toast('拖四边裁掉不要的部分 · 点空白或按 Esc 收工', 4200);
+      }));
       const pg = IB.doc.doc.pages[pi];
       if (pg && (sh.x < 0 || sh.y < 0 || sh.x + sh.w > pg.w || sh.y + sh.h > pg.h)) {
         el.appendChild(ctxItem('移回纸内', '', function () { IB.shapes.moveIntoPage(pi, sh); }));

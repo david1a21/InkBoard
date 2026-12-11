@@ -1090,15 +1090,45 @@ window.IB = window.IB || {};
     const poly = lasso.points;
     lasso = null;
     const page = IB.doc.page();
-    const layerId = IB.doc.activeLayerId;
-    const arr = IB.doc.ink(page, layerId);
+    const layers = (IB.doc.doc && IB.doc.doc.layers) || [];
+    const activeId = IB.doc.activeLayerId;
+    /* 套索扫「所有能看见、没上锁」的图层。
+       以前只扫当前激活层：圈住别的层上的字，提示「套索内没有内容」，
+       用户以为是自己没圈准，其实是根本没去那儿找。 */
     const picked = [];
-    for (let i = 0; i < arr.length; i++) {
-      if (arr[i].brush === 'eraser') continue;
-      if (U.strokeInPolygon(arr[i], poly)) picked.push(arr[i]);
+    const byLayer = [];
+    const pickedTexts = [];
+    let lockedHit = 0;
+    for (let li = 0; li < layers.length; li++) {
+      const layer = layers[li];
+      if (!layer) continue;
+      if (layer.hidden) continue;                 // 眼不见的不选，免得删掉看不见的东西
+      if (layer.locked) {
+        const arrL = (page.ink && page.ink[layer.id]) || [];
+        for (let i = 0; i < arrL.length; i++) {
+          if (arrL[i].brush === 'eraser') continue;
+          if (U.strokeInPolygon(arrL[i], poly)) { lockedHit++; break; }
+        }
+        continue;                                 // 锁着的层只统计，不参与选择
+      }
+      const got = [];
+      const arr = (page.ink && page.ink[layer.id]) || [];
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i].brush === 'eraser') continue;
+        if (U.strokeInPolygon(arr[i], poly)) { got.push(arr[i]); picked.push(arr[i]); }
+      }
+      if (got.length) byLayer.push({ layerId: layer.id, strokes: got });
+      /* 文字也是内容：以前套索完全不认它，圈住一段字只会提示「没有内容」 */
+      const tarr = (page.texts && page.texts[layer.id]) || [];
+      for (let i = 0; i < tarr.length; i++) {
+        const t = tarr[i];
+        if (!t || !String(t.text || '').trim()) continue;
+        const tb = (IB.text && IB.text.bbox) ? IB.text.bbox(t) : { x: t.x, y: t.y, w: t.w || 200, h: (t.size || 34) * 1.5 };
+        const inCenter = U.pointInPolygon({ x: tb.x + tb.w / 2, y: tb.y + tb.h / 2 }, poly);
+        if (inCenter || polyOverlapRatio(tb, poly) >= 0.35) pickedTexts.push({ layerId: layer.id, text: t });
+      }
     }
-    /* 图片 / 图形 / 便签也是「东西」：圈住中心、或者圈住三分之一以上就算选中。
-       以前套索只认笔迹，框住一张图什么都不会发生。 */
+    /* 图片 / 图形 / 便签也是「东西」：圈住中心、或者圈住三分之一以上就算选中。 */
     const pickedSh = [];
     const shs = (page && page.shapes) || [];
     for (let i = 0; i < shs.length; i++) {
@@ -1106,9 +1136,10 @@ window.IB = window.IB || {};
       const inCenter = U.pointInPolygon({ x: b.x + b.w / 2, y: b.y + b.h / 2 }, poly);
       if (inCenter || polyOverlapRatio(b, poly) >= 0.35) pickedSh.push(shs[i]);
     }
-    if (!picked.length && !pickedSh.length) {
+    if (!picked.length && !pickedSh.length && !pickedTexts.length) {
       selection = null;
-      IB.ui && IB.ui.toast('套索内没有内容');
+      if (lockedHit) IB.ui && IB.ui.toast('圈到的东西在锁定的图层里，先解锁那一层');
+      else IB.ui && IB.ui.toast('套索内没有内容');
       IB.render.invalidateLive();
       return;
     }
@@ -1123,16 +1154,25 @@ window.IB = window.IB || {};
       bx = Math.min(bx, b.x); by = Math.min(by, b.y);
       bx2 = Math.max(bx2, b.x + b.w); by2 = Math.max(by2, b.y + b.h);
     });
+    pickedTexts.forEach(function (o) {
+      const t = o.text;
+      const tb = (IB.text && IB.text.bbox) ? IB.text.bbox(t) : { x: t.x, y: t.y, w: t.w || 200, h: (t.size || 34) * 1.5 };
+      bx = Math.min(bx, tb.x); by = Math.min(by, tb.y);
+      bx2 = Math.max(bx2, tb.x + tb.w); by2 = Math.max(by2, tb.y + tb.h);
+    });
     if (pickedSh.length) IB.shapes.clear();   // 两套选框别叠在一起
     selection = {
       pageIdx: IB.doc.pageIndex,
-      layerId: layerId,
+      layerId: activeId,
       strokes: picked,
+      byLayer: byLayer,          // 每笔属于哪一层：跨层圈选也能正确删除/复制
       shapes: pickedSh,
+      texts: pickedTexts,        // { layerId, text }
       bbox: { x: bx, y: by, w: bx2 - bx, h: by2 - by }
     };
     const bits = [];
     if (picked.length) bits.push(picked.length + ' 条笔迹');
+    if (pickedTexts.length) bits.push(pickedTexts.length + ' 段文字');
     if (pickedSh.length) bits.push(pickedSh.length + ' 个对象');
     IB.ui && IB.ui.toast('已选中 ' + bits.join(' + ') + ' · 拖动移动 / 拖角缩放');
     notifySelection();
@@ -1190,12 +1230,17 @@ window.IB = window.IB || {};
     const d = docPos(e);
     const shs = selection.shapes || [];
     shs.forEach(function (sh) { if (sh.kind === 'image') { IB.shapes.primeLow && IB.shapes.primeLow(sh); sh._low = true; } });
+    const txs = selection.texts || [];
     dragState = {
       handle: handle,
       start: d,
       bbox: Object.assign({}, selection.bbox),
       snapshot: snapshotStrokes(selection.strokes),
-      shapeSnap: shs.map(function (sh) { return { sh: sh, x: sh.x, y: sh.y, w: sh.w, h: sh.h }; })
+      shapeSnap: shs.map(function (sh) { return { sh: sh, x: sh.x, y: sh.y, w: sh.w, h: sh.h }; }),
+      textSnap: txs.map(function (o) {
+        const t = o.text;
+        return { o: o, x: t.x, y: t.y, w: t.w, size: t.size };
+      })
     };
     mode = handle === 'move' ? 'move' : 'scale';
   }
@@ -1250,6 +1295,18 @@ window.IB = window.IB || {};
       minX = Math.min(minX, sh.x); minY = Math.min(minY, sh.y);
       maxX = Math.max(maxX, sh.x + sh.w); maxY = Math.max(maxY, sh.y + sh.h);
     }
+    /* 文字跟着同一套变换走：位置按比例换算，字号跟着缩放倍率走 */
+    const tt = dragState.textSnap || [];
+    for (let i = 0; i < tt.length; i++) {
+      const o = tt[i], t = o.o.text;
+      t.x = o.x * sx + dx;
+      t.y = o.y * sy + dy;
+      if (o.w) t.w = Math.max(40, o.w * sx);
+      t.size = Math.max(8, Math.min(200, Math.round(o.size * ((sx + sy) / 2))));
+      const tb = (IB.text && IB.text.bbox) ? IB.text.bbox(t) : { x: t.x, y: t.y, w: t.w || 200, h: t.size * 1.5 };
+      minX = Math.min(minX, tb.x); minY = Math.min(minY, tb.y);
+      maxX = Math.max(maxX, tb.x + tb.w); maxY = Math.max(maxY, tb.y + tb.h);
+    }
     if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 1; maxY = 1; }
     selection.bbox = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
     IB.render.invalidate();
@@ -1273,6 +1330,12 @@ window.IB = window.IB || {};
       const o = shapeSnap[i];
       if (Math.abs(o.sh.x - o.x) > 0.01 || Math.abs(o.sh.y - o.y) > 0.01 ||
         Math.abs(o.sh.w - o.w) > 0.01 || Math.abs(o.sh.h - o.h) > 0.01) changed = true;
+    }
+    const textSnap = dragState.textSnap || [];
+    for (let i = 0; i < textSnap.length && !changed; i++) {
+      const o = textSnap[i], t = o.o.text;
+      if (Math.abs(t.x - o.x) > 0.01 || Math.abs(t.y - o.y) > 0.01 ||
+        Math.abs((t.w || 0) - (o.w || 0)) > 0.01 || Math.abs((t.size || 0) - (o.size || 0)) > 0.01) changed = true;
     }
     if (!changed) {
       shapeSnap.forEach(function (o) { o.sh._low = false; });
@@ -1298,11 +1361,21 @@ window.IB = window.IB || {};
       IB.render.invalidate();
       IB.render.invalidateLive();
     };
-    const hasShapes = shapeSnap.length > 0;
+    const textAfter = textSnap.map(function (o) { const t = o.o.text; return { o: o, x: t.x, y: t.y, w: t.w, size: t.size }; });
+    const putText = function (list) {
+      list.forEach(function (o2) {
+        const t = o2.o.text;
+        t.x = o2.x; t.y = o2.y;
+        if (o2.w != null) t.w = o2.w;
+        if (o2.size != null) t.size = o2.size;
+      });
+      IB.render.invalidate();
+    };
+    const hasShapes = shapeSnap.length > 0 || textSnap.length > 0;
     IB.doc.history.push({
       label: dragState.handle === 'move' ? (hasShapes ? '移动内容' : '移动笔迹') : (hasShapes ? '缩放内容' : '缩放笔迹'),
-      undo: function () { restore(snap, shapeSnap); },
-      redo: function () { restore(after, shapeAfter); }
+      undo: function () { restore(snap, shapeSnap); putText(textSnap); },
+      redo: function () { restore(after, shapeAfter); putText(textAfter); }
     });
     shapeSnap.forEach(function (o) { o.sh._low = false; });
     IB.doc.touch();
@@ -1312,19 +1385,22 @@ window.IB = window.IB || {};
 
   /* 选中后改颜色：套索圈出的那几笔整体换色，标错题标答案最常用的一步 */
   T.recolorSelection = function (color) {
-    if (!selection || !selection.strokes.length || !color) return false;
+    const texts = (selection && selection.texts) || [];
+    if (!selection || (!selection.strokes.length && !texts.length) || !color) return false;
     const strokes = selection.strokes;
     const before = strokes.map(function (st) { return st.color; });
-    const apply = function (list) {
+    const tBefore = texts.map(function (o) { return o.text.color; });
+    const apply = function (list, tlist) {
       strokes.forEach(function (st, i) { st.color = list[i]; ink.invalidate(st); });
+      texts.forEach(function (o, i) { if (tlist && tlist[i] != null) o.text.color = tlist[i]; });
       IB.render.invalidate();
       IB.render.invalidateLive();
     };
-    apply(strokes.map(function () { return color; }));
+    apply(strokes.map(function () { return color; }), texts.map(function () { return color; }));
     IB.doc.history.push({
       label: '更换笔迹颜色',
-      undo: function () { apply(before); },
-      redo: function () { apply(strokes.map(function () { return color; })); }
+      undo: function () { apply(before, tBefore); },
+      redo: function () { apply(strokes.map(function () { return color; }), texts.map(function () { return color; })); }
     });
     IB.doc.touch();
     IB.doc.scheduleSave();
@@ -1333,22 +1409,27 @@ window.IB = window.IB || {};
 
   /* 选中后改粗细：乘上一个系数（1.25 / 0.8），比"重设成 N"更不容易把细笔写飞 */
   T.resizeSelection = function (factor) {
-    if (!selection || !selection.strokes.length) return false;
+    const texts = (selection && selection.texts) || [];
+    if (!selection || (!selection.strokes.length && !texts.length)) return false;
     const f = Number(factor) || 1;
     if (Math.abs(f - 1) < 0.001) return false;
     const strokes = selection.strokes;
     const before = strokes.map(function (st) { return st.size; });
-    const apply = function (list) {
+    const tBefore = texts.map(function (o) { return o.text.size; });
+    const apply = function (list, tlist) {
       strokes.forEach(function (st, i) { st.size = list[i]; ink.invalidate(st); });
+      texts.forEach(function (o, i) { if (tlist && tlist[i] != null) o.text.size = tlist[i]; });
       IB.render.invalidate();
       IB.render.invalidateLive();
     };
-    apply(before.map(function (v) { return U.clamp(v * f, 0.5, 60); }));
+    apply(strokes.map(function (v) { return U.clamp(v * f, 0.5, 60); }),
+      tBefore.map(function (v) { return U.clamp(Math.round((v || 34) * f), 10, 160); }));
     const after = strokes.map(function (st) { return st.size; });
+    const tAfter = texts.map(function (o) { return o.text.size; });
     IB.doc.history.push({
       label: '调整笔迹粗细',
-      undo: function () { apply(before); },
-      redo: function () { apply(after); }
+      undo: function () { apply(before, tBefore); },
+      redo: function () { apply(after, tAfter); }
     });
     IB.doc.touch();
     IB.doc.scheduleSave();
@@ -1370,7 +1451,18 @@ window.IB = window.IB || {};
       IB.render.invalidate();
     }
     if (sel.strokes && sel.strokes.length) {
-      IB.doc.replaceStrokes(sel.pageIdx, sel.layerId, sel.strokes, [], '删除所选笔迹');
+      const groups = (sel.byLayer && sel.byLayer.length) ? sel.byLayer : [{ layerId: sel.layerId, strokes: sel.strokes }];
+      IB.doc.history.group('删除所选笔迹', function () {
+        groups.forEach(function (g) {
+          IB.doc.replaceStrokes(sel.pageIdx, g.layerId, g.strokes, [], '删除所选笔迹');
+        });
+      });
+    }
+    const txs = sel.texts || [];
+    if (txs.length) {
+      IB.doc.history.group('删除所选文字', function () {
+        txs.forEach(function (o) { IB.doc.removeText(sel.pageIdx, o.layerId, o.text, '删除所选文字'); });
+      });
     }
     clearSelection();
     IB.doc.scheduleSave();
@@ -1382,6 +1474,10 @@ window.IB = window.IB || {};
     (selection.shapes || []).forEach(function (sh) {
       sh.x = Math.round(sh.x + dx);
       sh.y = Math.round(sh.y + dy);
+    });
+    (selection.texts || []).forEach(function (o) {
+      o.text.x = Math.round(o.text.x + dx);
+      o.text.y = Math.round(o.text.y + dy);
     });
     if (!selection.strokes.length) {
       selection.bbox.x += dx; selection.bbox.y += dy;
@@ -1515,144 +1611,175 @@ window.IB = window.IB || {};
   function deepCopy(o) { return JSON.parse(JSON.stringify(o)); }
 
   T.copySelection = function () {
-    if (selection && (selection.strokes.length || (selection.shapes || []).length)) {
-      clip = {
-        kind: 'mixed',
-        data: {
-          strokes: selection.strokes.map(deepCopy),
-          shapes: (selection.shapes || []).map(deepCopy)
-        }
-      };
-      return { kind: 'mixed', n: selection.strokes.length + (selection.shapes || []).length };
-    }
+    /* 一次复制里可能同时有：多层笔迹、几段文字、图片/图形。
+       以前只认「当前层笔迹 + 图形」，文字复制不了，跨层圈选还会丢层信息。 */
     const sSel = IB.shapes && IB.shapes.selection && IB.shapes.selection();
-    if (sSel && sSel.type === 'shape' && sSel.shape) {
-      clip = { kind: 'shape', data: deepCopy(sSel.shape) };
-      return { kind: 'shape' };
+    if (!selection || (!selection.strokes.length && !(selection.shapes || []).length && !(selection.texts || []).length)) {
+      if (sSel && sSel.type === 'shape' && sSel.shape) {
+        clip = { kind: 'mixed', off: 0, data: { byLayer: [], shapes: [deepCopy(sSel.shape)] } };
+        return { kind: 'shape', n: 1 };
+      }
+      return null;
     }
-    if (selection && selection.strokes && selection.strokes.length) {
-      clip = { kind: 'stroke', data: selection.strokes.map(deepCopy) };
-      return { kind: 'stroke', n: selection.strokes.length };
-    }
-    return null;
+    const groups = (selection.byLayer && selection.byLayer.length)
+      ? selection.byLayer
+      : [{ layerId: selection.layerId, strokes: selection.strokes }];
+    const byLayer = [];
+    const groupOf = function (lid) {
+      for (let i = 0; i < byLayer.length; i++) if (byLayer[i].layerId === lid) return byLayer[i];
+      const g = { layerId: lid, strokes: [], texts: [] };
+      byLayer.push(g);
+      return g;
+    };
+    groups.forEach(function (g) {
+      if (!g.strokes || !g.strokes.length) return;
+      const dst = groupOf(g.layerId);
+      g.strokes.forEach(function (st) { dst.strokes.push(deepCopy(st)); });
+    });
+    (selection.texts || []).forEach(function (o) {
+      groupOf(o.layerId).texts.push(deepCopy(o.text));
+    });
+    const shapes = (selection.shapes || []).map(deepCopy);
+    const nSt = byLayer.reduce(function (a, g) { return a + g.strokes.length; }, 0);
+    const nTx = byLayer.reduce(function (a, g) { return a + g.texts.length; }, 0);
+    if (!nSt && !nTx && !shapes.length) return null;
+    clip = { kind: 'mixed', off: 0, data: { byLayer: byLayer, shapes: shapes } };
+    return { kind: 'mixed', n: nSt + nTx + shapes.length };
   };
 
   T.hasClip = function () { return !!clip; };
 
+  /* 粘一份到当前页。每按一次往右下挪一格，连按就是一路排开。
+     粘完把「副本」设成选中：以前粘完还选着原件，接着拖/再点复制全作用在原件上，
+     看起来就像「复制出来的东西选不中」。 */
   T.paste = function () {
-    if (!clip) return false;
+    if (!clip || !clip.data) return false;
     const idx = IB.doc.pageIndex;
     const page = IB.doc.page(idx);
     if (!page) return false;
-
-    if (clip.kind === 'shape') {
-      const before = IB.shapes.beginChange(idx);
-      const cc = deepCopy(clip.data);
-      cc.id = U.uid('sh');
-      cc.x += 26; cc.y += 26;
-      if (!page.shapes) page.shapes = [];
-      page.shapes.push(cc);
-      IB.shapes.commitChange(idx, before, '粘贴');
-      IB.shapes.select(idx, { type: 'shape', shape: cc });
-      /* 连着按 ⌘V 就一路往右下排，不会全叠在同一个地方 */
-      clip.data.x = cc.x; clip.data.y = cc.y;
-      IB.doc.touch(); IB.doc.scheduleSave(); IB.render.invalidate();
-      return true;
+    const doc = IB.doc.doc;
+    const step = (clip.off = (clip.off || 0) + 26);
+    const layerById = function (lid) {
+      const ls = (doc && doc.layers) || [];
+      for (let i = 0; i < ls.length; i++) if (ls[i].id === lid) return ls[i];
+      return null;
+    };
+    const active = IB.doc.activeLayer();
+    let blocked = false;
+    const plan = [];                 // { layer, strokes:[], texts:[] }
+    (clip.data.byLayer || []).forEach(function (g) {
+      let layer = layerById(g.layerId) || active;
+      if (!layer) return;
+      if (layer.locked) { layer = active; }
+      if (!layer || layer.locked) { blocked = true; return; }
+      plan.push({ layer: layer, strokes: g.strokes || [], texts: g.texts || [] });
+    });
+    const shpSrc = clip.data.shapes || [];
+    if (!plan.length && !shpSrc.length) {
+      if (blocked) IB.ui && IB.ui.toast('当前图层已锁定，先解锁再粘贴');
+      return false;
     }
-
-    if (clip.kind === 'stroke') {
-      const layer = IB.doc.activeLayer();
-      if (!layer) return false;
-      if (layer.locked) { IB.ui && IB.ui.toast('当前图层已锁定，先解锁再粘贴'); return false; }
+    const addedSt = [];   // {arr, st}
+    const addedTx = [];   // {arr, t}
+    const addedSh = [];
+    plan.forEach(function (g) {
       page.ink = page.ink || {};
-      const arr = (page.ink[layer.id] = page.ink[layer.id] || []);
-      const added = [];
-      clip.data.forEach(function (src) {
+      const arr = (page.ink[g.layer.id] = page.ink[g.layer.id] || []);
+      g.strokes.forEach(function (src) {
         const st = deepCopy(src);
         st.id = U.uid('st');
-        st.points = (st.points || []).map(function (pt) { return { x: pt.x + 26, y: pt.y + 26, p: pt.p, t: pt.t }; });
+        st.points = (st.points || []).map(function (pt) { return { x: pt.x + step, y: pt.y + step, p: pt.p, t: pt.t }; });
         ink.recalcBBox(st); ink.invalidate(st);
         arr.push(st);
-        added.push(st);
+        addedSt.push({ arr: arr, st: st });
       });
-      /* 复制源也挪一格，下一次粘贴继续往右下走 */
-      clip.data.forEach(function (st) {
-        (st.points || []).forEach(function (pt) { pt.x += 26; pt.y += 26; });
+      g.texts.forEach(function (src) {
+        const t = deepCopy(src);
+        t.id = U.uid('tx');
+        t.x = (t.x || 0) + step; t.y = (t.y || 0) + step;
+        const tarr = IB.doc.texts(page, g.layer.id);
+        tarr.push(t);
+        addedTx.push({ arr: tarr, t: t });
       });
-      if (added.length) {
-        IB.doc.history.push({
-          label: '粘贴笔迹',
-          undo: function () {
-            added.forEach(function (st) {
-              const i = arr.indexOf(st);
-              if (i >= 0) arr.splice(i, 1);
-            });
-            IB.render.invalidate();
-          },
-          redo: function () {
-            added.forEach(function (st) { if (arr.indexOf(st) < 0) arr.push(st); });
-            IB.render.invalidate();
-          }
-        });
-      }
-      IB.doc.touch(); IB.doc.scheduleSave(); IB.render.invalidate();
-      return true;
-    }
-
-    /* 一次复制里既有笔迹又有图片/图形（套索圈住一片混排内容时就是这样）。
-       以前这里没有 mixed 分支，复制成功了却粘不进去。 */
-    if (clip.kind === 'mixed') {
-      const layer = IB.doc.activeLayer();
-      if (!layer) return false;
-      if (layer.locked) { IB.ui && IB.ui.toast('当前图层已锁定，先解锁再粘贴'); return false; }
-      const shpData = (clip.data && clip.data.shapes) || [];
-      const stkData = (clip.data && clip.data.strokes) || [];
-      const before = shpData.length ? IB.shapes.beginChange(idx) : null;
-      const addedSh = [];
-      shpData.forEach(function (src) {
+    });
+    if (shpSrc.length) {
+      const lyr = active && !active.locked ? active : null;
+      if (!lyr) blocked = true;
+      else shpSrc.forEach(function (src) {
         const cc = deepCopy(src);
         cc.id = U.uid('sh');
-        cc.x += 26; cc.y += 26;
+        cc.x += step; cc.y += step;
         if (!page.shapes) page.shapes = [];
         page.shapes.push(cc);
         addedSh.push(cc);
-        src.x += 26; src.y += 26;
       });
-      if (before) IB.shapes.commitChange(idx, before, '粘贴');
-      page.ink = page.ink || {};
-      const arr = (page.ink[layer.id] = page.ink[layer.id] || []);
-      const addedSt = [];
-      stkData.forEach(function (src) {
-        const st = deepCopy(src);
-        st.id = U.uid('st');
-        st.points = (st.points || []).map(function (pt) { return { x: pt.x + 26, y: pt.y + 26, p: pt.p, t: pt.t }; });
-        ink.recalcBBox(st); ink.invalidate(st);
-        arr.push(st);
-        addedSt.push(st);
-        (src.points || []).forEach(function (pt) { pt.x += 26; pt.y += 26; });
-      });
-      const trim = function (on) {
-        addedSh.forEach(function (cc) {
-          const i = (page.shapes || []).indexOf(cc);
-          if (on && i >= 0) page.shapes.splice(i, 1);
-          else if (!on && i < 0) { page.shapes = page.shapes || []; page.shapes.push(cc); }
-        });
-        addedSt.forEach(function (st) {
-          const i = arr.indexOf(st);
-          if (on && i >= 0) arr.splice(i, 1);
-          else if (!on && i < 0) arr.push(st);
-        });
-        IB.render.invalidate();
-      };
-      IB.doc.history.push({
-        label: '粘贴内容',
-        undo: function () { trim(true); },
-        redo: function () { trim(false); }
-      });
-      IB.doc.touch(); IB.doc.scheduleSave(); IB.render.invalidate();
-      return true;
     }
-    return false;
+    const put = function (on) {
+      addedSt.forEach(function (o) {
+        const i = o.arr.indexOf(o.st);
+        if (on && i >= 0) o.arr.splice(i, 1);
+        else if (!on && i < 0) o.arr.push(o.st);
+      });
+      addedTx.forEach(function (o) {
+        const i = o.arr.indexOf(o.t);
+        if (on && i >= 0) o.arr.splice(i, 1);
+        else if (!on && i < 0) o.arr.push(o.t);
+      });
+      addedSh.forEach(function (cc) {
+        const i = (page.shapes || []).indexOf(cc);
+        if (on && i >= 0) page.shapes.splice(i, 1);
+        else if (!on && i < 0) { page.shapes = page.shapes || []; page.shapes.push(cc); }
+      });
+      IB.render.invalidate();
+      IB.render.invalidateLive();
+    };
+    IB.doc.history.push({ label: '粘贴内容', undo: function () { put(true); }, redo: function () { put(false); } });
+
+    /* 粘完直接选中刚贴出来的这份 */
+    const byLayer = [];
+    plan.forEach(function (g) {
+      const arrNow = page.ink[g.layer.id] || [];
+      const sts = addedSt.filter(function (o) { return o.arr === arrNow; }).map(function (o) { return o.st; });
+      if (sts.length) byLayer.push({ layerId: g.layer.id, strokes: sts });
+    });
+    const allSt = addedSt.map(function (o) { return o.st; });
+    const allTx = addedTx.map(function (o) {
+      let lid = null;
+      ((doc && doc.layers) || []).forEach(function (l) { if (page.texts && page.texts[l.id] === o.arr) lid = l.id; });
+      return { layerId: lid || IB.doc.activeLayerId, text: o.t };
+    });
+    if (allSt.length || allTx.length || addedSh.length) {
+      let bx = Infinity, by = Infinity, bx2 = -Infinity, by2 = -Infinity;
+      if (allSt.length) {
+        const bb = U.bboxOfStrokes(allSt);
+        bx = Math.min(bx, bb.x); by = Math.min(by, bb.y);
+        bx2 = Math.max(bx2, bb.x + bb.w); by2 = Math.max(by2, bb.y + bb.h);
+      }
+      allTx.forEach(function (o) {
+        const tb = (IB.text && IB.text.bbox) ? IB.text.bbox(o.text) : { x: o.text.x, y: o.text.y, w: 200, h: 40 };
+        bx = Math.min(bx, tb.x); by = Math.min(by, tb.y);
+        bx2 = Math.max(bx2, tb.x + tb.w); by2 = Math.max(by2, tb.y + tb.h);
+      });
+      addedSh.forEach(function (sh) {
+        const b = IB.shapes.box(sh);
+        bx = Math.min(bx, b.x); by = Math.min(by, b.y);
+        bx2 = Math.max(bx2, b.x + b.w); by2 = Math.max(by2, b.y + b.h);
+      });
+      if (!isFinite(bx)) { bx = 0; by = 0; bx2 = 1; by2 = 1; }
+      selection = {
+        pageIdx: idx,
+        layerId: IB.doc.activeLayerId,
+        strokes: allSt,
+        byLayer: allSt.length ? byLayer.filter(function (g) { return g.strokes && g.strokes.length; }) : [],
+        shapes: addedSh,
+        texts: allTx,
+        bbox: { x: bx, y: by, w: bx2 - bx, h: by2 - by }
+      };
+      notifySelection();
+    }
+    IB.doc.touch(); IB.doc.scheduleSave(); IB.render.invalidate();
+    if (blocked) IB.ui && IB.ui.toast('有些内容进了锁定图层，先解锁再粘那部分');
+    return true;
   };
 
   /* ---------------- overlay 绘制 ---------------- */
