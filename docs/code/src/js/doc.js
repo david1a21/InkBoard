@@ -71,6 +71,16 @@ window.IB = window.IB || {};
     return -1;
   };
   D.activeLayer = function () { return D.layer(D.activeLayerId); };
+  /* 切层是个高频动作，顺手记进文档设置里，重开笔记能接上 */
+  D.setActiveLayer = function (id) {
+    if (!D.doc || !D.layer(id)) return false;
+    D.activeLayerId = id;
+    D.doc.settings = D.doc.settings || {};
+    D.doc.settings.activeLayerId = id;
+    D.touch();
+    emit('layer');
+    return true;
+  };
   D.isWritable = function (layerId) {
     const l = D.layer(layerId);
     return !!l && l.visible && !l.locked;
@@ -146,6 +156,28 @@ window.IB = window.IB || {};
       emit('invalidate');
       emit('change', { reason: 'redo' });
       return true;
+    },
+    /* 把一串小操作合并成一条撤销：批量导入、一次铺 8 张图这种，
+       用户按一次撤销应该整体退回，而不是按八次。 */
+    group: function (label, fn) {
+      const start = hist.undo.length;
+      let ret;
+      try { ret = fn(); } finally {
+        const added = hist.undo.splice(start);
+        if (added.length === 1) {
+          added[0].label = label || added[0].label;
+          hist.undo.push(added[0]);
+        } else if (added.length > 1) {
+          hist.undo.push({
+            label: label || '批量操作',
+            undo: function () { for (let i = added.length - 1; i >= 0; i--) { try { added[i].undo(); } catch (_) { } } },
+            redo: function () { for (let i = 0; i < added.length; i++) { try { added[i].redo(); } catch (_) { } } }
+          });
+        }
+        hist.redo.length = 0;
+        emit('history');
+      }
+      return ret;
     },
     canUndo: function () { return hist.undo.length > 0; },
     canRedo: function () { return hist.redo.length > 0; },
@@ -306,7 +338,14 @@ window.IB = window.IB || {};
     if (!d.pages.length) d.pages.push(newPage(d));
     D.doc = d;
     D.pageIndex = 0;
-    D.activeLayerId = d.layers[Math.min(1, d.layers.length - 1)].id;
+    /* 打开时落到「真正能写」的那层。以前固定取第 2 层：多层笔记里那层要是锁着或
+       藏起来了，一进来怎么画都没笔迹，看着像坏了。优先接着上次用的层。 */
+    const wantId = d.settings && d.settings.activeLayerId;
+    const remembered = d.layers.filter(function (l) { return l.id === wantId; })[0];
+    const usable = (remembered && remembered.visible && !remembered.locked)
+      ? remembered
+      : (d.layers.filter(function (l) { return l.visible && !l.locked; })[0] || d.layers[0]);
+    D.activeLayerId = usable ? usable.id : null;
     D.history.clear();
     D.dirty = false;
     emit('loaded');
@@ -627,6 +666,7 @@ window.IB = window.IB || {};
       /* 无限画布只有一张画布：切过去就用第一页当画布。
          多页的笔记切回来还是原样，内容一条没丢。 */
       if (after === 'canvas') D.pageIndex = 0;
+      if (IB.shapes && IB.shapes.clear) IB.shapes.clear();   // 选中框别跟着切过去
       D.touch();
       emit('pages');
       emit('invalidate');
@@ -635,6 +675,7 @@ window.IB = window.IB || {};
     const revert = function () {
       d.settings.flow = before;
       D.pageIndex = Math.min(prevIdx, d.pages.length - 1);
+      if (IB.shapes && IB.shapes.clear) IB.shapes.clear();
       D.touch();
       emit('pages');
       emit('invalidate');
@@ -754,13 +795,20 @@ window.IB = window.IB || {};
   D.removePage = function (idx) {
     if (D.doc.pages.length <= 1) return false;
     const p = D.doc.pages[idx];
+    const idx0 = D.pageIndex;
     const apply = function () {
       const i = D.doc.pages.indexOf(p);
       if (i >= 0) D.doc.pages.splice(i, 1);
       D.pageIndex = Math.min(D.pageIndex, D.doc.pages.length - 1);
+      if (IB.shapes && IB.shapes.clear) IB.shapes.clear();   // 选中框可能挂在被删的页上
       emit('pages'); emit('invalidate');
     };
-    const revert = function () { D.doc.pages.splice(idx, 0, p); emit('pages'); emit('invalidate'); };
+    const revert = function () {
+      D.doc.pages.splice(idx, 0, p);
+      /* 撤销删除应该回到「刚被恢复的那一页」，而不是停在别处 */
+      if (idx >= 0) D.pageIndex = Math.min(idx, D.doc.pages.length - 1);
+      emit('pages'); emit('invalidate');
+    };
     apply();
     D.history.push({ label: '删除页面', undo: revert, redo: apply });
     D.touch();

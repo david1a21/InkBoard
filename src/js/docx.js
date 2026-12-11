@@ -487,6 +487,10 @@ window.IB = window.IB || {};
       return page;
     }
     const firstIndex = mode === 'replace' ? IB.doc.pageIndex : doc.pages.length;
+    const idxBefore = IB.doc.pageIndex;
+    const pagesBefore = doc.pages.slice();
+    const replacedPage = mode === 'replace' ? doc.pages[IB.doc.pageIndex] : null;
+    const replacedTexts = replacedPage ? JSON.parse(JSON.stringify(replacedPage.texts || {})) : null;
     if (mode === 'replace') {
       const cur = doc.pages[IB.doc.pageIndex];
       if (cur) {
@@ -501,7 +505,27 @@ window.IB = window.IB || {};
     } else {
       pages.forEach(function (pg) { doc.pages.push(mkPage(pg)); });
     }
-    IB.doc.history.clear();
+    /* 和 PDF 导入一样：给「导入」本身留一条撤销，而不是把历史整个清掉 */
+    const beforePages = pagesBefore;
+    const afterPages = doc.pages.slice();
+    IB.doc.history.push({
+      label: '导入 Word',
+      undo: function () {
+        if (replacedPage) {
+          replacedPage.texts = JSON.parse(JSON.stringify(replacedTexts || {}));
+          doc.layers.forEach(function (l) { if (!replacedPage.texts[l.id]) replacedPage.texts[l.id] = []; });
+        }
+        doc.pages.length = 0;
+        beforePages.forEach(function (p) { doc.pages.push(p); });
+        IB.doc.pageIndex = Math.min(idxBefore, doc.pages.length - 1);
+        IB.doc.emit('pages'); IB.doc.emit('invalidate');
+      },
+      redo: function () {
+        doc.pages.length = 0;
+        afterPages.forEach(function (p) { doc.pages.push(p); });
+        IB.doc.emit('pages'); IB.doc.emit('invalidate');
+      }
+    });
     IB.doc.touch();
     IB.doc.emit('pages');
     IB.doc.emit('invalidate');

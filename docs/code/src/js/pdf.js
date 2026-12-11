@@ -52,6 +52,10 @@ window.IB = window.IB || {};
   /* 把 PDF 页插入文档：替换当前页 / 追加在后面 */
   P.applyToDoc = function (pages, mode) {
     const doc = IB.doc.doc;
+    const pageIndex0 = IB.doc.pageIndex;
+    const beforePages = doc.pages.slice();          // 页对象本身没被改，只记数组顺序
+    const replaced = mode === 'replace' ? doc.pages[IB.doc.pageIndex] : null;
+    const replacedSnap = replaced ? { w: replaced.w, h: replaced.h, bg: replaced.bg, template: replaced.template } : null;
     const firstIndex = doc.pages.length;   // 追加时的第一页
     if (mode === 'replace') {
       const p = doc.pages[IB.doc.pageIndex];
@@ -62,7 +66,30 @@ window.IB = window.IB || {};
     } else {
       pages.forEach(function (pg) { appendPage(pg); });
     }
-    IB.doc.history.clear();
+    const afterPages = doc.pages.slice();
+    /* 这里以前是 history.clear()：导错文件撤不回来，连导入前的手写也一起丢了。
+       现在给「导入」本身记一条撤销，导错了按一下就能整批退回。 */
+    IB.doc.history.push({
+      label: '导入 ' + pages.length + ' 页',
+      undo: function () {
+        if (replaced && replacedSnap) {
+          replaced.w = replacedSnap.w || replaced.w;
+          replaced.h = replacedSnap.h || replaced.h;
+          replaced.bg = replacedSnap.bg || null;
+          replaced.template = replacedSnap.template || 'blank';
+        }
+        doc.pages.length = 0;
+        beforePages.forEach(function (p) { doc.pages.push(p); });
+        IB.doc.pageIndex = Math.min(pageIndex0, doc.pages.length - 1);
+        IB.shapes && IB.shapes.clear && IB.shapes.clear();
+        IB.doc.emit('pages'); IB.doc.emit('invalidate');
+      },
+      redo: function () {
+        doc.pages.length = 0;
+        afterPages.forEach(function (p) { doc.pages.push(p); });
+        IB.doc.emit('pages'); IB.doc.emit('invalidate');
+      }
+    });
     IB.doc.touch();
     IB.doc.emit('pages');
     IB.doc.emit('invalidate');

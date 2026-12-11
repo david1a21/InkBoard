@@ -1399,7 +1399,12 @@ window.IB = window.IB || {};
           UI.renderLayers();
           return;
         }
-        IB.doc.activeLayerId = l.id;
+        /* 锁定/隐藏的层不该被点成「当前层」，否则用户点了它、然后发现写不上 */
+        if (!l.visible || l.locked) {
+          UI.toast(l.locked ? '这层锁住了，先解锁再写' : '这层是隐藏的，先显示再写', 2600);
+          return;
+        }
+        IB.doc.setActiveLayer(l.id);
         UI.renderLayers();
         IB.render.invalidateLive();
       });
@@ -1757,13 +1762,16 @@ window.IB = window.IB || {};
     const firstW = Math.min(pages[0].w || 900, 900);
     const gap = 56;
     let y = 80;
-    pages.forEach(function (pg) {
-      const w = firstW;
-      const h = Math.max(1, Math.round((pg.h || 1200) * w / (pg.w || 900)));
-      const sh = IB.shapes.addImage(pageIdx, 80 + w / 2, y + h / 2, pg.src, w, h);
-      /* 打个标：Office 文档重新排版时靠它找到「这些是排进来的页」 */
-      if (sh && opts.office) sh._office = true;
-      y += h + gap;
+    /* 一次铺 N 张图算「一次操作」：撤销按一下整批退回，不用按 N 次 */
+    IB.doc.history.group(opts.office ? '导入 Office 文档' : '导入 PDF', function () {
+      pages.forEach(function (pg) {
+        const w = firstW;
+        const h = Math.max(1, Math.round((pg.h || 1200) * w / (pg.w || 900)));
+        const sh = IB.shapes.addImage(pageIdx, 80 + w / 2, y + h / 2, pg.src, w, h);
+        /* 打个标：Office 文档重新排版时靠它找到「这些是排进来的页」 */
+        if (sh && opts.office) sh._office = true;
+        y += h + gap;
+      });
     });
     if (IB.shapes && IB.shapes.clear) IB.shapes.clear();
     const al = IB.doc.activeLayer();
