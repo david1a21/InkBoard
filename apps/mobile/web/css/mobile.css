@@ -602,3 +602,30 @@ body[data-mode='note'] #dockNote .dk i { font-size: 9.5px; letter-spacing: 0; }
   -webkit-user-select: auto;
   user-select: auto;
 }
+
+/* ---- 关于 / 检查更新 ---- */
+.aboutrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.aboutver { font-size: 13px; color: var(--ink-2, #8B8177); letter-spacing: .2px; }
+.updbox {
+  margin-top: 10px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: rgba(200, 146, 90, .09);
+  border: 1px solid rgba(200, 146, 90, .28);
+}
+.updbox b { display: block; font-size: 14px; margin-bottom: 4px; color: var(--ink-1, #2A2420); }
+.updbox .btnrow { margin: 10px 0 8px; }
+/* 有新版本时，底栏「更多」上挂一个小点，不用点进去也知道 */
+.dk.hasnew { position: relative; }
+.dk.hasnew::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 50%;
+  margin-right: -16px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #C8925A;
+  box-shadow: 0 0 0 2px var(--dock-bg, #17130F);
+}

@@ -18,8 +18,23 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    /* 固定签名：CI 每次跑在干净的 runner 上，debug keystore 会临时生成，
+       于是每个 APK 的签名都不一样 —— 装新版时 Android 直接拒绝覆盖（「应用未安装」），
+       只能卸载重装，笔记全没。这里用仓库里这把自签私钥统一签名。 */
+    signingConfigs {
+        own {
+            storeFile file('../inkboard-release.jks')
+            storePassword 'inkboard2026'
+            keyAlias 'inkboard'
+            keyPassword 'inkboard2026'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.own
+        }
         release {
+            signingConfig signingConfigs.own
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

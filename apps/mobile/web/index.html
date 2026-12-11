@@ -154,6 +154,23 @@
       <div class="note">手机上保存走系统自带那套：图片摆出来，长按 → 存到相册或文件。</div>
     </div>
     <div class="sec">
+      <div class="sec-t">关于</div>
+      <div class="aboutrow">
+        <div class="aboutver" id="aboutVer">InkBoard</div>
+        <button class="ghost" id="btnCheckUpd">检查更新</button>
+      </div>
+      <div class="note" id="updNote">手机端的代码在安装包里，换新版本要装新包。</div>
+      <div class="updbox" id="updBox" hidden>
+        <b id="updVer"></b>
+        <div class="note" id="updNotes"></div>
+        <div class="btnrow">
+          <button class="primary" id="btnUpdGet">下载新版 APK</button>
+          <button class="ghost" id="btnUpdCopy">复制地址</button>
+        </div>
+        <div class="note">装之前先在系统里允许「安装未知来源应用」。签名一致，覆盖安装不会丢笔记。</div>
+      </div>
+    </div>
+    <div class="sec">
       <div class="sec-t">同步</div>
       <div class="btnrow">
         <button class="ghost" id="btnSyncNow">立即同步</button>
@@ -218,6 +235,8 @@
   <script src="js/idb.js"></script>
   <script src="js/mtools.js"></script>
   <script src="js/msync.js"></script>
+  <script src="js/version.js"></script>
+  <script src="js/mupdate.js"></script>
   <script src="js/mapp.js"></script>
   <input type="file" id="imgPick" accept="image/*" multiple hidden />
 </body>

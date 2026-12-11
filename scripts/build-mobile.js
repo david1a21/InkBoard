@@ -51,7 +51,16 @@ if (fs.existsSync(icon)) {
   copyDir(path.join(ROOT, 'build'), path.join(OUT, 'res'));
 }
 
+/* 版本号写进包里：手机端要拿它跟线上 latest.json 比，
+   否则「检查更新」永远不知道自己装的是哪一版。 */
+const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+fs.writeFileSync(path.join(OUT, 'js', 'version.js'),
+  '/* 由 scripts/build-mobile.js 生成，别手改 */' + '\n' +
+  'window.INKBOARD_VERSION = ' + JSON.stringify(VER) + ';' + '\n' +
+  'window.INKBOARD_BUILT = ' + JSON.stringify(new Date().toISOString().slice(0, 10)) + ';' + '\n');
+
 const files = fs.readdirSync(path.join(OUT, 'js')).sort();
+console.log('[build-mobile] 版本 ' + VER);
 const total = files.reduce((n, f) => n + fs.statSync(path.join(OUT, 'js', f)).size, 0);
 console.log('[build-mobile] www/ 就绪');
 console.log('  js: ' + files.join(' '));

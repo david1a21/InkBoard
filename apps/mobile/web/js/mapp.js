@@ -956,6 +956,67 @@
       M.toast('手机端还没有 PDF 合成，用「本页存图 / 整本长图」；要 PDF 到电脑上导', 4200);
     });
 
+    /* ---- 关于 / 检查更新 ----
+       手机端的代码在 APK 里，所以这里不是「热更新」，是「发现旧版 + 给新包」。 */
+    (function () {
+      const U = window.MUPD;
+      const verEl = $('#aboutVer'), noteEl = $('#updNote'), boxEl = $('#updBox');
+      if (!U) return;
+      const cur = U.current || '未知';
+      if (verEl) verEl.textContent = 'InkBoard ' + cur + (U.built ? ' · ' + U.built : '');
+
+      function paint(st) {
+        if (!boxEl) return;
+        if (st.checking) { noteEl.textContent = '正在连接…'; return; }
+        if (st.err) {
+          noteEl.textContent = st.err === 'offline'
+            ? '这次没连上，稍后再点一次。'
+            : '检查失败：' + st.err;
+          boxEl.hidden = true;
+          return;
+        }
+        if (!st.checked) { noteEl.textContent = '手机端的代码在安装包里，换新版本要装新包。'; return; }
+        if (!st.hasNew) {
+          noteEl.textContent = '已经是最新的 ' + cur + '。';
+          boxEl.hidden = true;
+          return;
+        }
+        noteEl.textContent = '发现新版本 ' + st.latest + '（当前 ' + cur + '）。';
+        boxEl.hidden = false;
+        $('#updVer').textContent = 'InkBoard ' + st.latest +
+          (st.size ? ' · ' + Math.round(st.size / 1048576 * 10) / 10 + ' MB' : '');
+        $('#updNotes').textContent = st.notes || '修了些问题，建议更新。';
+        $$('.dk').forEach(function (b) { b.classList.add('hasnew'); });
+      }
+
+      U.onChange(paint);
+
+      const chk = $('#btnCheckUpd');
+      if (chk) chk.addEventListener('click', async function () {
+        chk.disabled = true;
+        await U.check();
+        chk.disabled = false;
+        if (U.state.hasNew) M.toast('有新版本可以装', 2000);
+        else if (!U.state.err) M.toast('已经是最新版', 1800);
+      });
+
+      const get = $('#btnUpdGet');
+      if (get) get.addEventListener('click', function () {
+        if (!U.openDownload()) { M.toast('没有下载地址，先检查更新', 2200); return; }
+        M.toast('正在用系统浏览器打开下载…', 2600);
+      });
+
+      const cp = $('#btnUpdCopy');
+      if (cp) cp.addEventListener('click', async function () {
+        const ok = await U.copyDownload();
+        M.toast(ok ? '地址已复制，粘到浏览器里就能下' : '复制失败，长按下面地址手动选', ok ? 2600 : 3000);
+      });
+
+      /* 启动后静默查一次：不打扰，只在小点上体现 */
+      setTimeout(function () { U.check(); }, 2600);
+      window.addEventListener('online', function () { if (!U.state.checked) U.check(); });
+    })();
+
     // 6. 笔记本 / 同步
     $('#btnBooks').addEventListener('click', function () { renderBooks(); openSheet('booksSheet'); });
     $('#docTitle').addEventListener('click', function () {
