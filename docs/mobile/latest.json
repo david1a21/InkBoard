@@ -1,6 +1,6 @@
 {
-  "version": "1.12.6",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.12.6/InkBoard-1.12.6-android.apk",
-  "notes": "记住上次停留的位置：翻到第几页、放大到多少、笔记滑到哪儿，下次打开直接回到原处（桌面+手机）",
-  "at": "2026-12-11T17:25:07.453Z"
+  "version": "1.12.7",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.12.7/InkBoard-1.12.7-android.apk",
+  "notes": "套索圈选：跨图层、文字也能选中；复制出来的东西自己就被选中，可以直接拖。PDF/图片可以自由拖动，右键「裁剪图片…」裁掉白边。",
+  "at": "2026-12-11T17:50:56.345Z"
 }
