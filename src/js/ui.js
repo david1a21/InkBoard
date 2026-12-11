@@ -1289,6 +1289,7 @@ window.IB = window.IB || {};
     $('#btnOpenDoc').addEventListener('click', openDoc);
     $('#btnImportPdf').addEventListener('click', importPdf);
     if ($('#btnImportWord')) $('#btnImportWord').addEventListener('click', importDocx);
+    if ($('#btnOffice')) $('#btnOffice').addEventListener('click', function () { UI.openOfficeSheet(); });
     if ($('#findInput')) {
       $('#findInput').addEventListener('input', function () { UI.renderFind(); });
     }
@@ -1749,8 +1750,9 @@ window.IB = window.IB || {};
 
   /* 无限画布专用：把 PDF / Word 的每一页当成一张大图，纵向铺在画布上。
      画布没有页边界，铺成一条长列最直观——滚动一页页看，笔直接写在上面。 */
-  UI.importPdfPagesToCanvas = function (pages) {
+  UI.importPdfPagesToCanvas = function (pages, opts) {
     if (!pages || !pages.length) return false;
+    opts = opts || {};
     const pageIdx = IB.doc.pageIndex;
     const firstW = Math.min(pages[0].w || 900, 900);
     const gap = 56;
@@ -1758,7 +1760,9 @@ window.IB = window.IB || {};
     pages.forEach(function (pg) {
       const w = firstW;
       const h = Math.max(1, Math.round((pg.h || 1200) * w / (pg.w || 900)));
-      IB.shapes.addImage(pageIdx, 80 + w / 2, y + h / 2, pg.src, w, h);
+      const sh = IB.shapes.addImage(pageIdx, 80 + w / 2, y + h / 2, pg.src, w, h);
+      /* 打个标：Office 文档重新排版时靠它找到「这些是排进来的页」 */
+      if (sh && opts.office) sh._office = true;
       y += h + gap;
     });
     if (IB.shapes && IB.shapes.clear) IB.shapes.clear();
@@ -1785,7 +1789,9 @@ window.IB = window.IB || {};
     IB.render.invalidate();
     IB.render.invalidateLive();
     IB.doc.scheduleSave();
-    UI.toast('已把 ' + pages.length + ' 页 PDF 铺在画布上，往下滚动接着看，笔可以直接写在上面');
+    UI.toast(opts.office
+      ? ('已把 ' + pages.length + ' 页文档铺在画布上，往下滚动接着看，笔可以直接写在上面')
+      : ('已把 ' + pages.length + ' 页 PDF 铺在画布上，往下滚动接着看，笔可以直接写在上面'));
     return true;
   };
 
@@ -1839,6 +1845,221 @@ window.IB = window.IB || {};
       $('#modalClose').onclick = function () { closeModal(); resolve(null); };
     });
   }
+
+
+  /* ---------------- Office 文档（LibreOffice 当排版引擎） ----------------
+     面板只做三件事：说清楚「谁在干活」、把文件接进来、把进度讲明白。
+     LibreOffice 得先启动进程再排一遍版，头一次要几秒，所以进度文字要像人在说话，
+     而不是一根不知道要转多久的环形动画。 */
+  const OFFICE_ACCEPT = ['docx', 'doc', 'pptx', 'ppt', 'xlsx', 'xls', 'odt', 'odp', 'ods', 'rtf', 'csv'];
+  let officeBusy = false;
+
+  function officeIcon(kind) {
+    if (kind === 'impress') return '▤';
+    if (kind === 'calc') return '▦';
+    return '▤';
+  }
+
+  UI.openOfficeSheet = async function () {
+    const st = await IB.office.status(true);
+    const last = IB.office.last && IB.office.last();
+    const stText = st.ok ? 'LibreOffice 已连接' : (st.reason === 'web' ? '网页版只做只读查看' : '没找到 LibreOffice');
+    const stCls = st.ok ? 'ok' : 'warn';
+    const lastHtml = last ? (
+      '<div class="of-last">' +
+      '<div class="of-last-main"><span class="of-last-name">' + escapeHtml(last.name || '') + '</span>' +
+      '<span class="of-last-meta">' + (last.pages || 0) + ' 页 · ' + relTime(last.at) + '</span></div>' +
+      '<div class="row-btns wrap">' +
+      '<button class="ghost-btn sm" data-of="open">打开原件</button>' +
+      '<button class="ghost-btn sm" data-of="reflow">重新排版</button>' +
+      '</div></div>'
+    ) : '';
+
+    openModal('Office 文档', '' +
+      '<div class="of-hero">' +
+      '<p class="of-sub">LibreOffice 负责排版，每一页就是一张纸，笔直接压在上面。</p>' +
+      '<div class="of-status ' + stCls + '"><i></i>' + stText + '</div>' +
+      '</div>' +
+      '<div class="of-drop" id="ofDrop" tabindex="0">' +
+      '<div class="of-drop-in">' +
+      '<span class="of-drop-ic"><svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M12 3.5v11.2M7.4 10.4 12 15l4.6-4.6M5 19.5h14"/></svg></span>' +
+      '<b>把文档拖进来</b>' +
+      '<span class="of-drop-hint">点一下也能选文件</span>' +
+      '<div class="of-chips">' +
+      '<span>docx</span><span>pptx</span><span>xlsx</span><span>odt</span><span>rtf</span><span>csv</span>' +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '<div class="of-progress" id="ofProg"><div class="of-bar"><i></i></div><span id="ofProgText">正在准备</span></div>' +
+      lastHtml +
+      (st.ok ? '' : '<p class="of-tip">装一个 <b>LibreOffice</b>（免费开源）就能高保真排版；不装的话，Word 还能用内置的精简解析导入，只是版式没那么准。</p>'),
+      'modal-office');
+    $('#modalClose').onclick = function () { closeModal(); };
+
+    const drop = $('#ofDrop');
+    if (drop) {
+      drop.addEventListener('click', function () { officePickFile(); });
+      drop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); officePickFile(); } });
+      drop.addEventListener('dragover', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        drop.classList.add('hot');
+      });
+      drop.addEventListener('dragleave', function () { drop.classList.remove('hot'); });
+      drop.addEventListener('drop', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        drop.classList.remove('hot');
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) officeHandleFile(f);
+      });
+    }
+    $$('#modalBody [data-of]').forEach(function (b) {
+      b.onclick = function () {
+        if (b.dataset.of === 'open') {
+          IB.office.openSource().then(function (ok) {
+            UI.toast(ok ? '已用 LibreOffice 打开原件，改完存盘再回来点「重新排版」' : '原件找不到了，可能被移动了', 4200);
+          });
+        } else {
+          officeReflow();
+        }
+      };
+    });
+  };
+
+  function officeSetStage(text, pct) {
+    const box = $('#ofProg');
+    if (!box) return;
+    box.classList.add('on');
+    box.classList.toggle('indet', pct == null);
+    const t = $('#ofProgText');
+    if (t && text) t.textContent = text;
+    const bar = box.querySelector('.of-bar i');
+    if (bar && pct != null) bar.style.width = Math.round(pct * 100) + '%';
+  }
+
+  function officePickFile() {
+    if (!window.inkboard) { UI.toast('网页版请把文件拖进来'); return; }
+    window.inkboard.openFile({
+      filters: [{ name: 'Office 文档', extensions: OFFICE_ACCEPT }, { name: '所有文件', extensions: ['*'] }]
+    }).then(function (r) {
+      if (!r || r.canceled) return;
+      officeImport(r.name, r.data);
+    });
+  }
+
+  function fileToB64(file) {
+    return new Promise(function (resolve, reject) {
+      const fr = new FileReader();
+      fr.onload = function () {
+        const s = String(fr.result || '');
+        resolve(s.slice(s.indexOf(',') + 1));
+      };
+      fr.onerror = function () { reject(new Error('读不出这个文件')); };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  async function officeHandleFile(f) {
+    const name = f.name || 'document.docx';
+    if (!IB.office.isOfficeFile(name) && !/^image\//.test(f.type || '')) {
+      if (/^image\//.test(f.type || '')) { UI.insertImageBlob(f); closeModal(); return; }
+      UI.toast('这个格式还认不出来：' + (IB.office.ext(name) || '未知'));
+      return;
+    }
+    const b64 = await fileToB64(f);
+    officeImport(name, b64);
+  }
+
+  async function officeImport(name, b64) {
+    if (officeBusy) { UI.toast('上一份还在排版，稍等一下'); return; }
+    officeBusy = true;
+    const drop = $('#ofDrop');
+    if (drop) drop.classList.add('busy');
+    officeSetStage('把文件交给 LibreOffice', 0.06);
+    try {
+      const st = await IB.office.status();
+      if (!st.ok) {
+        /* 没有 LibreOffice：Word 还能用内置解析顶上，其它格式老实说做不了 */
+        if (/\.docx$/i.test(name) && IB.docx && IB.docx.readDocx) {
+          closeModal();
+          UI.toast('没装 LibreOffice，先用内置解析导入 Word', 3600);
+          const pages = await IB.docx.readDocx(IB.storage.b64ToBytes(b64), IB.doc.doc.paper, function (f, label) {
+            officeSetStage(label, f);
+          });
+          if (pages && pages.length) {
+            const info = IB.docx.applyToDoc(pages, 'append') || {};
+            IB.render.layout();
+            IB.render.fitPage(IB.doc.pageIndex);
+            UI.refreshAll();
+            IB.render.invalidate();
+          }
+          officeBusy = false;
+          return;
+        }
+        officeSetStage('', null);
+        UI.toast('没找到 LibreOffice，装一个再回来（也可以用「导入 PDF」）', 4800);
+        officeBusy = false;
+        if (drop) drop.classList.remove('busy');
+        return;
+      }
+      const res = await IB.office.importFile({ name: name, b64: b64 }, {
+        onStage: function (s) { officeSetStage(s, null); },
+        onProgress: function (i, n) { officeSetStage('渲染第 ' + i + ' / ' + n + ' 页', 0.55 + 0.45 * i / Math.max(1, n)); }
+      });
+      officeSetStage('排好了，放上纸面', 1);
+      let mode = 'append';
+      if (!(IB.doc.isCanvas && IB.doc.isCanvas())) {
+        const asked = await askPdfMode('放进当前笔记', '放在当前页（覆盖底图）');
+        if (!asked) { officeBusy = false; return; }
+        mode = asked;
+      }
+      closeModal();
+      IB.office.place(res.pages, mode);
+      const kind = IB.office.kindOf(name);
+      UI.toast('「' + name + '」排好了，' + res.pages.length + ' 页 · ' +
+        (kind === 'calc' ? '表格也可以直接在上面圈重点' : '笔直接写在上面就行'), 4200);
+    } catch (e) {
+      console.error(e);
+      officeSetStage('', null);
+      const msg = String(e && e.message || e);
+      if (msg === 'no-libreoffice') UI.toast('没找到 LibreOffice', 4000);
+      else if (msg === 'convert-failed') UI.toast('LibreOffice 没能排出这份文件，可能是文件损坏或格式太老', 5000);
+      else UI.toast('转换失败：' + msg, 4600);
+      if (drop) drop.classList.remove('busy');
+    } finally {
+      officeBusy = false;
+      const d2 = $('#ofDrop');
+      if (d2) d2.classList.remove('busy');
+    }
+  }
+
+  async function officeReflow() {
+    try {
+      UI.toast('重新读原件，稍等', 3000);
+      const n = await IB.office.reflow(function (s) { UI.toast(s, 2400); });
+      closeModal();
+      IB.render.layout();
+      IB.render.fitPage(IB.doc.pageIndex);
+      UI.refreshAll();
+      IB.render.invalidate();
+      IB.render.invalidateLive();
+      UI.toast('重新排版完成，' + n + ' 页；你的笔迹一条没动', 4200);
+    } catch (e) {
+      const msg = String(e && e.message || e);
+      if (msg === 'no-libreoffice') UI.toast('没找到 LibreOffice', 4000);
+      else if (msg === 'no-anchor') UI.toast('这份文档是上次打开时导入的，已经记不住它铺在哪了；把文件重新拖进来就行', 5000);
+      else UI.toast('重新排版失败：' + msg, 4600);
+    }
+  }
+  UI.officeReflow = officeReflow;
+  /* 从窗口里拖进来的文档走这条：先亮面板（这样有进度可看），再把文件递进去 */
+  UI.officeImportFile = function (name, b64) {
+    if (!$('#modalMask').classList.contains('show') || !$('#ofDrop')) {
+      UI.openOfficeSheet().then(function () { setTimeout(function () { officeImport(name, b64); }, 60); });
+    } else {
+      officeImport(name, b64);
+    }
+  };
 
   /* ---------------- 笔记本（抽屉） ---------------- */
   UI.refreshBooks = async function () {
@@ -3840,6 +4061,7 @@ window.IB = window.IB || {};
       case 'save': IB.doc.saveNow('menu').then(function () { UI.toast('已保存'); }); break;
       case 'import-pdf': importPdf(); break;
       case 'import-docx': importDocx(); break;
+      case 'import-office': UI.openOfficeSheet(); break;
       case 'export-png': exportPng(); break;
       case 'backups': showBackups(); break;
       case 'undo': IB.doc.history.undo(); break;
@@ -4270,10 +4492,18 @@ window.IB = window.IB || {};
     e.preventDefault();
     dropHot = false;
     let n = 0;
+    let office = null;
     for (let i = 0; i < files.length; i++) {
-      if (/^image\//.test(files[i].type)) { UI.insertImageBlob(files[i], e.clientX, e.clientY); n++; }
+      const f = files[i];
+      if (/^image\//.test(f.type)) { UI.insertImageBlob(f, e.clientX, e.clientY); n++; }
+      else if (IB.office && IB.office.isOfficeFile(f.name) && !office) office = f;
     }
-    if (!n && UI.toast) UI.toast('只认图片文件（png / jpg / webp）');
+    if (office) {
+      /* 拖一份 Word / PPT / Excel 进来，是最自然的入口，不该让它掉到「只认图片」的提示里 */
+      fileToB64(office).then(function (b64) { UI.officeImportFile(office.name, b64); });
+      n++;
+    }
+    if (!n && UI.toast) UI.toast('只认图片（png / jpg / webp）和 Office 文档（docx / pptx / xlsx）');
   });
 
   (function initImageButton() {

@@ -27,6 +27,13 @@ contextBridge.exposeInMainWorld('inkboard', {
   saveBytes: (payload) => ipcRenderer.invoke('file:saveBytes', payload),
   chooseDir: () => ipcRenderer.invoke('file:chooseDir'),
   writeInto: (payload) => ipcRenderer.invoke('file:writeInto', payload),
+  /* LibreOffice 当后台排版引擎：状态探测 / 转 PDF / 打开原件 */
+  officeStatus: () => ipcRenderer.invoke('office:status'),
+  officeConvert: (payload) => ipcRenderer.invoke('office:convert', payload),
+  officeOpen: (p) => ipcRenderer.invoke('office:open', p),
+  readPath: (p) => ipcRenderer.invoke('office:readPath', p),
+  officeReveal: (p) => ipcRenderer.invoke('office:reveal', p),
+  officeClean: (dir) => ipcRenderer.invoke('office:clean', dir),
   setTitle: (t) => ipcRenderer.invoke('app:setTitle', t),
   fullscreen: (on) => ipcRenderer.invoke('window:fullscreen', on),
   onFullscreen: (cb) => ipcRenderer.on('ui:fullscreen', (_e, on) => cb(on)),

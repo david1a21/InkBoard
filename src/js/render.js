@@ -601,7 +601,10 @@ window.IB = window.IB || {};
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 
     if (rect.page.bg && rect.page.bg.src) {
-      const img = getImage(rect.page.bg.src, function () { R.invalidate(); });
+      /* 图是异步解码的：第一次画的时候它还是空的，画出来是一张白纸。
+         加载完只 invalidate 不够——staticKey 没变，静态层不会重建，画面就一直白着。
+         这里顺手把 stKey 清掉，逼它下一帧按「图已经在了」重铺一遍。 */
+      const img = getImage(rect.page.bg.src, function () { stKey = ''; R.invalidate(); });
       if (img.complete && img.naturalWidth) {
         ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
       }
@@ -703,7 +706,11 @@ window.IB = window.IB || {};
     let pages = '';
     for (let i = 0; i < d.pages.length; i++) {
       const pg = d.pages[i];
-      pages += (pg.template || '') + (pg.bg && pg.bg.src ? '1' : '0') + (pg.tileW || 0) + '|';
+      /* 底图要连同「哪一张图」一起进 key：
+         以前只记有没有 bg，换成另一张图（PDF 重排、Office 重新排版）key 不变，
+         静态层就继续用上一张的白纸缓存，画面看着像没加载出来。 */
+      const bg = pg.bg && pg.bg.src ? ('1' + pg.bg.src.length + ':' + pg.bg.src.slice(30, 66)) : '0';
+      pages += (pg.template || '') + bg + (pg.tileW || 0) + '|';
     }
     return [base.width, base.height, R.view.scale, R.view.x, R.view.y,
       (d.settings && d.settings.bgColor) || '', p.color, p.template,
@@ -827,7 +834,7 @@ window.IB = window.IB || {};
       /* 底图（PDF / 图片纸）：无限画布以前只铺网格，把 page.bg 整个漏掉了，
          从分页模式切过来、或者给画布设过底图的笔记，纸一直是空的。 */
       if (cpage && cpage.bg && cpage.bg.src) {
-        const img = getImage(cpage.bg.src, function () { R.invalidate(); });
+        const img = getImage(cpage.bg.src, function () { stKey = ''; R.invalidate(); });
         if (img && img.complete && img.naturalWidth) {
           try { stCtx.drawImage(img, 0, 0, cpage.w, cpage.h); } catch (_) { }
         }

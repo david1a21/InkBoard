@@ -10,6 +10,7 @@ const fsp = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
 const syncMod = require('./src/sync.js');
 const updater = require('./updater.js');
 
@@ -889,6 +890,167 @@ ipcMain.handle('file:saveImage', async (_e, payload) => {
   const b64 = String(payload.dataUrl).split(',')[1] || '';
   await fsp.writeFile(res.filePath, Buffer.from(b64, 'base64'));
   return { canceled: false, path: res.filePath };
+});
+
+/* ---------------- IPC：LibreOffice 文档引擎 ----------------
+   「Office 文档」这一块不是把 LibreOffice 的窗口硬塞进 InkBoard（原生窗口嵌不进来，
+   跨平台也没法稳），而是让 LibreOffice 当后台排版引擎：
+   用户把 .docx / .pptx / .xlsx 拖进来 → soffice --headless 转成 PDF →
+   InkBoard 把每一页当纸铺上，笔直接压在上面批注。
+   要改原文就一键跳回真正的 LibreOffice，改完存盘回来点「重新排版」，笔迹原样保留。 */
+
+const OFFICE_ROOT = () => path.join(dataRoot(), 'office');
+
+/* 找 soffice：先看用户自己指定的，再看各平台常见安装位置，最后靠 PATH */
+async function findSoffice() {
+  const cands = [];
+  if (process.env.INKBOARD_SOFFICE) cands.push(process.env.INKBOARD_SOFFICE);
+  if (isMac) {
+    cands.push('/Applications/LibreOffice.app/Contents/MacOS/soffice');
+    cands.push(path.join(os.homedir(), 'Applications/LibreOffice.app/Contents/MacOS/soffice'));
+  } else if (process.platform === 'win32') {
+    cands.push('C:\\Program Files\\LibreOffice\\program\\soffice.exe');
+    cands.push('C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe');
+  } else {
+    cands.push('/usr/bin/soffice', '/usr/bin/libreoffice', '/usr/lib/libreoffice/program/soffice',
+      '/opt/libreoffice/program/soffice', '/snap/bin/libreoffice');
+  }
+  for (let i = 0; i < cands.length; i++) {
+    try { await fsp.access(cands[i], fs.constants.X_OK); return cands[i]; } catch (_) { }
+  }
+  return '';
+}
+
+function runSoffice(bin, args, timeoutMs) {
+  return new Promise(function (resolve) {
+    let done = false;
+    const finish = function (code, out, err) { if (!done) { done = true; resolve({ code: code, out: out || '', err: err || '' }); } };
+    let child;
+    try {
+      child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { HOME: process.env.HOME || os.tmpdir() }) });
+    } catch (e) { return finish(-1, '', e.message); }
+    let out = '', err = '';
+    child.stdout.on('data', function (d) { out += String(d); if (out.length > 8000) out = out.slice(-8000); });
+    child.stderr.on('data', function (d) { err += String(d); if (err.length > 8000) err = err.slice(-8000); });
+    child.on('error', function (e) { finish(-1, out, err + ' ' + e.message); });
+    child.on('close', function (code) { finish(code, out, err); });
+    const timer = setTimeout(function () {
+      try { child.kill('SIGKILL'); } catch (_) { }
+      finish(-2, out, err + ' timeout');
+    }, timeoutMs || 90000);
+    timer.unref && timer.unref();
+    child.on('close', function () { clearTimeout(timer); });
+  });
+}
+
+/* soffice 同时只允许一个实例（同一个 user profile 会互相抢锁），所以转换排成队 */
+let officeQueue = Promise.resolve();
+function officeSerial(fn) {
+  const next = officeQueue.then(fn, fn);
+  officeQueue = next.catch(function () { });
+  return next;
+}
+
+/* 每份源文件留一个固定目录：换机器/重新排版靠它找回原件 */
+function officeSlug(name) {
+  const base = String(name || 'doc').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'doc';
+  return base + '-' + crypto.createHash('sha1').update(String(name || '') + Date.now()).digest('hex').slice(0, 6);
+}
+
+ipcMain.handle('office:status', async () => {
+  const bin = await findSoffice();
+  return { ok: !!bin, bin: bin, platform: process.platform };
+});
+
+/* 转换：入参 { name, b64 }，出参 { ok, pdfB64, srcPath, pdfPath, ms }
+   源文件同时归档到 userData/InkBoard/office/<slug>/<原名>，方便「用 LibreOffice 打开」 */
+ipcMain.handle('office:convert', async (_e, payload) => {
+  const name = String((payload && payload.name) || 'document.docx');
+  const b64 = String((payload && payload.b64) || '');
+  if (!b64) return { ok: false, error: '没有拿到文件内容' };
+  const ext = (name.match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
+  const bin = await findSoffice();
+  if (!bin) return { ok: false, error: 'no-libreoffice' };
+  return officeSerial(async function () {
+    const t0 = Date.now();
+    const slug = officeSlug(name);
+    const workDir = path.join(OFFICE_ROOT(), slug);
+    const inDir = path.join(workDir, 'src');
+    const outDir = path.join(workDir, 'pdf');
+    await fsp.mkdir(inDir, { recursive: true });
+    await fsp.mkdir(outDir, { recursive: true });
+    const srcPath = path.join(inDir, name);
+    await fsp.writeFile(srcPath, Buffer.from(b64, 'base64'));
+    /* 独立的 profile：多开 InkBoard、或用户自己正开着 LibreOffice 时也不会撞锁 */
+    const profile = pathToFileURL(path.join(workDir, 'profile')).href;
+    /* 注意：老版本的 soffice（7.3 及以前）不认 --nouno，会直接把整条命令判成用法错误，
+       一个字都不转。--nolockcheck 同理是为了多开时不撞锁，这两个才是安全的组合。 */
+    const mkArgs = function (filter) {
+      return [
+        '--headless', '--norestore', '--nolockcheck', '--nofirststartwizard',
+        '-env:UserInstallation=' + profile,
+        '--convert-to', filter,
+        '--outdir', outDir,
+        srcPath
+      ];
+    };
+    let res = await runSoffice(bin, mkArgs('pdf:writer_pdf_Export'), 120000);
+    let pdfPath = path.join(outDir, name.replace(/\.[^.]+$/, '') + '.pdf');
+    let okFile = false;
+    try { const st = await fsp.stat(pdfPath); okFile = st.size > 0; } catch (_) { }
+    /* calc / impress 的导出 filter 跟 writer 不是一个，第一次没出文件就按扩展名再试一次 */
+    if (!okFile) {
+      const altFilter = (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'ods') ? 'pdf:calc_pdf_Export'
+        : (ext === 'pptx' || ext === 'ppt' || ext === 'odp') ? 'pdf:impress_pdf_Export' : 'pdf';
+      res = await runSoffice(bin, mkArgs(altFilter), 120000);
+      try { const st = await fsp.stat(pdfPath); okFile = st.size > 0; } catch (_) { }
+    }
+    if (!okFile) {
+      return { ok: false, error: 'convert-failed', detail: (res.err || res.out || '').slice(-600) };
+    }
+    const buf = await fsp.readFile(pdfPath);
+    return {
+      ok: true,
+      pdfB64: buf.toString('base64'),
+      srcPath: srcPath,
+      pdfPath: pdfPath,
+      dir: workDir,
+      name: path.basename(srcPath),
+      ms: Date.now() - t0
+    };
+  });
+});
+
+/* 用系统的 LibreOffice（或用户关联的默认程序）打开原件，改完存盘再回 InkBoard 重新排版 */
+ipcMain.handle('office:open', async (_e, p) => {
+  const target = String(p || '');
+  if (!target) return { ok: false, error: 'no-path' };
+  try { await fsp.access(target); } catch (_) { return { ok: false, error: 'missing' }; }
+  const err = await shell.openPath(target);
+  return { ok: !err, error: err || '' };
+});
+
+/* 读回原件字节：重新排版时用，路径来自我们自己的 office 目录 */
+ipcMain.handle('office:readPath', async (_e, p) => {
+  const target = String(p || '');
+  if (!target || !target.startsWith(OFFICE_ROOT())) return { ok: false, error: 'denied' };
+  try {
+    const buf = await fsp.readFile(target);
+    if (buf.length > 200 * 1024 * 1024) return { ok: false, error: 'too-large' };
+    return { ok: true, b64: buf.toString('base64') };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+
+ipcMain.handle('office:reveal', async (_e, p) => {
+  try { shell.showItemInFolder(String(p || '')); return true; } catch (_) { return false; }
+});
+
+ipcMain.handle('office:clean', async (_e, dir) => {
+  try {
+    const d = String(dir || '');
+    if (d && d.indexOf(OFFICE_ROOT()) === 0) await fsp.rm(d, { recursive: true, force: true });
+    return true;
+  } catch (_) { return false; }
 });
 
 /* ---------------- IPC：退出握手 ---------------- */

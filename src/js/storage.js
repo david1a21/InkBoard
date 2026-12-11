@@ -196,6 +196,17 @@ window.IB = window.IB || {};
     return Promise.resolve({ ok: true });
   };
 
+  /* 反过来：字节 → base64（Office 重新排版时要把磁盘上的原件再交给主进程） */
+  S.bytesToB64 = function (bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    let out = '';
+    const CH = 0x8000;
+    for (let i = 0; i < u8.length; i += CH) {
+      out += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+    }
+    return btoa(out);
+  };
+
   S.b64ToBytes = function (b64) {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
