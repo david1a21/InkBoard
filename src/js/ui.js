@@ -702,6 +702,17 @@ window.IB = window.IB || {};
   }
   UI.goPage = goPage;
 
+  /* 平移/缩放只 emit view，不产生内容变更，所以不会触发自动保存 ——
+     不补这一下，「看完第 5 页就关掉」下次还是回到第 1 页。 */
+  let viewSaveTimer = 0;
+  IB.doc.on('view', function () {
+    if (viewSaveTimer) return;
+    viewSaveTimer = setTimeout(function () {
+      viewSaveTimer = 0;
+      try { IB.doc.rememberView(); IB.doc.scheduleSave(900); } catch (_) { }
+    }, 700);
+  });
+
   /* 点一下画布就收起抽屉：不要一直挡着纸面 */
   document.addEventListener('pointerdown', function (e) {
     const panel = $('#panel');

@@ -364,6 +364,38 @@ window.IB = window.IB || {};
     IB.doc.emit('view');
   };
 
+  /* 恢复上次的视图。返回 false 表示这组参数用不了（比如换了窗口尺寸后纸跑到屏幕外），
+     调用方应该退回 fitPage。 */
+  R.restoreView = function (v) {
+    if (!v) return false;
+    const s = Number(v.scale);
+    if (!Number.isFinite(s) || s <= 0) return false;
+    R.layout();
+    R.view.scale = U.clamp(s, R.minScale, R.maxScale);
+    R.view.x = Number(v.x) || 0;
+    R.view.y = Number(v.y) || 0;
+    R.invalidate();
+    R.invalidateLive();
+    return true;
+  };
+
+  /* 当前页有没有落在画面里。窗口从大屏换到小屏时，上次的 x/y 会把纸整个推出视野，
+     直接照搬就会「打开一片空白」。 */
+  R.viewIsSane = function () {
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    const r = rects[IB.doc.pageIndex] || rects[0];
+    if (!r) return true;
+    const s = R.view.scale;
+    const sx = R.view.x + r.x * s;
+    const sy = R.view.y + r.y * s;
+    const sw = r.w * s;
+    const sh = r.h * s;
+    const overlapX = Math.min(sx + sw, R.cssW) - Math.max(sx, 0);
+    const overlapY = Math.min(sy + sh, R.cssH) - Math.max(sy, 0);
+    /* 至少露出四分之一块可见面积，否则用户看到的就是一片空背景 */
+    return overlapX > Math.min(sw * 0.25, 120) && overlapY > Math.min(sh * 0.25, 120);
+  };
+
   R.centerOnPage = function (idx) {
     const rects = R.layout();
     const r = rects[idx];

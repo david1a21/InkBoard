@@ -25,7 +25,7 @@
     IB.render.init(document.getElementById('base'), document.getElementById('live'));
     IB.tools.init(document.getElementById('board') || document.getElementById('stage'));
     IB.ui.init();
-    IB.render.fitPage(0);
+    restoreWhereYouLeft();
     IB.ui.refreshAll();
 
     // 3. 自动保存：任何变更后 1.5 秒落盘
@@ -60,18 +60,41 @@
     }, 700);
   };
 
+  /* 回到上次停的那一页与那个视角。
+     参数坏掉（改了窗口尺寸、纸跑出屏幕、页码越界）就退回整页显示，不要给用户一片空白。 */
+  function restoreWhereYouLeft() {
+    try {
+      const pv = IB.doc.pendingView;
+      IB.doc.pendingView = null;
+      if (pv) {
+        const ok = IB.render.restoreView(pv) && IB.render.viewIsSane();
+        if (ok) { IB.tools.syncPage && IB.tools.syncPage(); return; }
+      }
+      IB.render.fitPage(IB.doc.pageIndex || 0);
+      IB.tools.syncPage && IB.tools.syncPage();
+    } catch (e) {
+      console.warn('恢复位置失败，按整页显示', e);
+      try { IB.render.fitPage(IB.doc.pageIndex || 0); } catch (_) { }
+    }
+  }
+  App.restoreWhereYouLeft = restoreWhereYouLeft;
+
   /* 打开另一个笔记本（就是另一个文档文件） */
   App.openNotebook = async function (id) {
     if (!id) return;
     try {
-      if (IB.doc.dirty) await IB.doc.saveNow('switch');
+      /* 只是翻了页、挪了画面也算「状态变了」：这一本要先把位置记进自己的存档，
+         否则切走再回来又回到第一页。 */
+      IB.doc.rememberView();
+      await IB.doc.saveNow('switch');
       const data = await IB.storage.load(id);
       if (!data || !data.pages) { IB.ui.toast('这个笔记本读不出来'); return; }
       IB.doc.hydrate(data);
-      IB.doc.pageIndex = 0;
       IB.render.layout();
-      IB.render.fitPage(0);
+      restoreWhereYouLeft();
       IB.ui.refreshAll();
+      IB.ui.updatePageInfo && IB.ui.updatePageInfo();
+      IB.tools.syncPage && IB.tools.syncPage();
       IB.doc.emit('invalidate');
       try { localStorage.setItem('inkboard.lastId', id); } catch (_) { }
       IB.ui.toast('已打开「' + (data.title || '未命名笔记') + '」');

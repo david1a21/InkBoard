@@ -40,7 +40,8 @@ window.IB = window.IB || {};
     inkFlavor: 0,             // 笔锋强度 0 = 关（宽度只听压感）/ 0.45 轻 / 1 标准
     feelPreset: 'normal',     // precise | normal | smooth —— 一键手感
     touchDrawing: true,       // 关掉触控手势时，手指也不落笔（防掌托）
-    flow: 'paged'             // paged = 一页一张纸 / canvas = 无限画布（整片区域都能写）
+    flow: 'paged',            // paged = 一页一张纸 / canvas = 无限画布（整片区域都能写）
+    lastView: null            // 上次停在哪儿：{page, scale, x, y}，每本笔记各记一份
   };
 
   const D = (IB.doc = {
@@ -210,10 +211,24 @@ window.IB = window.IB || {};
       }
     }, wait);
   };
+  /* 记下「当前停在哪」：页码 + 视图。只改 settings，不 emit change，
+     免得每挪一下画面就触发一次自动保存 —— 由调用方决定要不要 scheduleSave。 */
+  D.rememberView = function () {
+    if (!D.doc || !D.doc.settings) return;
+    const v = (IB.render && IB.render.view) || { scale: 1, x: 0, y: 0 };
+    D.doc.settings.lastView = {
+      page: D.pageIndex || 0,
+      scale: Math.round((Number(v.scale) || 1) * 10000) / 10000,
+      x: Math.round(Number(v.x) || 0),
+      y: Math.round(Number(v.y) || 0)
+    };
+  };
+
   D.saveNow = function (reason) {
     clearTimeout(saveTimer);
     saveTimer = null;
     if (!D.doc) return Promise.resolve(false);
+    D.rememberView();
     const data = D.serialize();
     emit('saving', reason);
     return IB.storage.save(data, reason).then(function (res) {
@@ -337,7 +352,13 @@ window.IB = window.IB || {};
     });
     if (!d.pages.length) d.pages.push(newPage(d));
     D.doc = d;
-    D.pageIndex = 0;
+    /* 回到上次停的那一页。视图（缩放/平移）留到 layout 之后由 app 应用，
+       这里的 viewIsSane 会兜住「换了分辨率、纸全跑出屏幕」的情况。 */
+    const lv = d.settings && d.settings.lastView;
+    let pi = 0;
+    if (lv && Number.isFinite(Number(lv.page))) pi = Math.round(Number(lv.page));
+    D.pageIndex = Math.max(0, Math.min(pi, d.pages.length - 1));
+    D.pendingView = (lv && (Number.isFinite(Number(lv.scale)) || Number.isFinite(Number(lv.x)))) ? lv : null;
     /* 打开时落到「真正能写」的那层。以前固定取第 2 层：多层笔记里那层要是锁着或
        藏起来了，一进来怎么画都没笔迹，看着像坏了。优先接着上次用的层。 */
     const wantId = d.settings && d.settings.activeLayerId;

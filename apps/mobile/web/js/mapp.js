@@ -164,17 +164,20 @@
 
   async function openBook(id) {
     try {
-      if (IB.doc.dirty) await IB.doc.saveNow('switch');
+      /* 走之前把这一本「停在哪」写进它自己的存档 */
+      IB.doc.rememberView();
+      await IB.doc.saveNow('switch');
       const data = await IB.storage.load(id);
       if (!data || !data.pages) { M.toast('这本读不出来'); return; }
       IB.doc.hydrate(data);
-      IB.doc.pageIndex = 0;
-      IB.render.layout();
-      IB.render.fitPage(0);
-      IB.tools.refreshPageY();
       localStorage.setItem('inkboard.lastId', id);
+      restoreWhereYouLeft();
       closeSheets();
-      if (M.mode === 'note') { editing = null; loadNote(); }
+      if (M.mode === 'note') {
+        editing = null;
+        loadNote();
+        setTimeout(function () { restoreScroll(); }, 140);
+      }
       paintChrome();
       syncTplRow();
       M.toast('已打开「' + (data.title || '未命名') + '」');
@@ -576,6 +579,55 @@
     if (moved) growPaper(pageIdx, t);
   }
 
+  /* 「上次停在哪」：页码跟着笔记存档走（IB.doc.settings.lastView），
+     页内滚动位置按 笔记+页码 存在 localStorage。手机上滑了半屏就退出，
+     下次进来还是那一行，不用再往下拖一遍。 */
+  const SCROLL_KEY = 'inkboard.nscroll.';
+  function scrollKey() {
+    return SCROLL_KEY + (IB.doc.doc ? IB.doc.doc.id : 'x') + '.' + (IB.doc.pageIndex || 0);
+  }
+  function rememberScroll() {
+    if (M.mode !== 'note') return;
+    const sc = $('#noteScroll');
+    if (!sc) return;
+    try { localStorage.setItem(scrollKey(), String(Math.round(sc.scrollTop) || 0)); } catch (_) { }
+  }
+  function restoreScroll() {
+    const sc = $('#noteScroll');
+    if (!sc) return;
+    let v = 0;
+    try { v = parseInt(localStorage.getItem(scrollKey()) || '0', 10) || 0; } catch (_) { }
+    const max = Math.max(0, sc.scrollHeight - sc.clientHeight);
+    sc.scrollTop = Math.max(0, Math.min(v, max));
+  }
+  M.rememberScroll = rememberScroll;
+
+  /* 笔记模式记页码 + 滚动，不记画布视角（那是画布模式的东西，混进来会错配） */
+  function noteRemember() {
+    try {
+      IB.doc.rememberView();
+      const lv = IB.doc.doc && IB.doc.doc.settings && IB.doc.doc.settings.lastView;
+      if (lv && M.mode === 'note') { lv.scale = null; lv.x = null; lv.y = null; }
+      rememberScroll();
+      IB.doc.scheduleSave(700);
+    } catch (_) { }
+  }
+  M.noteRemember = noteRemember;
+
+  /* 启动 / 换书：先回到上次那页的视角，参数不靠谱就整页显示 */
+  function restoreWhereYouLeft() {
+    const pv = IB.doc.pendingView;
+    IB.doc.pendingView = null;
+    IB.render.layout();
+    let ok = false;
+    if (pv) {
+      try { ok = IB.render.restoreView(pv) && IB.render.viewIsSane(); } catch (_) { ok = false; }
+    }
+    if (!ok) IB.render.fitPage(IB.doc.pageIndex || 0);
+    IB.tools.refreshPageY && IB.tools.refreshPageY();
+  }
+  M.restoreWhereYouLeft = restoreWhereYouLeft;
+
   function loadNote() {
     flushNote();
     const ed = noteTarget(IB.doc.pageIndex);
@@ -621,6 +673,7 @@
     if (sc) sc.scrollTop = 0;
     if (focus) { const ta = $('#noteInput'); if (ta) setTimeout(function () { ta.focus(); }, 60); }
     paintChrome();
+    noteRemember();
   }
   M.noteGoto = noteGoto;
 
@@ -800,7 +853,7 @@
     // 2. 渲染与输入
     IB.render.init(document.getElementById('base'), document.getElementById('live'));
     IB.tools.init(document.getElementById('stage'));
-    IB.render.fitPage(0);
+    restoreWhereYouLeft();
     IB.tools.refreshPageY();
 
     // 3. 事件
@@ -1086,7 +1139,9 @@
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') {
         flushNote();
+        try { rememberScroll(); IB.doc.rememberView(); } catch (_) { }
         if (IB.doc.dirty) IB.doc.saveNow('hide');
+        else IB.doc.scheduleSave(200);
       }
     });
     window.addEventListener('pagehide', function () { flushNote(); });
@@ -1096,6 +1151,27 @@
     document.documentElement.style.setProperty('--note-fs', M.noteFs + 'px');
     bindNote();
     setMode(localStorage.getItem(MODE_KEY) || 'note');
+    if (M.mode === 'note') setTimeout(function () { restoreScroll(); }, 160);
+
+    // 9.2 位置记忆：页内滚动 / 画布平移缩放，都节流后再落盘
+    (function () {
+      const sc = $('#noteScroll');
+      if (sc) {
+        let t = 0;
+        sc.addEventListener('scroll', function () {
+          if (t) return;
+          t = setTimeout(function () { t = 0; if (M.mode === 'note') { rememberScroll(); IB.doc.scheduleSave(900); } }, 600);
+        }, { passive: true });
+      }
+      let vt = 0;
+      IB.doc.on('view', function () {
+        if (vt) return;
+        vt = setTimeout(function () {
+          vt = 0;
+          try { IB.doc.rememberView(); IB.doc.scheduleSave(900); } catch (_) { }
+        }, 700);
+      });
+    })();
 
     paintChrome();
     syncDock();
