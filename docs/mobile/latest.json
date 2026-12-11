@@ -1,6 +1,6 @@
 {
-  "version": "1.12.5",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.12.5/InkBoard-1.12.5-android.apk",
-  "notes": "手机端导出（本页存图 / 整本长图）+ 检查更新 + 固定签名",
-  "at": "2026-12-11T15:20:22.313Z"
+  "version": "1.12.6",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.12.6/InkBoard-1.12.6-android.apk",
+  "notes": "记住上次停留的位置：翻到第几页、放大到多少、笔记滑到哪儿，下次打开直接回到原处（桌面+手机）",
+  "at": "2026-12-11T17:25:07.453Z"
 }
