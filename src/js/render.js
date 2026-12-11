@@ -633,6 +633,11 @@ window.IB = window.IB || {};
     ctx.drawImage(img, c, c, inner, inner, x + c, y + c, dwi, dhi);
   }
 
+  /* 慢机器的自适应：连续几帧重建都超过一帧预算，就把「暗影」那层省掉（暖光留着）。
+     纸的浮起感主要靠暖光，少一层暗影几乎看不出来，但每页省 9 次贴图。
+     只降不升，避免画面在「有影/没影」之间来回闪。 */
+  let slowRebuild = 0;
+  let leanShadow = false;
   function drawPaperShadow(ctx, rect) {
     const s = R.view.scale;
     if (s > 2.2) return;   // 放大到这个程度纸边已经在屏幕外，投影纯属浪费
@@ -642,7 +647,9 @@ window.IB = window.IB || {};
        不会出现缩小视图时角块大于素材、整张退化成拉伸（光晕被摊薄到看不见）。 */
     const pad = 34;
     nineSlice(ctx, sp.warm, rect.x - pad, rect.y - pad, rect.w + pad * 2, rect.h + pad * 2, 58);
-    nineSlice(ctx, sp.dark, rect.x + 8, rect.y + 16, rect.w - 16, rect.h - 8, 58);
+    if (!leanShadow) {
+      nineSlice(ctx, sp.dark, rect.x + 8, rect.y + 16, rect.w - 16, rect.h - 8, 58);
+    }
   }
 
   function drawPaperBody(ctx, rect) {
@@ -839,6 +846,16 @@ window.IB = window.IB || {};
     ctx.restore();
   }
 
+  function noteRebuildCost(t0) {
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const dt = now - t0;
+    if (dt > 18) {
+      if (++slowRebuild >= 3) leanShadow = true;
+    } else if (dt < 10 && slowRebuild > 0) {
+      slowRebuild--;
+    }
+  }
+
   /* 底色 + 噪点 + 暗角这三层跟视图无关（都铺满整块屏幕），
      却以前每次重建都要重新渐变、重新叠一遍噪点。烘成一张位图，重建时只剩一次 drawImage。 */
   let bgCv = null, bgKey = '';
@@ -883,6 +900,7 @@ window.IB = window.IB || {};
   }
 
   function buildStatic() {
+    const _t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     if (!stCanvas) { stCanvas = document.createElement('canvas'); stCtx = stCanvas.getContext('2d'); }
     if (stCanvas.width !== base.width || stCanvas.height !== base.height) {
       stCanvas.width = base.width; stCanvas.height = base.height;
@@ -928,6 +946,7 @@ window.IB = window.IB || {};
     for (let i = 0; i < shown.length; i++) drawPaperBody(stCtx, shown[i]);
     R.bgNow = bg;
     stKey = staticKey();
+    noteRebuildCost(_t0);
   }
 
   /* 一页在屏幕上的像素矩形（bctx 是 identity 时用） */
