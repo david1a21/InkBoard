@@ -823,7 +823,16 @@ window.IB = window.IB || {};
        无限画布是整片纸，不需要这层暗角，给了反而像一块被框住的纸。 */
     if (canvasMode) {
       stCtx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
-      drawCanvasSheet(stCtx, doc.pages[Math.min(IB.doc.pageIndex, doc.pages.length - 1)], viewRect);
+      const cpage = doc.pages[Math.min(IB.doc.pageIndex, doc.pages.length - 1)];
+      /* 底图（PDF / 图片纸）：无限画布以前只铺网格，把 page.bg 整个漏掉了，
+         从分页模式切过来、或者给画布设过底图的笔记，纸一直是空的。 */
+      if (cpage && cpage.bg && cpage.bg.src) {
+        const img = getImage(cpage.bg.src, function () { R.invalidate(); });
+        if (img && img.complete && img.naturalWidth) {
+          try { stCtx.drawImage(img, 0, 0, cpage.w, cpage.h); } catch (_) { }
+        }
+      }
+      drawCanvasSheet(stCtx, cpage, viewRect);
       R.bgNow = bg;
       stKey = staticKey();
       return;

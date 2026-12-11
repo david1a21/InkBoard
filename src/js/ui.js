@@ -1707,6 +1707,20 @@ window.IB = window.IB || {};
     }
     prog.close();
     if (!pages.length) { UI.toast('PDF 没有可导入的页面'); return; }
+    /* 无限画布没有「页」，只有一整块纸。
+       以前这里照样走 applyToDoc：PDF 被塞进 pages[1..n]，
+       而画布从头到尾只渲染当前那一页，所以导入完眼前一片空白，
+       用户以为「没导入成功」。现在改成把每一页当成一张大图，纵向铺在画布上，
+       往下滚就能一页页接着看，笔照样能压在上面写。 */
+    if (IB.doc.isCanvas && IB.doc.isCanvas()) {
+      try {
+        UI.importPdfPagesToCanvas(pages);
+      } catch (e) {
+        console.error(e);
+        UI.toast('PDF 导入失败：' + e.message, 4000);
+      }
+      return;
+    }
     try {
       const mode = await askPdfMode();
       if (!mode) return;
@@ -1732,6 +1746,48 @@ window.IB = window.IB || {};
       UI.toast('PDF 导入失败：' + e.message, 4000);
     }
   }
+
+  /* 无限画布专用：把 PDF / Word 的每一页当成一张大图，纵向铺在画布上。
+     画布没有页边界，铺成一条长列最直观——滚动一页页看，笔直接写在上面。 */
+  UI.importPdfPagesToCanvas = function (pages) {
+    if (!pages || !pages.length) return false;
+    const pageIdx = IB.doc.pageIndex;
+    const firstW = Math.min(pages[0].w || 900, 900);
+    const gap = 56;
+    let y = 80;
+    pages.forEach(function (pg) {
+      const w = firstW;
+      const h = Math.max(1, Math.round((pg.h || 1200) * w / (pg.w || 900)));
+      IB.shapes.addImage(pageIdx, 80 + w / 2, y + h / 2, pg.src, w, h);
+      y += h + gap;
+    });
+    if (IB.shapes && IB.shapes.clear) IB.shapes.clear();
+    const al = IB.doc.activeLayer();
+    if (!al || al.locked || !al.visible) {
+      const ok = IB.doc.doc.layers.filter(function (l) { return l.visible && !l.locked; })[0];
+      if (ok) IB.doc.activeLayerId = ok.id;
+    }
+    if (IB.tools && IB.tools.setTool) IB.tools.setTool('pen');
+    IB.render.layout();
+    IB.render.fitPage(pageIdx);
+    /* fitPage 在画布模式下会把整列都框进来——页数一多就缩到看不清字，
+       看着又像「没导入」。所以这里改成：对准第一页，宽度铺满，顶部留点空。 */
+    try {
+      const v = IB.render.view;
+      if (v && v.scale < 0.42) {
+        const sc = Math.min(1.15, Math.max(0.42, (IB.render.cssW * 0.84) / firstW));
+        v.scale = sc;
+        v.x = (IB.render.cssW - firstW * sc) / 2 - 80 * sc;
+        v.y = 58 - 80 * sc;
+      }
+    } catch (_) { }
+    UI.refreshAll();
+    IB.render.invalidate();
+    IB.render.invalidateLive();
+    IB.doc.scheduleSave();
+    UI.toast('已把 ' + pages.length + ' 页 PDF 铺在画布上，往下滚动接着看，笔可以直接写在上面');
+    return true;
+  };
 
   async function importDocx() {
     if (!window.inkboard) { UI.toast('浏览器模式下请把 .docx 拖进窗口'); return; }

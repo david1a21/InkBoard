@@ -724,7 +724,10 @@ window.IB = window.IB || {};
       const b = S.box(sh);
       const pad = 4;
       if (pt.x >= b.x - pad && pt.x <= b.x + b.w + pad && pt.y >= b.y - pad && pt.y <= b.y + b.h + pad) {
-        if (penMode && sh.kind !== 'note' && sh.kind !== 'image' && !nearEdge(sh, pt, edgeTol)) continue;
+        /* 图片也遵守 penMode：笔握着时只有边框能抓。
+           以前 image 是例外，图片内部整块吃笔——铺一张 PDF 或大照片上去，
+           笔落在纸上就变成拖图，字一个也写不了。要挪图片请抓边框，或换套索/选择工具。 */
+        if (penMode && sh.kind !== 'note' && !nearEdge(sh, pt, edgeTol)) continue;
         return { type: 'shape', shape: sh };
       }
     }
