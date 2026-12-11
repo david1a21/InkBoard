@@ -1,9 +1,9 @@
 {
   "version": "1.12.7",
   "shell": "1.12.0",
-  "builtAt": "2026-12-11T17:46:27.714Z",
+  "builtAt": "2026-12-11T17:48:15.215Z",
   "count": 19,
-  "bytes": 778402,
+  "bytes": 778590,
   "files": {
     "src/css/app.css": "30883e387be28e075a9c5d64637a626c",
     "src/index.html": "db59ff7bedc328f32531e0dd319c9e07",
@@ -21,7 +21,7 @@
     "src/js/storage.js": "8569cb7b00a9e05ccf1e3bd46584d2b8",
     "src/js/text.js": "8c75e62070bd51c10b0b600620f09fd0",
     "src/js/tools.js": "15da4e7e0489cb9d6baa93d74e24642a",
-    "src/js/ui.js": "7b67442c6a91e2d1844b1aff6099b81e",
+    "src/js/ui.js": "8444d14c60809bc7bb95411f60072674",
     "src/js/util.js": "46eae72294af8d378b223812aaf5ca68",
     "src/sync.js": "9f6a6aba28e22a3fe691a21b22f9eaa7"
   },
@@ -42,7 +42,7 @@
     "src/js/storage.js": 11466,
     "src/js/text.js": 7080,
     "src/js/tools.js": 77611,
-    "src/js/ui.js": 223196,
+    "src/js/ui.js": 223384,
     "src/js/util.js": 10562,
     "src/sync.js": 15279
   },

@@ -1876,10 +1876,12 @@ window.IB = window.IB || {};
 
   function askPdfMode(title, replaceLabel) {
     return new Promise(function (resolve) {
+      /* 「当图片」放第一个：多数人导进来第一件事就是想挪位置、裁掉白边，
+         以前它藏在第三个，等于默认给人一条动不了的路。 */
       openModal(title || '导入 PDF', '<p>解析成功，请选择放置方式：</p>' +
-        '<div class="row-btns"><button class="ghost-btn" data-pdf="replace">' + (replaceLabel || '放在当前页（覆盖底图）') + '</button>' +
-        '<button class="ghost-btn" data-pdf="append">追加为新页面</button>' +
-        '<button class="ghost-btn" data-pdf="object">当图片放进当前页<br><span class="hint">能随便拖、能裁剪</span></button></div>');
+        '<div class="row-btns"><button class="ghost-btn" data-pdf="object">当图片放进当前页<br><span class="hint">能随便拖、能裁剪</span></button>' +
+        '<button class="ghost-btn" data-pdf="replace">' + (replaceLabel || '放在当前页（覆盖底图）') + '</button>' +
+        '<button class="ghost-btn" data-pdf="append">追加为新页面</button></div>');
       $$('#modalBody [data-pdf]').forEach(function (b) {
         b.onclick = function () { closeModal(); resolve(b.dataset.pdf); };
       });
