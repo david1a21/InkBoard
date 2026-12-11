@@ -903,6 +903,59 @@
       closeSheets();
     });
 
+    /* ---- 导出：手机没有「另存为」，靠系统长按保存 ---- */
+    function showSaveImg(dataUrl, title) {
+      const pic = $('#saveImgPic');
+      const wrap = $('#saveImgWrap');
+      if (pic) pic.src = dataUrl;
+      if (wrap) wrap.scrollTop = 0;
+      $('#saveImgTitle').textContent = title || '保存图片';
+      openSheet('saveImgSheet');
+    }
+    M.showSaveImg = showSaveImg;
+
+    $('#btnExpPage').addEventListener('click', function () {
+      try {
+        flushNote();
+        const url = IB.render.exportPagePNG(IB.doc.pageIndex, 2);
+        showSaveImg(url, '第 ' + (IB.doc.pageIndex + 1) + ' 页');
+      } catch (e) { M.toast('导出失败：' + (e.message || e), 3000); }
+    });
+
+    // 整本拼一张长图：发微信、发群里最顺手，也不受插件限制
+    $('#btnExpLong').addEventListener('click', async function () {
+      try {
+        flushNote();
+        const pages = IB.doc.doc.pages;
+        const n = Math.min(pages.length, 6);
+        M.toast('正在拼图…', 1200);
+        await new Promise(function (r) { setTimeout(r, 30); });
+        const sc = 1.2, gap = 28, parts = [];
+        for (let i = 0; i < n; i++) {
+          const pg = pages[i];
+          parts.push(IB.render.renderRegionCanvas(i, 0, IB.doc.pageWidth(pg), sc, 0, pg.h));
+          await new Promise(function (r) { setTimeout(r, 16); });
+        }
+        const W = Math.max.apply(null, parts.map(function (c) { return c.width; }));
+        const H = parts.reduce(function (a, c) { return a + c.height; }, 0) + gap * (parts.length - 1);
+        const out = document.createElement('canvas');
+        out.width = W; out.height = H;
+        const g = out.getContext('2d');
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+        let y = 0;
+        parts.forEach(function (c) {
+          g.drawImage(c, Math.round((W - c.width) / 2), y);
+          y += c.height + gap;
+        });
+        showSaveImg(out.toDataURL('image/jpeg', 0.9),
+          '整本 · ' + n + ' 页' + (pages.length > n ? '（只拼了前 ' + n + ' 页）' : ''));
+      } catch (e) { M.toast('拼图失败：' + (e.message || e), 3200); }
+    });
+
+    $('#btnExpPdf').addEventListener('click', function () {
+      M.toast('手机端还没有 PDF 合成，用「本页存图 / 整本长图」；要 PDF 到电脑上导', 4200);
+    });
+
     // 6. 笔记本 / 同步
     $('#btnBooks').addEventListener('click', function () { renderBooks(); openSheet('booksSheet'); });
     $('#docTitle').addEventListener('click', function () {
@@ -936,7 +989,7 @@
       const c = saveSyncForm();
       M.toast(c.enabled ? '设置已保存' : (c.provider === 'cf' ? '还差同步地址或口令' : '还差地址或账号'), 2400);
     });
-    $$('#booksSheet [data-close], #moreSheet [data-close], #syncSheet [data-close]').forEach(function (b) {
+    $$('#booksSheet [data-close], #moreSheet [data-close], #syncSheet [data-close], #saveImgSheet [data-close]').forEach(function (b) {
       b.addEventListener('click', closeSheets);
     });
 

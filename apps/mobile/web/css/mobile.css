@@ -582,3 +582,23 @@ body[data-mode='note'] #dockNote .dk i { font-size: 9.5px; letter-spacing: 0; }
 /* 有图的时候纸不再硬撑满视口：图片紧跟在文字下面，一眼能看到 */
 .paper.has-img { min-height: 0; }
 .paper.has-img #noteInput { min-height: 0; }
+
+/* ---- 导出：长按保存的图片 ---- */
+.saveimg { padding-bottom: 18px; }
+.saveimg-wrap {
+  margin: 6px 14px;
+  max-height: 62vh;
+  overflow: auto;
+  border-radius: 14px;
+  background: #14100c;
+  border: 1px solid rgba(200, 146, 90, .22);
+  -webkit-overflow-scrolling: touch;
+}
+.saveimg-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+  -webkit-touch-callout: default;
+  -webkit-user-select: auto;
+  user-select: auto;
+}

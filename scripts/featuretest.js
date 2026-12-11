@@ -4,6 +4,27 @@
  */
 IB.__ft = {};
 
+/* 主进程沿用持久 userData：上一次跑功能验收留下的笔迹/文字会被 hydrate 回来，
+   「写完是 1 条」就变成 2 条。测试要的是一张干净纸，先自己清场。 */
+(function () {
+  try {
+    const d = IB.doc && IB.doc.doc;
+    if (!d || !d.pages || !d.pages.length) return;
+    const pages = d.pages;
+    while (pages.length > 1) IB.doc.removePage(pages.length - 1);
+    IB.doc.pageIndex = 0;
+    const p0 = pages[0];
+    Object.keys(p0.ink || {}).forEach(function (k) { p0.ink[k].length = 0; });
+    Object.keys(p0.texts || {}).forEach(function (k) { p0.texts[k].length = 0; });
+    p0.shapes = []; p0.minds = []; p0.tapes = []; p0.bg = null;
+    IB.doc.history && IB.doc.history.clear && IB.doc.history.clear();
+    /* 「我的颜色」同一个色只收一次，上一次跑测试已经把它存进去了，
+       再测「能存下来」必然判失败。清掉重来。 */
+    try { localStorage.removeItem('inkboard.colors'); } catch (e) { }
+    if (IB.render) { IB.render.layout(); IB.render.invalidate(); }
+  } catch (e) { /* 没就绪就算了，本来就是空白 */ }
+})();
+
 function __ftHelpers() {
   const checks = [];
   const errors = [];
@@ -777,6 +798,9 @@ IB.__ft.stepV13 = async function () {
     ok2('再点一下能盖回去', pg0.tapes[0] && pg0.tapes[0].hidden === false);
     ok2('清掉胶带可用', IB.tools.clearTapes() === 1 && pg0.tapes.length === 0);
 
+    /* 主进程沿用持久 userData，上一次跑测试留下的文字会被 hydrate 回来，
+       「查到 1 条」就会变成 2 条。先清干净这一页的文字再测。 */
+    IB.doc.doc.pages[0].texts.length = 0;
     IB.doc.addText(0, IB.doc.activeLayerId, IB.text.create({ x: 140, y: 200, w: 600, text: 'v17 查找用的文字 abc', size: 28 }));
     const found = IB.ui.searchDoc('abc');
     ok2('全文查找能搜到文字对象', found.length === 1 && found[0].lines.length > 0, { hits: found.length });

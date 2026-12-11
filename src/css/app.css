@@ -3373,3 +3373,24 @@ body[data-mode="light"] .ctx-menu { border-radius: 14px; box-shadow: 0 20px 48px
   color: color-mix(in srgb, var(--muted) 95%, transparent);
 }
 .of-tip b { color: var(--accent-2); font-weight: 600; }
+
+/* ---- 手机端：长按保存的图片预览（DOM 决定行为，样式只管别挤） ---- */
+.m-save-wrap {
+  margin: 10px 0 4px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #1B1713;
+  border: 1px solid rgba(200, 146, 90, .22);
+}
+.m-save-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  -webkit-touch-callout: default;   /* 关键：允许 iOS/Android 的长按菜单 */
+  -webkit-user-select: auto;
+  user-select: auto;
+}
+
+/* 长按保存：图很大（A4×2 倍），别把弹窗撑爆，滚动看、整张长按 */
+.m-save-wrap { max-height: 62vh; overflow: auto; }
+.m-save-img { max-height: 62vh; width: auto; max-width: 100%; margin: 0 auto; }

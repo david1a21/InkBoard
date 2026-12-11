@@ -2837,6 +2837,7 @@ window.IB = window.IB || {};
   /* ---------------- 导出 ---------------- */
   function showExport() {
     const doc = IB.doc.doc;
+    const mobile = !!(IB.storage && IB.storage.isMobileNative && IB.storage.isMobileNative());
     const cur = doc.pages[IB.doc.pageIndex];
     const pageName = cur.title || ('第 ' + (IB.doc.pageIndex + 1) + ' 页');
     let tileNote = '';
@@ -2848,10 +2849,12 @@ window.IB = window.IB || {};
     openModal('导出', 
       '<p class="hint">当前笔记本「' + escapeHtml(doc.title) + '」共 ' + doc.pages.length + ' 页。PDF 会把笔迹按 2 倍分辨率栅格化，任何设备都能打开。</p>' + tileNote +
       '<div class="export-grid">' +
-      '<button class="export-card" data-x="book-folder"><b>整本 · 一个文件夹</b><small>每页一张图 ＋ 目录页，整包丢网盘</small></button>' +
-      '<button class="export-card" data-x="pdf-all"><b>整本 · 一个 PDF</b><small>自动分页，切线躲开笔迹</small></button>' +
+      (mobile
+        ? '<button class="export-card" data-x="pdf-all"><b>整本 · 一个 PDF</b><small>存到「文件」或直接发出去</small></button>'
+        : '<button class="export-card" data-x="book-folder"><b>整本 · 一个文件夹</b><small>每页一张图 ＋ 目录页，整包丢网盘</small></button>' +
+          '<button class="export-card" data-x="pdf-all"><b>整本 · 一个 PDF</b><small>自动分页，切线躲开笔迹</small></button>') +
       '<button class="export-card" data-x="book-archive"><b>整本 · 单个文件</b><small>.inkboard 归档，换设备/备份用</small></button>' +
-      '<button class="export-card" data-x="png-all"><b>PNG · 全部页</b><small>选一个文件夹，逐页写出</small></button>' +
+      (mobile ? '' : '<button class="export-card" data-x="png-all"><b>PNG · 全部页</b><small>选一个文件夹，逐页写出</small></button>') +
       '<button class="export-card" data-x="png-one"><b>PNG · 当前页</b><small>' + escapeHtml(pageName) + '</small></button>' +
       '<button class="export-card" data-x="pdf-one"><b>PDF · 当前页</b><small>单页 PDF</small></button>' +
       '<button class="export-card" data-x="pptx-all"><b>PPTX · 全部页</b><small>每页一张幻灯片，按纸张比例铺满</small></button>' +
@@ -2866,6 +2869,18 @@ window.IB = window.IB || {};
     });
   }
   UI.showExport = showExport;
+
+  /* ---------------- 手机端：长按保存图片 ----------------
+     手机没有「另存为」对话框，也没有稳定的文件下载。把图整张摆出来，
+     系统自带的「长按 → 保存图片」是最不该出错的一条路。 */
+  UI.mobileSaveImage = function (dataUrl, name) {
+    openModal('保存到相册',
+      '<p class="hint">长按下面的图片，选「保存图片」就会进相册／文件。' +
+      '这是手机自带的保存方式，不依赖任何插件。</p>' +
+      '<div class="m-save-wrap"><img class="m-save-img" alt="导出图片" src="' + dataUrl + '"></div>' +
+      '<p class="hint" style="margin-top:6px">文件名：' + escapeHtml(name || '') + '</p>');
+  };
+  if (IB.storage) IB.storage.onMobileImage = function (dataUrl, name) { UI.mobileSaveImage(dataUrl, name); };
 
   /* 文本 → base64（中文不能直接 btoa，先转 UTF-8 字节） */
   function b64OfText(text) {
@@ -2960,11 +2975,22 @@ window.IB = window.IB || {};
     }
     prog.set(1, '完成');
     prog.close();
-    const res = await IB.storage.saveBytes({
-      b64: IB.exporter.bytesToB64(bytes),
-      name: base + '.pdf',
-      filters: [{ name: 'PDF 文档', extensions: ['pdf'] }]
-    });
+    let res;
+    try {
+      res = await IB.storage.saveBytes({
+        b64: IB.exporter.bytesToB64(bytes),
+        name: base + '.pdf',
+        filters: [{ name: 'PDF 文档', extensions: ['pdf'] }]
+      });
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      if (m === 'mobile-no-share') {
+        UI.toast('手机端这一版还不能直接存 PDF：先用「PNG · 当前页」长按存图，PDF 到电脑上导', 5200);
+      } else {
+        UI.toast('保存失败：' + m, 4600);
+      }
+      return;
+    }
     if (res && res.canceled) { UI.toast('已取消'); return; }
     UI.toast('整本已合成 PDF：' + segs.length + ' 页 · ' + Math.round(bytes.length / 1024) + ' KB', 4500);
   }
@@ -2983,7 +3009,15 @@ window.IB = window.IB || {};
   async function exportBookFolder(base) {
     const doc = IB.doc.doc;
     const pick = await IB.storage.chooseDir();
-    if (!pick || pick.canceled) { UI.toast('已取消'); return; }
+    if (!pick || pick.canceled) {
+      if (pick && pick.mobile) {
+        UI.toast('手机上没有文件夹可选，改成导出整本 PDF', 3400);
+        await exportPdfBook(base);
+        return;
+      }
+      UI.toast('已取消');
+      return;
+    }
     const dir = pick.dir + '/' + base;
     const segs = IB.exporter.planSegments(doc.pages.map(function (_, i) { return i; }));
     const perPage = {};
@@ -3055,7 +3089,17 @@ window.IB = window.IB || {};
         return;
       }
       const dir = await IB.storage.chooseDir();
-      if (!dir || dir.canceled) { UI.toast('已取消'); return; }
+      if (!dir || dir.canceled) {
+        if (dir && dir.mobile) {
+          /* 手机上不能「选一个文件夹逐页写」，但用户要的就是把整本拿走——
+             直接给一份整本 PDF，走系统分享面板。 */
+          UI.toast('手机上没有文件夹可选，改成导出整本 PDF', 3400);
+          await exportPdfBook(base);
+          return;
+        }
+        UI.toast('已取消');
+        return;
+      }
       /* 平铺（长卷）的一页可能是好几屏宽。整条塞进一张 PNG 会被压成一条细带，
          所以这里按"段"导出：分页笔记每页一张，长卷按纸宽切成若干张连续的图。 */
       const segs = IB.exporter.planSegments(indices);

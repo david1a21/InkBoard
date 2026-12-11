@@ -35,6 +35,23 @@
     out.checks.push({ name, ok: !!cond, detail: detail === undefined ? '' : detail });
   }
 
+  /* 自检假设「从一张干净纸开始」，但主进程用的是持久 userData：
+     上一次跑测试留下的笔迹会被 hydrate 回来，于是「一笔落笔」变成 6 笔。 */
+  (function cleanSlate() {
+    const pages = IB.doc.doc.pages;
+    while (pages.length > 1) IB.doc.removePage(pages.length - 1);
+    IB.doc.pageIndex = 0;
+    const pg = pages[0];
+    Object.keys(pg.ink || {}).forEach(function (k) { pg.ink[k].length = 0; });
+    if (pg.texts) pg.texts.length = 0;
+    if (pg.shapes) pg.shapes.length = 0;
+    if (pg.minds) pg.minds.length = 0;
+    pg.bg = null;
+    IB.doc.history && IB.doc.history.clear && IB.doc.history.clear();
+    IB.render.layout();
+    IB.render.invalidate();
+  })();
+
   const layer = () => IB.doc.doc.pages[IB.doc.pageIndex].ink[IB.doc.activeLayerId];
   const stats = () => IB.doc.stats();
 

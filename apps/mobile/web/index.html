@@ -145,6 +145,15 @@
       </div>
     </div>
     <div class="sec">
+      <div class="sec-t">导出</div>
+      <div class="btnrow">
+        <button class="ghost" id="btnExpPage">本页存图</button>
+        <button class="ghost" id="btnExpLong">整本长图</button>
+        <button class="ghost" id="btnExpPdf">整本 PDF</button>
+      </div>
+      <div class="note">手机上保存走系统自带那套：图片摆出来，长按 → 存到相册或文件。</div>
+    </div>
+    <div class="sec">
       <div class="sec-t">同步</div>
       <div class="btnrow">
         <button class="ghost" id="btnSyncNow">立即同步</button>
@@ -152,6 +161,13 @@
       </div>
       <div class="note" id="syncNote">用你电脑端同一个 WebDAV 文件夹，两边的笔记本会互通。</div>
     </div>
+  </div>
+
+  <!-- 导出：长按保存 -->
+  <div class="sheet saveimg" id="saveImgSheet">
+    <div class="sheet-head"><b id="saveImgTitle">保存图片</b><button class="mini ghost" data-close>关闭</button></div>
+    <p class="note" style="padding:0 14px 4px">长按下面的图片 → 「保存图片」，就会进相册／文件。</p>
+    <div class="saveimg-wrap" id="saveImgWrap"><img id="saveImgPic" alt="导出图片" /></div>
   </div>
 
   <!-- 同步设置 -->

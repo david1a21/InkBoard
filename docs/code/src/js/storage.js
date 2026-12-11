@@ -134,7 +134,13 @@ window.IB = window.IB || {};
     return JSON.parse(ref);
   };
 
-  S.exportFile = function (text, name) {
+  S.exportFile = async function (text, name) {
+    if (S.isMobileNative()) {
+      const bytes = new TextEncoder().encode(String(text));
+      const r = await S.saveMobile({ name: name, b64: S.bytesToB64(bytes) });
+      if (r && r.ok) return { canceled: false, path: r.uri, mobile: true };
+      if (r && !r.ok) throw new Error('保存失败：' + r.error);
+    }
     if (S.native) return window.inkboard.exportFile({ data: text, suggestedName: name });
     const blob = new Blob([text], { type: 'application/json' });
     const a = document.createElement('a');
@@ -164,7 +170,60 @@ window.IB = window.IB || {};
     });
   };
 
-  S.saveImage = function (dataUrl, name) {
+  /* ---------------- 手机端（Capacitor）保存 ----------------
+     手机上没有「另存为」对话框：先写进 App 缓存目录，再交给系统分享面板，
+     用户能存到「文件」、发到微信、或者直接扔相册。
+     没有装 Filesystem 插件（老版本壳）时返回 null，外层退回原来的 a[download]。 */
+  S.isMobileNative = function () {
+    try {
+      const C = window.Capacitor;
+      return !!(C && typeof C.isNativePlatform === 'function' && C.isNativePlatform());
+    } catch (_) { return false; }
+  };
+
+  function mobilePlugins() {
+    if (!S.isMobileNative()) return null;
+    const C = window.Capacitor;
+    const FS = C.Plugins && C.Plugins.Filesystem;
+    if (!FS) return null;
+    return { FS: FS, SH: (C.Plugins && C.Plugins.Share) || null };
+  }
+  S.hasMobileExport = function () { return !!mobilePlugins(); };
+
+  S.saveMobile = async function (payload) {
+    const p = mobilePlugins();
+    if (!p) return null;
+    const name = payload.name || 'inkboard-export';
+    try {
+      const w = await p.FS.writeFile({
+        path: name,
+        data: payload.b64 || '',
+        directory: 'CACHE',
+        recursive: true
+      });
+      if (p.SH && w && w.uri) {
+        await p.SH.share({ title: name, url: w.uri, dialogTitle: '保存或分享' });
+        return { ok: true, uri: w.uri, shared: true };
+      }
+      return { ok: true, uri: (w && w.uri) || '', shared: false };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  };
+
+  S.saveImage = async function (dataUrl, name) {
+    if (S.isMobileNative()) {
+      /* 手机上没有「另存为」，也不一定有分享插件。最稳的是把图摆出来让用户长按
+         存进相册——这是 WebView 的系统行为，任何 Android/iOS 版本都认。
+         UI 层注册了这个回调；万一没有，再退回插件分享。 */
+      if (typeof S.onMobileImage === 'function') {
+        S.onMobileImage(dataUrl, name || 'page.png');
+        return { canceled: false, mobile: true, viaLongPress: true };
+      }
+      const r = await S.saveMobile({ name: name || 'page.png', b64: String(dataUrl).split(',')[1] || '' });
+      if (r && r.ok) return { canceled: false, path: r.uri, mobile: true };
+      if (r && !r.ok) throw new Error('保存失败：' + r.error);
+    }
     if (S.native) return window.inkboard.saveImage({ dataUrl: dataUrl, name: name });
     const a = document.createElement('a');
     a.href = dataUrl;
@@ -174,7 +233,13 @@ window.IB = window.IB || {};
   };
 
   /* 保存二进制（PDF 等）：native 走主进程另存为 */
-  S.saveBytes = function (payload) {
+  S.saveBytes = async function (payload) {
+    if (S.isMobileNative()) {
+      const r = await S.saveMobile(payload);
+      if (r && r.ok) return { canceled: false, path: r.uri, mobile: true };
+      if (r && !r.ok) throw new Error('保存失败：' + r.error);
+      throw new Error('mobile-no-share');
+    }
     if (S.native) return window.inkboard.saveBytes(payload);
     const a = document.createElement('a');
     a.href = 'data:application/octet-stream;base64,' + payload.b64;
@@ -186,11 +251,19 @@ window.IB = window.IB || {};
   /* 选一个文件夹（批量导出用）；浏览器里不支持 */
   S.chooseDir = function () {
     if (S.native) return window.inkboard.chooseDir();
+    /* 手机上没有「选一个文件夹」这回事（沙盒 + 没有系统目录对话框）。
+       标记 mobile，让导出面板改成整本 PDF 走分享。 */
+    if (S.isMobileNative()) return Promise.resolve({ canceled: true, mobile: true });
     return Promise.resolve({ canceled: true, web: true });
   };
 
   /* 往指定文件夹写一个文件 */
-  S.writeInto = function (payload) {
+  S.writeInto = async function (payload) {
+    if (S.isMobileNative()) {
+      const r = await S.saveMobile({ name: payload.name, b64: payload.b64 });
+      if (r && r.ok) return { ok: true, mobile: true };
+      throw new Error('保存失败：' + ((r && r.error) || '未知错误'));
+    }
     if (S.native) return window.inkboard.writeInto(payload);
     S.saveBytes({ b64: payload.b64, name: payload.name });
     return Promise.resolve({ ok: true });
