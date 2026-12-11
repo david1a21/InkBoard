@@ -160,6 +160,23 @@ window.IB = window.IB || {};
   /* 视图变了：先只挂预览，等手停下再重绘 */
   function markPreview() {
     if (!snapView || !snapCv) { R.invalidate(); R.invalidateLive(); return; }
+    /* 缩放（f≠1）时不能拿旧快照拉伸：像素被插值放大，字和纸边全变成一块块的糊，
+       手一停还要整层重建，画面就「糊一下、跳一下」。静态层重建现在快了，直接实时画。
+       平移（f=1）仍然用快照位移——纯位移不插值，画面是清晰的，且零成本。 */
+    const zoomed = Math.abs(R.view.scale / snapView.scale - 1) > 0.001;
+    const moved = Math.abs(R.view.x - snapView.x) + Math.abs(R.view.y - snapView.y);
+    if (zoomed || moved > R.cssW * 0.55) {
+      previewDirty = false;
+      clearTimeout(previewTimer); previewTimer = 0;
+      if (lctx) {
+        lctx.setTransform(1, 0, 0, 1, 0, 0);
+        lctx.clearRect(0, 0, live.width, live.height);
+        liveSeq = -1; liveN = -1; liveVk = ''; liveBox = null;
+        dirtyLive = true;
+      }
+      dirtyBase = true;
+      return;
+    }
     previewDirty = true;
     /* live 层是「正在写的这一笔」，坐标跟着视图走，预览期间先清掉，下一帧会重画 */
     if (lctx) {
@@ -571,27 +588,61 @@ window.IB = window.IB || {};
   /* 纸的"浮起感"分成两趟画：先给所有看得见的页铺光与影，再铺纸面。
      以前一页画完就画下一页的影，下一页的暗影会顺着模糊糊到上一页的纸上，
      页数一多，纸的下半截就发灰。 */
+  /* 光晕/投影的位图素材：只在第一次用时烘一次。
+     以前这里是每次重建都跑两趟 ctx.filter 全屏模糊——一页两趟、两页四趟，
+     在软件光栅下就是一百多毫秒，滑动和缩放时那一卡一卡的方块感全来自它。
+     现在改成「做一次模糊图 → 九宫格拉伸」，每页只剩十几次 drawImage。 */
+  let _shadowSprites = null;
+  function shadowSprites() {
+    if (_shadowSprites) return _shadowSprites;
+    const S = 192, pad = 34, blur = 19;
+    function bake(color, radius, dy) {
+      const cv = document.createElement('canvas');
+      cv.width = S; cv.height = S;
+      const g = cv.getContext('2d');
+      g.filter = 'blur(' + blur + 'px)';
+      g.fillStyle = color;
+      g.beginPath();
+      g.roundRect(pad, pad + (dy || 0), S - pad * 2, S - pad * 2, radius);
+      g.fill();
+      return cv;
+    }
+    /* 深色底上「投影」几乎看不见（黑叠在暖炭上只差几个色阶），
+       真正让纸浮起来的是光：纸外围一圈被模糊过的暖光，像台灯打在纸上溢到桌面。 */
+    _shadowSprites = {
+      warm: bake('rgba(255, 226, 180, 0.26)', 30, 0),
+      dark: bake('rgba(0, 0, 0, 0.46)', 16, 6)
+    };
+    return _shadowSprites;
+  }
+
+  /* 九宫格贴图：四角不缩放、四边单轴拉伸、中心双轴拉伸 */
+  function nineSlice(ctx, img, x, y, w, h, c) {
+    const S = img.width;
+    const inner = S - 2 * c;
+    if (inner <= 0 || w < 2 * c || h < 2 * c) { ctx.drawImage(img, x, y, w, h); return; }
+    const dwi = w - 2 * c, dhi = h - 2 * c;
+    ctx.drawImage(img, 0, 0, c, c, x, y, c, c);
+    ctx.drawImage(img, S - c, 0, c, c, x + w - c, y, c, c);
+    ctx.drawImage(img, 0, S - c, c, c, x, y + h - c, c, c);
+    ctx.drawImage(img, S - c, S - c, c, c, x + w - c, y + h - c, c, c);
+    ctx.drawImage(img, c, 0, inner, c, x + c, y, dwi, c);
+    ctx.drawImage(img, c, S - c, inner, c, x + c, y + h - c, dwi, c);
+    ctx.drawImage(img, 0, c, c, inner, x, y + c, c, dhi);
+    ctx.drawImage(img, S - c, c, c, inner, x + w - c, y + c, c, dhi);
+    ctx.drawImage(img, c, c, inner, inner, x + c, y + c, dwi, dhi);
+  }
+
   function drawPaperShadow(ctx, rect) {
     const s = R.view.scale;
     if (s > 2.2) return;   // 放大到这个程度纸边已经在屏幕外，投影纯属浪费
-    /* 深色底上「投影」几乎看不见（黑色叠在暖炭底上只差几个色阶），
-       真正让纸浮起来的是光：在纸外围铺一圈被模糊过的暖光，
-       像台灯打在纸上、把光溢到了桌面。用 ctx.filter 一次性模糊。 */
-    ctx.save();
-    ctx.filter = 'blur(' + Math.round(26 / s) + 'px)';
-    ctx.fillStyle = 'rgba(255, 226, 180, 0.24)';
-    ctx.beginPath();
-    ctx.roundRect(rect.x - 10 / s, rect.y - 10 / s, rect.w + 20 / s, rect.h + 20 / s, 24 / s);
-    ctx.fill();
-    ctx.restore();
-    /* 底部一层更实的暗影：给纸一点「压在桌面上」的重量 */
-    ctx.save();
-    ctx.filter = 'blur(' + Math.round(22 / s) + 'px)';
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
-    ctx.beginPath();
-    ctx.roundRect(rect.x + 8 / s, rect.y + 16 / s, rect.w - 16 / s, rect.h - 8 / s, 14 / s);
-    ctx.fill();
-    ctx.restore();
+    const sp = shadowSprites();
+    /* 尺寸用固定文档单位：光晕跟着纸一起缩放，放大时光自然变大、缩小收窄，
+       比「屏幕上永远 26px」更接近真实打光。九宫格的角块因此永远是 58，
+       不会出现缩小视图时角块大于素材、整张退化成拉伸（光晕被摊薄到看不见）。 */
+    const pad = 34;
+    nineSlice(ctx, sp.warm, rect.x - pad, rect.y - pad, rect.w + pad * 2, rect.h + pad * 2, 58);
+    nineSlice(ctx, sp.dark, rect.x + 8, rect.y + 16, rect.w - 16, rect.h - 8, 58);
   }
 
   function drawPaperBody(ctx, rect) {
@@ -788,6 +839,49 @@ window.IB = window.IB || {};
     ctx.restore();
   }
 
+  /* 底色 + 噪点 + 暗角这三层跟视图无关（都铺满整块屏幕），
+     却以前每次重建都要重新渐变、重新叠一遍噪点。烘成一张位图，重建时只剩一次 drawImage。 */
+  let bgCv = null, bgKey = '';
+  function backdrop(w, h, bg, withVignette) {
+    const key = w + 'x' + h + '|' + bg + '|' + (withVignette ? 1 : 0);
+    if (bgCv && bgKey === key) return bgCv;
+    if (!bgCv) bgCv = document.createElement('canvas');
+    bgCv.width = w; bgCv.height = h;
+    const g = bgCv.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = bg;
+    g.fillRect(0, 0, w, h);
+    if (luminance(bg) < 0.45) {
+      const grad = g.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45, Math.max(w, h) * 0.75);
+      grad.addColorStop(0, 'rgba(126, 100, 68, 0.20)');
+      grad.addColorStop(0.55, 'rgba(70, 56, 40, 0.07)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+      /* 一层极淡的噪点：暗色大面积最容易出现「像塑料」的渐变断带，
+         铺一点颗粒之后整块底色立刻有了纸面/桌面般的颗粒感。 */
+      const pat = noisePattern();
+      if (pat) {
+        g.save();
+        g.globalAlpha = 0.5;
+        g.fillStyle = pat;
+        g.fillRect(0, 0, w, h);
+        g.restore();
+      }
+    }
+    if (withVignette) {
+      const vg = g.createRadialGradient(w / 2, h * 0.5, Math.min(w, h) * 0.38,
+        w / 2, h * 0.5, Math.max(w, h) * 0.78);
+      vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vg.addColorStop(1, 'rgba(0, 0, 0, 0.38)');
+      g.fillStyle = vg;
+      g.fillRect(0, 0, w, h);
+    }
+    bgKey = key;
+    return bgCv;
+  }
+
   function buildStatic() {
     if (!stCanvas) { stCanvas = document.createElement('canvas'); stCtx = stCanvas.getContext('2d'); }
     if (stCanvas.width !== base.width || stCanvas.height !== base.height) {
@@ -803,29 +897,8 @@ window.IB = window.IB || {};
     const bg = canvasMode
       ? (doc.paper.color || '#FFFDF7')
       : ((IB.ui && IB.ui.canvasBg) ? IB.ui.canvasBg() : ((doc.settings && doc.settings.bgColor) || '#1B1713'));
-    stCtx.fillStyle = bg;
-    stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
-    if (luminance(bg) < 0.45) {
-      const grad = stCtx.createRadialGradient(stCanvas.width / 2, stCanvas.height * 0.45, 0,
-        stCanvas.width / 2, stCanvas.height * 0.45, Math.max(stCanvas.width, stCanvas.height) * 0.75);
-      grad.addColorStop(0, 'rgba(126, 100, 68, 0.20)');
-      grad.addColorStop(0.55, 'rgba(70, 56, 40, 0.07)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      stCtx.fillStyle = grad;
-      stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
-    }
-    /* 一层极淡的噪点：暗色大面积最容易出现「像塑料」的渐变断带，
-       铺一点颗粒之后整块底色立刻有了纸面/桌面般的颗粒感。一次性烘进静态层。 */
-    if (luminance(bg) < 0.45) {
-      const pat = noisePattern();
-      if (pat) {
-        stCtx.save();
-        stCtx.globalAlpha = 0.5;
-        stCtx.fillStyle = pat;
-        stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
-        stCtx.restore();
-      }
-    }
+    /* 无限画布是整片纸，不需要暗角；分页模式给它一圈暗角，视线才收得回纸上 */
+    stCtx.drawImage(backdrop(stCanvas.width, stCanvas.height, bg, !canvasMode), 0, 0);
     /* 四周一圈极淡暗角：视线自然收回纸上，画面不至于「白纸浮在一片均匀的黑」。
        无限画布是整片纸，不需要这层暗角，给了反而像一块被框住的纸。 */
     if (canvasMode) {
@@ -844,13 +917,6 @@ window.IB = window.IB || {};
       stKey = staticKey();
       return;
     }
-    const vg = stCtx.createRadialGradient(
-      stCanvas.width / 2, stCanvas.height * 0.5, Math.min(stCanvas.width, stCanvas.height) * 0.38,
-      stCanvas.width / 2, stCanvas.height * 0.5, Math.max(stCanvas.width, stCanvas.height) * 0.78);
-    vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vg.addColorStop(1, 'rgba(0, 0, 0, 0.38)');
-    stCtx.fillStyle = vg;
-    stCtx.fillRect(0, 0, stCanvas.width, stCanvas.height);
     stCtx.setTransform(s * dpr, 0, 0, s * dpr, R.view.x * dpr, R.view.y * dpr);
     const shown = [];
     for (let i = 0; i < rects.length; i++) {
