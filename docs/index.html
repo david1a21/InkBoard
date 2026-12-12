@@ -2,670 +2,875 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>InkBoard — 数位板矢量手写笔记</title>
-<meta name="description" content="InkBoard 是一款为「手眼分离」而生的数位板矢量手写笔记：六种画笔、可排文字、2048 级压感、≤20ms 延迟、PDF 批注、多页笔记本与整本导出。macOS + Windows。" />
+<meta name="description" content="InkBoard：为手眼分离而生的数位板手写笔记。六种画笔、2048 级压感、矢量笔迹、PDF 批注、思维导图，macOS / Windows / iOS / Android 同一本笔记。" />
+<meta name="theme-color" content="#0A0908" />
 <link rel="icon" href="./icon.png" />
 <meta property="og:title" content="InkBoard — 数位板矢量手写笔记" />
-<meta property="og:description" content="六种画笔 · 文字工具 · 全屏 · 2048 级压感 · PDF 批注 · 整本导出" />
+<meta property="og:description" content="手写，比纸更真。矢量笔迹 · 2048 级压感 · PDF 批注 · 思维导图 · 跨端同一本" />
 <meta property="og:image" content="./icon-512.png" />
+<meta property="og:type" content="website" />
 <style>
-  :root {
-    --bg: #0B0D12;
-    --bg-2: #0F1319;
-    --paper: #FFFDF7;
-    --ink: #16181D;
-    --text: #E8E9EE;
-    --muted: #9497A3;
-    --line: rgba(255,255,255,.09);
-    --accent: #F2C14E;
-    --accent-2: #7BB0FF;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro SC", "SF Pro Text", "PingFang SC",
-                 "Microsoft YaHei", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    line-height: 1.65;
-    overflow-x: hidden;
-  }
-  a { color: inherit; text-decoration: none; }
-  .wrap { width: min(1120px, calc(100% - 48px)); margin: 0 auto; }
+  /* ============ 令牌 ============ */
+  :root{
+    --bg:#0A0908;
+    --bg-1:#0D0B09;
+    --bg-2:#12100D;
+    --paper:#FFFDF7;
+    --ink:#141210;
 
-  /* ---------- 顶部光斑 ---------- */
-  .glow {
-    position: fixed; inset: -20% -10% auto -10%; height: 720px; z-index: 0; pointer-events: none;
+    --text:#F3EFE9;
+    --text-2:#B3ABA1;
+    --text-3:#8A8279;
+
+    --accent:#C8925A;
+    --accent-2:#E0B37C;
+    --accent-3:#F4E0C2;
+
+    --line:rgba(255,247,236,.075);
+    --line-2:rgba(255,247,236,.13);
+    --line-3:rgba(255,247,236,.22);
+
+    --r-xl:28px;
+    --r-lg:22px;
+    --r-md:16px;
+    --r-sm:11px;
+
+    --ease:cubic-bezier(.32,.72,0,1);
+    --maxw:1180px;
+  }
+
+  *,*::before,*::after{ box-sizing:border-box; }
+  html{ scroll-behavior:smooth; -webkit-text-size-adjust:100%; overflow-x:hidden; }
+  body{
+    margin:0;
     background:
-      radial-gradient(680px 380px at 22% 8%, rgba(123,176,255,.16), transparent 62%),
-      radial-gradient(620px 360px at 78% 0%, rgba(242,193,78,.13), transparent 60%);
-    filter: blur(6px);
+      radial-gradient(1500px 980px at 50% -12%, #17120E 0%, rgba(23,18,14,0) 68%),
+      var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC",
+                "HarmonyOS Sans SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    -moz-osx-font-smoothing:grayscale;
+    line-height:1.7;
+    overflow-x:hidden;
+    letter-spacing:.005em;
   }
+  /* 极淡颗粒，避免大面积纯色发闷 */
+  body::before{
+    content:""; position:fixed; inset:0; z-index:0; pointer-events:none; opacity:.32;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+    mix-blend-mode:overlay;
+  }
+  img{ display:block; max-width:100%; }
+  a{ color:inherit; text-decoration:none; }
+  code,kbd{
+    font-family:"SF Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.86em; letter-spacing:0;
+  }
+  ::selection{ background:rgba(200,146,90,.32); color:#fff; }
 
-  /* ---------- 导航 ---------- */
-  nav {
-    position: sticky; top: 0; z-index: 20;
-    backdrop-filter: blur(18px) saturate(160%);
-    background: rgba(11,13,18,.72);
-    border-bottom: 1px solid var(--line);
-  }
-  nav .wrap { display: flex; align-items: center; gap: 14px; height: 62px; }
-  nav img { width: 26px; height: 26px; border-radius: 7px; }
-  nav .name { font-weight: 650; letter-spacing: .2px; }
-  nav .ver {
-    font-size: 11px; color: var(--muted); border: 1px solid var(--line);
-    padding: 1px 7px; border-radius: 999px;
-  }
-  nav .spacer { flex: 1; }
-  nav .link { color: var(--muted); font-size: 14px; }
-  nav .link:hover { color: var(--text); }
-  nav .cta {
-    font-size: 13.5px; font-weight: 600; color: #12141A;
-    background: linear-gradient(180deg, #FFD976, #F2C14E);
-    padding: 7px 15px; border-radius: 9px;
-    box-shadow: 0 6px 18px rgba(242,193,78,.22);
-  }
+  .wrap{ width:min(var(--maxw),calc(100% - 44px)); margin-inline:auto; position:relative; z-index:2; }
+  /* grid 子项默认 min-width:auto 会被图片撑破，统一归零 */
+  .hero-grid > *,
+  .feature > *,
+  .tenets > *,
+  .compare > *,
+  .stats > *,
+  .dl > *,
+  .phones > *,
+  .tpl-wall > *,
+  .duo > *,
+  .fvisual > * { min-width:0; }
 
-  /* ---------- Hero ---------- */
-  header { position: relative; z-index: 1; padding: 88px 0 26px; }
-  .hero { display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: center; }
-  .eyebrow {
-    display: inline-flex; align-items: center; gap: 8px;
-    font-size: 12.5px; color: var(--muted); letter-spacing: .4px;
-    border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; margin-bottom: 22px;
-  }
-  .dot { width: 6px; height: 6px; border-radius: 50%; background: #62D08A; box-shadow: 0 0 10px #62D08A; }
-  h1 {
-    margin: 0 0 18px; font-size: clamp(36px, 5.2vw, 60px); line-height: 1.12;
-    letter-spacing: -1.4px; font-weight: 720;
-  }
-  h1 em {
-    font-style: normal;
-    background: linear-gradient(96deg, #FFFDF7 8%, #F2C14E 46%, #7BB0FF 96%);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-  }
-  .lede { font-size: 17px; color: #B9BCC7; max-width: 30em; margin: 0 0 30px; }
-  .btns { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 9px;
-    padding: 12px 20px; border-radius: 12px; font-weight: 620; font-size: 15px;
-    border: 1px solid var(--line); background: rgba(255,255,255,.045); color: var(--text);
-    transition: transform .18s cubic-bezier(.32,.72,0,1), background .18s, border-color .18s;
-  }
-  .btn:hover { transform: translateY(-1px); background: rgba(255,255,255,.085); border-color: rgba(255,255,255,.2); }
-  .btn.primary {
-    color: #12141A; border: none;
-    background: linear-gradient(180deg, #FFD976, #F2C14E);
-    box-shadow: 0 10px 26px rgba(242,193,78,.24), inset 0 1px 0 rgba(255,255,255,.5);
-  }
-  .btn.primary:hover { background: linear-gradient(180deg, #FFE08A, #F6C95C); }
-  .btn svg { width: 16px; height: 16px; opacity: .9; }
-  .hint { margin-top: 16px; font-size: 12.5px; color: #6E7280; }
 
-  /* ---------- 纸面预览 ---------- */
-  .paper-card {
-    position: relative; border-radius: 20px; padding: 14px;
-    background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
-    border: 1px solid var(--line);
-    box-shadow: 0 30px 80px -30px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.07);
+  /* ============ 顶部 ============ */
+  .nav{
+    position:sticky; top:0; z-index:60;
+    transition:background .35s var(--ease), box-shadow .35s var(--ease), border-color .35s;
+    border-bottom:1px solid transparent;
   }
-  .sheet {
-    position: relative; border-radius: 10px; overflow: hidden;
+  .nav.scrolled{
+    background:rgba(10,9,8,.72);
+    -webkit-backdrop-filter:blur(24px) saturate(180%);
+    backdrop-filter:blur(24px) saturate(180%);
+    border-bottom-color:var(--line);
+    box-shadow:0 12px 40px -24px #000;
+  }
+  .nav-in{
+    display:flex; align-items:center; gap:12px; height:66px;
+  }
+  .brand{ display:flex; align-items:center; gap:10px; }
+  .brand img{ width:27px; height:27px; border-radius:8px; box-shadow:0 4px 14px -6px rgba(200,146,90,.7); }
+  .brand b{ font-size:15.5px; font-weight:640; letter-spacing:.01em; }
+  .tag{
+    font-size:10.5px; font-weight:560; letter-spacing:.04em;
+    color:var(--accent-2); border:1px solid rgba(200,146,90,.32);
+    background:rgba(200,146,90,.09); padding:1.5px 8px; border-radius:999px;
+  }
+  .nav-sp{ flex:1; }
+  .nav-links{ display:flex; align-items:center; gap:2px; }
+  .nav-links a{
+    font-size:13.5px; color:var(--text-2); padding:7px 12px; border-radius:9px;
+    transition:color .2s, background .2s;
+  }
+  .nav-links a:hover{ color:var(--text); background:rgba(255,247,236,.055); }
+  .nav-cta{
+    font-size:13.5px; font-weight:600; color:#1A1208;
+    padding:8px 17px; border-radius:11px; margin-left:10px;
+    background:linear-gradient(180deg,#EFCFA1,#C8925A);
+    box-shadow:0 8px 22px -10px rgba(200,146,90,.9), inset 0 1px 0 rgba(255,255,255,.5);
+    transition:transform .2s var(--ease), box-shadow .2s;
+  }
+  .nav-cta:hover{ transform:translateY(-1px); box-shadow:0 12px 28px -10px rgba(200,146,90,1), inset 0 1px 0 rgba(255,255,255,.6); }
+
+  /* ============ Hero ============ */
+  .hero{ position:relative; padding:76px 0 0; }
+  .hero::before{
+    content:""; position:absolute; left:50%; top:-320px; width:1250px; height:820px; transform:translateX(-50%);
     background:
-      linear-gradient(rgba(216,210,196,.55) 1px, transparent 1px) 0 0 / 100% 26px,
-      linear-gradient(90deg, rgba(216,210,196,.55) 1px, transparent 1px) 0 0 / 26px 100%,
-      var(--paper);
-    aspect-ratio: 4 / 3.05;
+      radial-gradient(620px 380px at 28% 54%, rgba(200,146,90,.26), transparent 68%),
+      radial-gradient(520px 300px at 72% 30%, rgba(244,224,194,.09), transparent 66%);
+    pointer-events:none; filter:blur(14px); z-index:1;
   }
-  .sheet .ink { position: absolute; inset: 0; }
-  .badge {
-    position: absolute; right: 12px; bottom: 12px;
-    font-size: 11.5px; color: #2A2C33; background: rgba(255,255,255,.82);
-    border: 1px solid rgba(0,0,0,.07); padding: 4px 9px; border-radius: 999px;
-    backdrop-filter: blur(6px);
+  .hero-grid{
+    display:grid; grid-template-columns:1.02fr .98fr; gap:58px; align-items:center;
   }
-  .float {
-    position: absolute; left: -14px; bottom: -18px;
-    display: flex; gap: 10px; align-items: center;
-    background: rgba(22,25,32,.92); border: 1px solid var(--line);
-    padding: 9px 13px; border-radius: 12px; font-size: 12px; color: #A8ABb8;
-    box-shadow: 0 18px 40px -18px #000;
+  .eyebrow{
+    display:inline-flex; align-items:center; gap:8px;
+    font-size:12px; color:var(--text-2); letter-spacing:.03em;
+    border:1px solid var(--line-2); background:rgba(255,247,236,.03);
+    border-radius:999px; padding:5px 13px 5px 10px; margin-bottom:26px;
+    -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
   }
-  .float b { color: #E8E9EE; font-weight: 600; }
+  .eyebrow .pip{ width:5px; height:5px; border-radius:50%; background:#7BD3A0; box-shadow:0 0 9px #7BD3A0; }
+  h1{
+    margin:0 0 22px;
+    font-size:clamp(40px,5.4vw,68px);
+    line-height:1.06; letter-spacing:-.035em; font-weight:700;
+    text-wrap:balance;
+  }
+  h1 em{
+    font-style:normal;
+    background:linear-gradient(102deg,#FFF7EA 4%,#E9C79B 42%,#C8925A 78%,#A9763F 100%);
+    -webkit-background-clip:text; background-clip:text;
+    -webkit-text-fill-color:transparent; color:transparent;
+  }
+  .lede{
+    margin:0 0 34px; font-size:16.5px; line-height:1.78; color:#BEB6AC; max-width:min(30.5em,100%); text-wrap:pretty;
+  }
+  .lede b{ color:#EDE6DB; font-weight:600; }
+  .btns{ display:flex; flex-wrap:wrap; align-items:center; gap:11px; }
+  .btn{
+    display:inline-flex; align-items:center; gap:9px;
+    padding:12px 21px; border-radius:13px; font-size:14.5px; font-weight:600;
+    border:1px solid var(--line-2); color:var(--text);
+    background:rgba(255,247,236,.045);
+    -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
+    transition:transform .22s var(--ease), background .22s, border-color .22s;
+  }
+  .btn:hover{ transform:translateY(-1.5px); background:rgba(255,247,236,.085); border-color:var(--line-3); }
+  .btn svg{ width:16px; height:16px; }
+  .btn.primary{
+    color:#1A1208; border-color:transparent;
+    background:linear-gradient(180deg,#F0D1A5,#C8925A);
+    box-shadow:0 14px 34px -14px rgba(200,146,90,.95), inset 0 1px 0 rgba(255,255,255,.55);
+  }
+  .btn.primary:hover{ background:linear-gradient(180deg,#F7DCB5,#D29E66); }
+  .btn.ghost{ border-color:transparent; background:transparent; color:var(--text-2); padding-inline:12px; }
+  .btn.ghost:hover{ color:var(--text); background:rgba(255,247,236,.05); }
 
-  /* ---------- 数据条 ---------- */
-  .stats {
-    position: relative; z-index: 1;
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
-    margin: 64px 0 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
-    background: var(--line);
+  .meta-line{
+    margin:20px 0 0; font-size:12.5px; color:#948C82;
+    display:flex; flex-wrap:wrap; align-items:center; gap:7px;
   }
-  .stat { background: #0D1016; padding: 22px 20px; }
-  .stat .n { font-size: 26px; font-weight: 700; letter-spacing: -.6px; }
-  .stat .n span { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 3px; }
-  .stat .k { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .meta-line i{ width:3px; height:3px; border-radius:50%; background:var(--text-3); opacity:.7; font-style:normal; }
 
-  /* ---------- 截图 ---------- */
-  #shots { padding: 10px 0 78px; }
-  .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-  .shots figure { margin: 0; }
-  .shots img {
-    width: 100%; display: block; border-radius: 13px;
-    border: 1px solid var(--line); background: var(--bg-2);
-    box-shadow: 0 18px 44px rgba(0,0,0,.45);
+  /* --- Hero 视觉 --- */
+  .visual{ position:relative; }
+  .visual::before{
+    content:""; position:absolute; inset:-12% -8% -18% -8%; z-index:0;
+    background:radial-gradient(closest-side, rgba(200,146,90,.26), transparent 76%);
+    filter:blur(30px);
   }
-  .shots figcaption { margin-top: 11px; font-size: 13px; color: #959AA6; line-height: 1.6; }
-  @media (max-width: 900px) { .shots { grid-template-columns: 1fr; } }
+  .shot{
+    position:relative; z-index:1;
+    border-radius:16px; overflow:hidden;
+    border:1px solid rgba(255,247,236,.16);
+    box-shadow:
+      0 1px 0 rgba(255,255,255,.10) inset,
+      0 0 0 1px rgba(0,0,0,.4),
+      0 46px 100px -32px rgba(0,0,0,1),
+      0 22px 54px -26px rgba(200,146,90,.38);
+    background:var(--bg-2);
+    transform:perspective(1900px) rotateY(-4.2deg) rotateX(1.8deg) rotate(-.5deg);
+    transition:transform .8s var(--ease);
+  }
+  .visual:hover .shot{ transform:perspective(1800px) rotateY(-1deg) rotateX(.4deg); }
+  .shot img{ width:100%; height:auto; display:block; }
+  .visual .shot{ max-width:412px; margin-left:auto; margin-right:6px; }
+  .shot::after{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:linear-gradient(180deg,rgba(255,255,255,.05),transparent 22%);
+  }
+  .chip{
+    position:absolute; z-index:2; left:-16px; bottom:-20px;
+    display:flex; align-items:center; gap:9px;
+    font-size:12px; color:#CFC7BC; padding:9px 14px; border-radius:12px;
+    background:rgba(18,16,13,.82);
+    -webkit-backdrop-filter:blur(20px) saturate(160%); backdrop-filter:blur(20px) saturate(160%);
+    border:1px solid var(--line-2);
+    box-shadow:0 20px 46px -20px #000, inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  .chip b{ color:#F5E7D2; font-weight:620; }
+  .chip .k{
+    display:inline-grid; place-items:center; width:20px; height:20px; border-radius:6px;
+    background:rgba(200,146,90,.16); color:var(--accent-2); font-size:11px;
+  }
 
-  /* ---------- 功能区 ---------- */
-  section { position: relative; z-index: 1; padding: 92px 0 0; }
-  .sec-head { max-width: 640px; margin-bottom: 40px; }
-  .sec-head h2 { font-size: clamp(24px, 3.2vw, 32px); letter-spacing: -.8px; margin: 0 0 12px; font-weight: 680; }
-  .sec-head p { margin: 0; color: var(--muted); font-size: 15px; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .card {
-    padding: 24px 22px; border-radius: 16px;
-    background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015));
-    border: 1px solid var(--line);
-    transition: border-color .2s, transform .2s cubic-bezier(.32,.72,0,1);
+  /* ============ 数据条 ============ */
+  .stats{
+    margin:74px 0 0; display:grid; grid-template-columns:repeat(4,1fr);
+    border:1px solid var(--line); border-radius:var(--r-lg); overflow:hidden;
+    background:linear-gradient(180deg,rgba(255,247,236,.035),rgba(255,247,236,.008));
+    -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
   }
-  .card:hover { border-color: rgba(255,255,255,.19); transform: translateY(-2px); }
-  .card .ico {
-    width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-    background: rgba(242,193,78,.12); color: var(--accent); margin-bottom: 14px;
+  .stat{ padding:23px 22px; position:relative; }
+  .stat + .stat::before{
+    content:""; position:absolute; left:0; top:22%; height:56%; width:1px; background:var(--line);
   }
-  .card .ico.blue { background: rgba(123,176,255,.13); color: var(--accent-2); }
-  .card h3 { margin: 0 0 7px; font-size: 15.5px; font-weight: 640; letter-spacing: -.2px; }
-  .card p { margin: 0; font-size: 13.5px; color: #959AA6; }
+  .stat .n{
+    font-size:27px; font-weight:660; letter-spacing:-.02em; line-height:1.2;
+    font-variant-numeric:tabular-nums;
+    background:linear-gradient(180deg,#FFF8EC,#DCC6A6);
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  }
+  .stat .n u{
+    font-size:12.5px; font-weight:520; text-decoration:none; margin-left:5px;
+    -webkit-text-fill-color:#9A9184; color:#9A9184;
+    background:none; opacity:1;
+  }
+  .stat .k{ font-size:12.5px; color:var(--text-3); margin-top:3px; }
 
-  /* ---------- 原理 ---------- */
-  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .cmp {
-    border: 1px solid var(--line); border-radius: 16px; padding: 22px; background: #0D1016;
+  /* ============ 通用段 ============ */
+  section{ position:relative; z-index:2; }
+  .sec{ padding:96px 0 0; }
+  .sec-head{ max-width:660px; margin-bottom:46px; }
+  .kicker{
+    display:block; font-size:11.5px; letter-spacing:.16em; text-transform:uppercase;
+    color:var(--accent); font-weight:620; margin-bottom:14px;
   }
-  .cmp h4 { margin: 0 0 6px; font-size: 14.5px; font-weight: 620; }
-  .cmp p { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
-  .zoom { height: 92px; border-radius: 10px; background: var(--paper); display: grid; place-items: center; overflow: hidden; }
-  .zoom svg { width: 100%; height: 100%; }
-  .cmp.bad .zoom { filter: blur(1.6px) saturate(.9); }
-  .cmp.bad .zoom svg { shape-rendering: optimizeSpeed; }
+  .sec-head h2{
+    margin:0 0 14px; font-size:clamp(26px,3.4vw,38px); line-height:1.22;
+    letter-spacing:-.028em; font-weight:680; text-wrap:balance;
+  }
+  .sec-head p{ margin:0; color:var(--text-2); font-size:15px; line-height:1.8; text-wrap:pretty; }
 
-  /* ---------- 下载 ---------- */
-  .dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .dl a {
-    display: block; padding: 20px; border-radius: 14px; border: 1px solid var(--line);
-    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
-    transition: border-color .2s, transform .2s;
+  /* ============ 三原则 ============ */
+  .tenets{ display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:6px; }
+  .tenet{
+    padding:26px 24px; border-radius:var(--r-lg); border:1px solid var(--line);
+    background:linear-gradient(168deg,rgba(255,247,236,.045),rgba(255,247,236,.008));
+    transition:border-color .3s, transform .3s var(--ease);
   }
-  .dl a:hover { border-color: rgba(242,193,78,.5); transform: translateY(-2px); }
-  .dl .os { display: flex; align-items: center; gap: 9px; font-weight: 620; font-size: 15px; }
-  .dl .meta { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .tenet:hover{ border-color:rgba(200,146,90,.34); transform:translateY(-3px); }
+  .tenet .ico{
+    width:36px; height:36px; border-radius:11px; display:grid; place-items:center;
+    background:rgba(200,146,90,.12); color:var(--accent-2); margin-bottom:16px;
+    border:1px solid rgba(200,146,90,.2);
+  }
+  .tenet h3{ margin:0 0 8px; font-size:15.5px; font-weight:620; letter-spacing:-.01em; }
+  .tenet p{ margin:0; font-size:13.5px; color:var(--text-2); line-height:1.75; }
 
-  /* ---------- 页脚 ---------- */
-  footer {
-    position: relative; z-index: 1; margin-top: 96px; padding: 34px 0 54px;
-    border-top: 1px solid var(--line); color: var(--muted); font-size: 13px;
+  /* ============ 图文大块 ============ */
+  .feature{
+    display:grid; grid-template-columns:1fr 1.06fr; gap:56px; align-items:center;
+    padding:58px 0;
   }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  footer a:hover { color: var(--text); }
-  footer .sp { flex: 1; }
+  .feature.rev .ftext{ order:2; }
+  .feature.rev .fvisual{ order:1; }
+  .ftext h3{
+    margin:0 0 16px; font-size:clamp(23px,2.7vw,30px); line-height:1.26;
+    letter-spacing:-.026em; font-weight:660;
+  }
+  .ftext p{ margin:0 0 18px; color:var(--text-2); font-size:14.5px; line-height:1.85; }
+  .ftext p:last-child{ margin-bottom:0; }
+  .ftext b{ color:#E7DFD3; font-weight:600; }
+  .flist{ margin:0; padding:0; list-style:none; display:grid; gap:9px; }
+  .flist li{
+    position:relative; padding-left:20px; font-size:13.5px; color:#A29B92; line-height:1.7;
+  }
+  .flist li::before{
+    content:""; position:absolute; left:2px; top:.62em; width:5px; height:5px;
+    border-radius:50%; background:linear-gradient(180deg,var(--accent-2),var(--accent));
+    box-shadow:0 0 8px rgba(200,146,90,.55);
+  }
+  .flist li b{ color:#DFD7CB; font-weight:560; }
 
-  @media (max-width: 900px) {
-    .hero { grid-template-columns: 1fr; gap: 36px; }
-    .stats { grid-template-columns: repeat(2, 1fr); }
-    .grid, .dl { grid-template-columns: 1fr 1fr; }
-    .compare { grid-template-columns: 1fr; }
+  .fvisual{ position:relative; }
+  .fvisual .frame{
+    border-radius:var(--r-md); overflow:hidden; border:1px solid rgba(255,247,236,.14);
+    box-shadow:0 1px 0 rgba(255,255,255,.09) inset, 0 38px 78px -34px rgba(0,0,0,.95),
+               0 0 0 1px rgba(0,0,0,.35);
+    background:var(--bg-2); position:relative;
   }
-  @media (max-width: 560px) {
-    .grid, .dl, .stats { grid-template-columns: 1fr; }
-    header { padding-top: 56px; }
+  .fvisual .frame img{ width:100%; height:auto; display:block; }
+  .fvisual .frame.narrow{ max-width:368px; margin-inline:auto; }
+  .fvisual .frame.phone{ max-width:318px; margin-left:auto; margin-right:4px; border-radius:27px; }
+  .duo{ display:grid; grid-template-columns:1fr 1fr; gap:15px; }
+  .duo .frame{ border-radius:22px; }
+  .duo .frame img{ width:100%; }
+
+  /* 模板墙 */
+  .tpl-wall{ display:grid; grid-template-columns:repeat(3,1fr); gap:11px; max-width:392px; margin-inline:auto; }
+  .tpl{
+    position:relative; aspect-ratio:1/1.26; border-radius:10px; overflow:hidden;
+    background-color:#FFFDF7;
+    border:1px solid rgba(0,0,0,.10);
+    box-shadow:0 16px 34px -20px rgba(0,0,0,.95), inset 0 0 0 1px rgba(255,255,255,.65);
+    display:flex; align-items:flex-end; justify-content:center; padding-bottom:9px;
+    transition:transform .35s var(--ease);
   }
-.phones {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 28px; max-width: 700px; margin: 0 auto; align-items: start;
+  .tpl:hover{ transform:translateY(-3px); }
+  .tpl span{
+    position:relative; z-index:3; font-size:10px; letter-spacing:.06em;
+    color:#A29885; white-space:nowrap; font-weight:500;
   }
-  .phones figure { margin: 0; }
-  .phones img {
-    width: 100%; display: block;
-    border-radius: 24px;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+  .t-line{
+    background-image:repeating-linear-gradient(180deg,transparent 0 14px,rgba(176,164,142,.55) 14px 15px);
+    background-position:0 12px;
   }
-  .phones figcaption { margin-top: 14px; }
-  @media (max-width: 680px) {
-    .phones { grid-template-columns: 1fr; max-width: 300px; }
+  .t-grid{
+    background-image:
+      repeating-linear-gradient(180deg,transparent 0 14px,rgba(176,164,142,.42) 14px 15px),
+      repeating-linear-gradient(90deg,transparent 0 14px,rgba(176,164,142,.42) 14px 15px);
+    background-position:0 12px;
+  }
+  .t-dot{
+    background-image:radial-gradient(rgba(150,138,116,.62) 1.1px,transparent 1.1px);
+    background-size:13px 13px; background-position:6px 8px;
+  }
+  .t-axis .ax{
+    position:absolute; left:18%; right:16%; top:44%; height:1px;
+    background:rgba(150,138,116,.5);
+  }
+  .t-axis .ay{
+    position:absolute; left:46%; top:16%; bottom:18%; width:1px;
+    background:rgba(150,138,116,.5);
+  }
+  .t-cornell::before{
+    content:""; position:absolute; left:34%; top:0; bottom:0; width:1px;
+    background:rgba(196,120,110,.42);
+  }
+  .t-cornell::after{
+    content:""; position:absolute; left:0; right:0; bottom:34%; height:1px;
+    background:rgba(150,138,116,.42);
+  }
+  .t-cornell .tape{
+    position:absolute; left:40%; right:12%; top:26%; height:22px; z-index:2;
+    background:linear-gradient(180deg,#EAC495,#D8A970);
+    border-radius:2px; transform:rotate(-1.4deg);
+    box-shadow:0 4px 12px -5px rgba(122,82,36,.75), inset 0 1px 0 rgba(255,255,255,.4);
+  }
+
+  /* ============ 画册 ============ */
+  .rail{
+    display:flex; gap:16px; overflow-x:auto; padding:4px 0 22px;
+    scroll-snap-type:x mandatory; -webkit-overflow-scrolling:touch;
+    scrollbar-width:thin; scrollbar-color:rgba(200,146,90,.4) transparent;
+  }
+  .rail::-webkit-scrollbar{ height:6px; }
+  .rail::-webkit-scrollbar-thumb{ background:rgba(200,146,90,.32); border-radius:99px; }
+  .rail::-webkit-scrollbar-track{ background:transparent; }
+  .card-shot{
+    flex:0 0 min(648px,84vw); scroll-snap-align:start; margin:0;
+  }
+  .card-shot img{
+    width:100%; border-radius:var(--r-md); border:1px solid rgba(255,247,236,.1);
+    box-shadow:0 26px 56px -32px rgba(0,0,0,.9);
+    transition:transform .45s var(--ease), border-color .3s;
+  }
+  .card-shot:hover img{ transform:translateY(-3px); border-color:rgba(200,146,90,.4); }
+  .card-shot figcaption{
+    margin-top:13px; font-size:12.8px; color:var(--text-3); line-height:1.72;
+    min-height:2.9em;
+  }
+  .card-shot figcaption b{ color:#CFC6B9; font-weight:560; }
+
+  /* ============ 引擎对比 ============ */
+  .compare{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .cmp{
+    border:1px solid var(--line); border-radius:var(--r-lg); padding:24px;
+    background:linear-gradient(180deg,rgba(255,247,236,.035),rgba(255,247,236,.006));
+    position:relative; overflow:hidden;
+  }
+  .cmp.win{ border-color:rgba(200,146,90,.34); }
+  .cmp.win::before{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:radial-gradient(400px 180px at 70% 0%,rgba(200,146,90,.13),transparent 70%);
+  }
+  .cmp h4{ margin:0 0 5px; font-size:14.5px; font-weight:620; display:flex; align-items:center; gap:8px; }
+  .cmp h4 span{
+    font-size:10.5px; font-weight:560; padding:1px 7px; border-radius:99px;
+    border:1px solid var(--line-2); color:var(--text-3); letter-spacing:.03em;
+  }
+  .cmp.win h4 span{ color:#1A1208; background:linear-gradient(180deg,#EFCFA1,#C8925A); border-color:transparent; }
+  .cmp p{ margin:0 0 16px; font-size:13px; color:var(--text-3); }
+  .zoom{
+    height:104px; border-radius:var(--r-sm); background:var(--paper);
+    display:grid; place-items:center; overflow:hidden;
+  }
+  .zoom svg{ width:100%; height:100%; }
+  .cmp.pix .zoom{ background:#F7F4EA; }
+
+  /* ============ 完整清单 ============ */
+  .details-group{ border-top:1px solid var(--line); }
+  details{ border-bottom:1px solid var(--line); }
+  summary{
+    cursor:pointer; list-style:none; padding:20px 4px;
+    display:flex; align-items:center; gap:12px; font-size:14.5px; font-weight:580;
+    transition:color .2s;
+  }
+  summary::-webkit-details-marker{ display:none; }
+  summary:hover{ color:var(--accent-3); }
+  summary .num{
+    font-size:11px; font-variant-numeric:tabular-nums; color:var(--text-3);
+    width:22px; flex:none;
+  }
+  summary .plus{
+    margin-left:auto; width:18px; height:18px; position:relative; flex:none; opacity:.55;
+  }
+  summary .plus::before,summary .plus::after{
+    content:""; position:absolute; inset:50% 2px auto 2px; height:1.4px;
+    background:currentColor; border-radius:2px; transition:transform .3s var(--ease);
+  }
+  summary .plus::after{ transform:rotate(90deg); }
+  details[open] summary .plus::after{ transform:rotate(0deg); }
+  details[open] summary{ color:var(--accent-3); }
+  .dbody{
+    padding:0 4px 24px 38px; display:grid; grid-template-columns:repeat(2,1fr);
+    gap:8px 28px;
+  }
+  .dbody p{
+    margin:0; font-size:13px; color:var(--text-2); line-height:1.75;
+    padding-left:15px; position:relative;
+  }
+  .dbody p::before{
+    content:""; position:absolute; left:0; top:.7em; width:4px; height:4px;
+    border-radius:50%; background:var(--accent); opacity:.6;
+  }
+  .dbody p b{ color:#DDD5C9; font-weight:560; }
+
+  /* ============ 手机 ============ */
+  .phones{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:26px; max-width:660px; margin-inline:auto; }
+  .phones figure{ margin:0; }
+  .phones img{
+    width:100%; border-radius:26px; border:1px solid rgba(255,247,236,.11);
+    box-shadow:0 30px 70px -30px rgba(0,0,0,.95), 0 1px 0 rgba(255,255,255,.09) inset;
+  }
+  .phones figcaption{ margin-top:14px; font-size:12.8px; color:var(--text-3); line-height:1.7; }
+
+  /* ============ 下载 ============ */
+  .dl{ display:grid; grid-template-columns:repeat(3,1fr); gap:13px; }
+  .dl a{
+    display:block; position:relative; padding:21px 44px 21px 22px;
+    border-radius:var(--r-md); border:1px solid var(--line);
+    background:linear-gradient(168deg,rgba(255,247,236,.045),rgba(255,247,236,.008));
+    transition:border-color .28s, transform .28s var(--ease), background .28s;
+  }
+  .dl a:hover{
+    border-color:rgba(200,146,90,.44); transform:translateY(-3px);
+    background:linear-gradient(168deg,rgba(200,146,90,.10),rgba(255,247,236,.01));
+  }
+  .dl .os{ display:flex; align-items:center; gap:9px; font-size:15px; font-weight:600; letter-spacing:-.01em; }
+  .dl .os svg{ width:17px; height:17px; opacity:.9; }
+  .dl .mt{ margin-top:6px; font-size:12.3px; color:var(--text-3); line-height:1.65; }
+  .dl .arw{
+    position:absolute; right:20px; top:50%; transform:translate(-4px,-50%);
+    font-size:15px; color:var(--accent-2); opacity:0;
+    transition:opacity .28s, transform .28s var(--ease);
+  }
+  .dl a:hover .arw{ opacity:1; transform:translate(0,-50%); }
+
+  .note{
+    margin:26px 0 0; padding:20px 22px; border-radius:var(--r-md);
+    border:1px solid var(--line); background:rgba(255,247,236,.022);
+    font-size:12.6px; color:var(--text-3); line-height:1.85;
+  }
+  .note code{
+    background:rgba(255,247,236,.06); border:1px solid var(--line);
+    padding:1px 6px; border-radius:5px; color:#D9D0C3;
+    display:inline-block; margin:2px 0;
+  }
+  .note b{ color:#CFC6B9; font-weight:560; }
+
+  /* ============ 页脚 ============ */
+  footer{
+    margin-top:104px; padding:36px 0 60px; border-top:1px solid var(--line);
+    font-size:12.5px; color:var(--text-3);
+  }
+  .foot-in{ display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; }
+  .foot-in .sp{ flex:1; min-width:12px; }
+  .foot-in a{ transition:color .2s; }
+  .foot-in a:hover{ color:var(--accent-2); }
+
+  /* ============ 动效 ============ */
+  .reveal{ opacity:0; transform:translateY(16px); transition:opacity .7s var(--ease), transform .7s var(--ease); }
+  .reveal.in{ opacity:1; transform:none; }
+
+  @media (prefers-reduced-motion:reduce){
+    html{ scroll-behavior:auto; }
+    .reveal{ opacity:1; transform:none; transition:none; }
+    .shot{ transform:none; }
+    *{ animation-duration:.001ms !important; transition-duration:.001ms !important; }
+  }
+
+  /* ============ 响应式 ============ */
+  @media (max-width:980px){
+    .hero{ padding-top:56px; }
+    .hero-grid{ grid-template-columns:1fr; gap:44px; }
+    .shot{ transform:none; }
+    .visual:hover .shot{ transform:none; }
+    .chip{ left:12px; bottom:-16px; }
+    .stats{ grid-template-columns:repeat(2,1fr); margin-top:58px; }
+    .stat:nth-child(3)::before{ display:none; }
+    .stat:nth-child(1),.stat:nth-child(2){ border-bottom:1px solid var(--line); }
+    .tenets{ grid-template-columns:1fr; }
+    .feature,.feature.rev{ grid-template-columns:1fr; gap:30px; padding:34px 0; }
+    .feature.rev .ftext{ order:1; }
+    .feature.rev .fvisual{ order:2; }
+    .compare{ grid-template-columns:1fr; }
+    .dbody{ grid-template-columns:1fr; padding-left:4px; }
+    .dl{ grid-template-columns:1fr 1fr; }
+    .nav-links a:not(.keep){ display:none; }
+  }
+  @media (max-width:640px){
+    .wrap{ width:calc(100% - 36px); }
+    .nav-links{ display:none; }
+    .nav-cta{ margin-left:0; }
+    .hero::before{ width:760px; height:520px; top:-200px; opacity:.8; }
+    .visual .shot{ max-width:100%; border-radius:14px; }
+    .visual::before{ inset:-6% -4% -10% -4%; }
+    .btns{ gap:9px; }
+    .btn{ padding:11px 17px; font-size:14px; }
+    .btn.ghost{ padding-inline:8px; }
+    h1{ letter-spacing:-.03em; }
+    .stats{ border-radius:18px; grid-template-columns:repeat(2,1fr); }
+    .stat{ padding:19px 17px; }
+    .stat + .stat::before{ display:block; }
+    .stat:nth-child(3)::before{ display:none; }
+    .stat:nth-child(1),.stat:nth-child(2){ border-bottom:1px solid var(--line); }
+    .stat .n{ font-size:24px; }
+    .rail{ gap:13px; }
+    .tenet{ padding:22px 20px; }
+    .sec{ padding-top:80px; }
+    .dl{ grid-template-columns:1fr; }
+    .phones{ grid-template-columns:1fr; max-width:330px; }
+    .brand .tag{ display:none; }
+    .nav-in{ height:60px; }
+    .lede{ font-size:15.5px; }
+    .card-shot{ flex-basis:calc(100vw - 60px); }
+    .meta-line{ font-size:12px; }
+    .chip{ position:static; margin-top:14px; justify-content:center; }
   }
 </style>
 </head>
 <body>
-<div class="glow"></div>
 
-<nav>
-  <div class="wrap">
-    <img src="./icon.png" alt="InkBoard" />
-    <span class="name">InkBoard</span>
-    <span class="ver">v1.13.7</span>
-    <span class="spacer"></span>
-    <a class="link" href="#features">功能</a>
-    <a class="link" href="#shots">界面</a>
-    <a class="link" href="#engine">引擎</a>
-    <a class="link" href="./m/">手机端</a>
-    <a class="link" href="https://github.com/david1a21/InkBoard" target="_blank" rel="noopener">GitHub</a>
-    <a class="cta" href="#download">下载</a>
+<!-- 导航 -->
+<nav class="nav" id="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top">
+      <img src="./icon.png" alt="InkBoard" />
+      <b>InkBoard</b>
+      <span class="tag">v1.13.7</span>
+    </a>
+    <span class="nav-sp"></span>
+    <div class="nav-links">
+      <a href="#features">能力</a>
+      <a href="#gallery">界面</a>
+      <a href="#engine">引擎</a>
+      <a href="#mobile">手机端</a>
+      <a class="keep" href="https://github.com/david1a21/InkBoard" target="_blank" rel="noopener">GitHub</a>
+    </div>
+    <a class="nav-cta" href="#download">下载</a>
   </div>
 </nav>
 
-<header>
-  <div class="wrap hero">
+<!-- Hero -->
+<header class="hero" id="top">
+  <div class="wrap hero-grid">
     <div>
-      <div class="eyebrow"><span class="dot"></span> macOS · Windows · iOS · Android · 无需联网</div>
-      <h1>手写，<br />比纸更<em>真</em>。</h1>
-      <p class="lede">
-        为「手眼分离」而生的数位板笔记：2048 级压感、慢写保笔锋、快写自动去抖。
-        每一笔都是矢量——放大八百倍依然锐利，撤销是整条笔划，而不是"擦掉一点点"。
-        电脑上写，手机上看；手机上补两笔，电脑打开就在。
+      <div class="eyebrow reveal"><span class="pip"></span>macOS · Windows · iOS · Android · 全程离线</div>
+      <h1 class="reveal">手写，<br />比纸更<em>真</em>。</h1>
+      <p class="lede reveal">
+        存下来的不是截图，是<b>笔怎么走的</b>——每个点的位置、压力与时间。
+        所以放大八百倍依然锐利，撤销是整条笔划，导出的 PDF 里也有真笔迹。
+        电脑上写，手机上看；手机补两笔，电脑打开就在。
       </p>
-      <div class="btns">
+      <div class="btns reveal">
         <a class="btn primary" href="#download">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 12 5 5 5-5"/><path d="M5 21h14"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11.5"/><path d="m7 11 5 5 5-5"/><path d="M5 20.5h14"/></svg>
           免费下载
         </a>
-        <a class="btn" href="https://github.com/david1a21/InkBoard" target="_blank" rel="noopener">
+        <a class="btn" href="#gallery">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m4 17 5-5 3.5 3.2L15 12l5 5"/></svg>
+          看看界面
+        </a>
+        <a class="btn ghost" href="https://github.com/david1a21/InkBoard" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.55v-1.9c-3.2.7-3.88-1.54-3.88-1.54-.53-1.34-1.3-1.7-1.3-1.7-1.05-.72.08-.7.08-.7 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.73 1.27 3.4.97.1-.75.4-1.27.73-1.56-2.55-.29-5.24-1.28-5.24-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.4-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .3.2.66.8.55A11.5 11.5 0 0 0 23.5 12A11.5 11.5 0 0 0 12 .5Z"/></svg>
-          查看源码
+          源码
         </a>
       </div>
-      <p class="hint">MIT 开源 · 数据全部存本地 · 每次保存自动留一份历史备份</p>
+      <p class="meta-line reveal">MIT 开源 <i></i> 数据只存本地 <i></i> 每次保存留一份历史 <i></i> 不用注册账号</p>
     </div>
 
-    <div class="paper-card">
-      <div class="sheet">
-        <svg class="ink" viewBox="0 0 520 400" preserveAspectRatio="xMidYMid meet">
-          <!-- 压感笔迹：用真实的变宽轮廓模拟 -->
-          <path d="M46 300 C 92 292 118 262 140 226 C 158 196 172 170 190 174 C 208 178 206 214 196 244 C 188 268 186 284 200 288 C 214 292 226 272 238 250"
-                fill="none" stroke="#16181D" stroke-width="3.4" stroke-linecap="round" opacity=".92"/>
-          <path d="M46 300 C 92 292 118 262 140 226 C 158 196 172 170 190 174"
-                fill="none" stroke="#16181D" stroke-width="6.2" stroke-linecap="round" opacity=".22"/>
-          <!-- 荧光笔 -->
-          <rect x="252" y="236" width="214" height="17" rx="8" fill="#F2C14E" opacity=".34"/>
-          <path d="M258 244 h198" stroke="#C8931F" stroke-width="1" opacity=".35"/>
-          <!-- 公式 -->
-          <text x="252" y="170" font-size="21" fill="#16181D" font-family="Georgia, serif" opacity=".85">f(x) = ax² + bx + c</text>
-          <text x="252" y="198" font-size="13" fill="#6B6250" font-family="-apple-system, system-ui" opacity=".9">Δ = b² − 4ac</text>
-          <!-- 规整后的圆 -->
-          <ellipse cx="128" cy="92" rx="46" ry="46" fill="none" stroke="#16181D" stroke-width="2.6" opacity=".8"/>
-          <path d="M96 60 q30 -12 62 6" fill="none" stroke="#16181D" stroke-width="1" opacity=".18"/>
-          <!-- 坐标轴 -->
-          <g opacity=".55" stroke="#16181D" stroke-width="1.2">
-            <path d="M360 330 h120" /><path d="M420 300 v60"/>
-            <path d="M420 300 l-4 8 M420 300 l4 8 M480 330 l-8 -4 M480 330 l-8 4"/>
-          </g>
-        </svg>
-        <div class="badge">矢量笔迹 · 无损缩放</div>
+    <div class="visual reveal">
+      <div class="shot">
+        <img src="./media/hero-paper.jpg" alt="InkBoard 纸面上的一张思维导图：导数在考试里的用法" width="438" height="574" />
       </div>
-      <div class="float"><b>60 FPS</b> 稳定刷新 · 延迟 <b>≤20ms</b></div>
+      <div class="chip"><span class="k">✦</span>矢量笔迹 · <b>800%</b> 依旧锐利</div>
     </div>
   </div>
 
   <div class="wrap">
-    <div class="stats">
-      <div class="stat"><div class="n">2048<span>级</span></div><div class="k">压感分辨率</div></div>
-      <div class="stat"><div class="n">≤20<span>ms</span></div><div class="k">端到端输入延迟</div></div>
-      <div class="stat"><div class="n">120<span>步</span></div><div class="k">撤销栈，整笔划为单位</div></div>
-      <div class="stat"><div class="n">1.5<span>s</span></div><div class="k">停笔自动保存</div></div>
+    <div class="stats reveal">
+      <div class="stat"><div class="n">2048<u>级</u></div><div class="k">压感分辨率</div></div>
+      <div class="stat"><div class="n">≤20<u>ms</u></div><div class="k">端到端输入延迟</div></div>
+      <div class="stat"><div class="n">120<u>步</u></div><div class="k">撤销栈，以整笔为单位</div></div>
+      <div class="stat"><div class="n">1.5<u>s</u></div><div class="k">停笔自动保存</div></div>
     </div>
   </div>
 </header>
 
-<section id="features">
+<!-- 三原则 -->
+<section class="sec" id="features">
   <div class="wrap">
-    <div class="sec-head">
-      <h2>它把"写字"当成一件正经事</h2>
-      <p>不是把画布截图存下来，而是把每一笔拆成点、压力与时间。下面这些能力都是从这条设计里长出来的。</p>
+    <div class="sec-head reveal">
+      <span class="kicker">Design</span>
+      <h2>把「写字」当成一件正经事</h2>
+      <p>大部分笔记软件把页面当成一张图片。InkBoard 把它当成一串坐标——这条选择决定了下面所有事情。</p>
     </div>
-    <div class="grid">
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.6" cy="10.2" r="1.7"/><path d="M4 17.4l5-5 3.4 3.2 2.6-2.6L20 17.6"/></svg></div>
-        <h3>截图直接贴到纸上</h3>
-        <p>⌘V 粘截图、把图片文件拖进来、或点工具条上的图片按钮。贴上去就是对象：能拖、能四角缩放、能置顶、能撤销，导出 PDF 时一起带走。</p>
+    <div class="tenets">
+      <div class="tenet reveal">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 4 6.4v5.2c0 4.6 3.3 8.4 8 9.6 4.7-1.2 8-5 8-9.6V6.4z"/><path d="m8.8 12 2.3 2.3 4.1-4.4"/></svg></div>
+        <h3>本地优先</h3>
+        <p>笔记是磁盘上的一个文件，不是服务器上的一条记录。断网、关服务、十年后再打开，它还在那儿。</p>
       </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></div>
-        <h3>⌘C / ⌘V 复制一份</h3>
-        <p>点中的框、图片、导图，或者套索圈住的一堆笔迹，都能复制；连按 ⌘V 会一格一格往右下排，不会叠成一坨。</p>
+      <div class="tenet reveal">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="12" height="15" rx="2"/><rect x="16.5" y="9" width="5" height="10" rx="1.6"/><path d="M6 20h6"/></svg></div>
+        <h3>跨端同一本</h3>
+        <p>桌面端和手机端共用同一份文档格式、同一套渲染。开了云同步，两边打开的就是同一本。</p>
       </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="12" height="16" rx="2"/><path d="M8 21h10a2 2 0 0 0 2-2V7"/></svg></div>
-        <h3>一页复制一份</h3>
-        <p>页面卡上右键，或者 ⌘⇧D：笔迹、文字、图形、导图整个搬过去，新页和原来那页互不影响。一页一题的格式再也不用重画。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 11V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 11V6.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1a7 7 0 0 1-7-7v-6a1.5 1.5 0 0 1 3 0v3"/></svg></div>
-        <h3>笔和触摸板都能拖对象</h3>
-        <p>以前笔的原始指针事件会把移动吞掉，图形和导图怎么拖都不动；现在一帧一帧都喂给对象层，跟手到没有滞后。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M8.5 6.5L12 3l3.5 3.5"/><rect x="4" y="14" width="16" height="7" rx="2"/></svg></div>
-        <h3>长按半秒就"捏住"它</h3>
-        <p>1.9.10：笔尖压在笔迹、框、图片、导图上不动半秒，就等于把它抓在手里，接着拖就行；只有按在空白纸上，长按才叫出形状环。不再出现"想挪一下刚写的字，结果弹出一圈图形"。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l7 16 2.5-6.5L20 11z"/></svg></div>
-        <h3>能拖的东西，光标先告诉你</h3>
-        <p>鼠标悬停在可以拖的框、节点、文字上时变成抓手；按住拖就是移动，松手是一步可撤销的操作。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg></div>
-        <h3>矢量笔迹</h3>
-        <p>坐标 + 时间戳 + 压力 + 笔刷参数。800% 放大依旧锐利，移动与删除都是无损操作。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17c3-6 6-9 9-9s6 3 9 9"/><path d="M3 21h18"/></svg></div>
-        <h3>压力 × 速度 × 收锋</h3>
-        <p>笔宽同时吃三路信号：2048 级压力、运笔速度、首尾收锋。压得狠就粗、收得快就细，起笔带针尖、抬笔自动出锋；鼠标没有压感也照样写出粗细起伏。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19V5h10l6 6v8z"/><path d="M14 5v6h6"/></svg></div>
-        <h3>PDF 导入与批注</h3>
-        <p>PDF 作为背景层，可替换或追加成新页，笔迹永远压在上面。图层默认就一层，想分层再开「进阶」，不用先选层才能落笔。导入、导出全程有进度条，不会再「卡几十秒然后突然完成」。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg></div>
-        <h3>套索与图形规整</h3>
-        <p>框选后可整体移动、等比缩放、删除。手绘的直线、矩形、椭圆可以自动规整成标准图形——默认关着，想用再打开。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3z"/><path d="M7 9h4v4H7z"/></svg></div>
-        <h3>图层</h3>
-        <p>新建、隐藏、锁定、排序。锁定层不可书写，隐藏层不参与渲染——批注和草稿不互相污染。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg></div>
-        <h3>写不丢</h3>
-        <p>停笔 1.5 秒自动保存，关闭前强制落盘；原子写入 + 每次保存留一份历史备份，随时回滚。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h7v15H4z"/><path d="M13 5h7v15h-7z"/><path d="M7 9h1M16 9h1"/></svg></div>
-        <h3>笔记本与页面</h3>
-        <p>左侧抽屉管理多本笔记本，底部页面条显示实时缩略图：新建、切换、双击改名、随手删除。页面条能一键藏起来（⌃⇧P），藏掉后纸面直接铺到窗口底部，只留字。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M4 9h16"/><path d="M9 9v10"/></svg></div>
-        <h3>学习型模板库</h3>
-        <p>除了空白、单行、方格、点阵、坐标系，还有<b>康奈尔笔记</b>（线索栏 + 总结栏）、<b>错题本</b>（题号 / 作答 / 订正三栏）、<b>单词本</b>、<b>五线谱</b>、<b>周课表</b>。换模板只影响底纹，笔迹一个点都不动。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18v8H3z"/><path d="M6 8v8M18 8v8"/></svg></div>
-        <h3>胶带 · 盖住答案自测</h3>
-        <p>拖出一块胶带盖住答案，默写完点一下掀开对答案，再点一下盖回去。胶带能拖动、能整页清掉，跟着笔记一起存盘。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="6" rx="1.4"/><rect x="2" y="15" width="6" height="6" rx="1.4"/><rect x="16" y="15" width="6" height="6" rx="1.4"/><path d="M12 9v3M5 15v-3h14v3"/></svg></div>
-        <h3>思维导图</h3>
-        <p>按 <b>N</b> 在纸上点一下就是一张导图。节点自动左右分栏、父节点垂直居中，长到页边会自己挪回纸内。<b>Tab</b> 加子节点、<b>Enter</b> 加同级、双击改字，拖节点换父级与顺序，外侧小圆一点就折叠（带分支数）。右键换五套配色、折叠、删除，配色切换也能撤销。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h9l7 7v9H4z"/><path d="M13 4v7h7"/></svg></div>
-        <h3>按着笔就出图形</h3>
-        <p>笔尖按住别动半秒，周围浮出一圈形状：矩形、圆角框、椭圆、三角、菱形、箭头、直线、便签。朝哪个方向甩一下松手就插进去，不用把手从纸上挪开去点工具栏。插好拖八个控制点调大小，<b>框里的字照写不误</b>——笔落下去是字，贴着边框才是挪框。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1.4"/><rect x="3" y="12" width="5" height="8" rx="1.2"/><rect x="10" y="12" width="11" height="8" rx="1.2"/></svg></div>
-        <h3>两套布局，随时换</h3>
-        <p>默认是经典版：工具栏在左侧竖排、页面缩略图在底部。设置 → 外观 里切到 <b>Xournal 式</b>，笔、橡皮、颜色、粗细就横排到顶部，页面缩略图挪到左边竖成一列——写长笔记时翻页不用低头。两套是同一套 DOM 换方向，切换即时生效，偏好各自记着，随时切回。</p>
-        <p style="margin-top:8px">左下角那排延迟 / 帧率 / 压感默认<b>不显示了</b>，要点就在设置里打开，或者 ⌘⇧H 临时叫出来看一眼。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19c1.5-6 3.5-9 6-9s3 5 5 5 3.5-3 5-9"/><path d="M4 5h4"/></svg></div>
-        <h3>笔锋可以关掉</h3>
-        <p>以前线宽是按书写速度算的：手一慢就鼓、一快就细，起笔收笔还自动收个尖。现在默认<b>不加任何自动笔锋</b>，宽度只跟你按多大劲走，写多快都一个样。想要传统毛笔那种「慢写聚墨、快写拖尖」，设置 → 画笔 → 笔锋，三档随便挑。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="12" rx="2"/><path d="M6.5 9.5h3M6.5 13h5"/><path d="M15 10.5h3"/></svg></div>
-        <h3>快捷键摊开给你看</h3>
-        <p>键位藏在十几个地方，谁记得住。按 <b>?</b>（或 <b>⌘/</b>）弹出一页，工具、书写与画布、编辑、文件与界面四组全列出来，Esc 关掉。不常用但救命的那几个也写着：<b>Space</b> 临时抓手、<b>[ ]</b> 调笔粗、<b>Tab / Enter</b> 给导图加节点。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M3 9h18"/><path d="M9 21V9"/></svg></div>
-        <h3>鼠标贴边就滑出来</h3>
-        <p>设置 → 外观里打开<b>边缘悬停</b>：工具条和页面缩略图平时收进屏幕外，画布铺满整块；鼠标贴到上边唤工具条、左边唤页面条，移开自动收回（右边不再挂东西，贴过去什么都不会弹）。只认鼠标，笔和手指贴边不会误触发，写字的时候不会被抢。默认是关的。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="18" rx="1.6"/><rect x="14" y="3" width="7" height="8" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg></div>
-        <h3>换笔记本不用去右边缘</h3>
-        <p>页面条顶上多了<b>页面 / 笔记本</b>两个小标签，按一下就把旁边那一列换成全部笔记本的列表，当前这本带着铜色描边，点谁就切谁，最下面还有一个 <b>+</b> 直接新建。以前得从屏幕右边摸一下才冒出来的抽屉，现在收进去了——右边贴着纸边写字，再也不会突然弹出个东西挡着。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"/></svg></div>
-        <h3>页多了也不卡</h3>
-        <p>页面缩略图以前是「有多少页就画多少张」，每张还要给每个图层新建一块画布；现在只画看得见的那几张，滚到哪儿画到哪儿，画布也复用同一块。整条列表能复用 DOM 就不重建。实测 100 页、每页二十多笔的笔记本：打开页面条从将近一秒降到 1.3&nbsp;ms，单张缩略图 12.9&nbsp;ms → 1.7&nbsp;ms，切页最坏 139&nbsp;ms → 2.6&nbsp;ms。</p>
-        <p style="margin-top:8px">存盘那条路也重写了：不再在渲染进程里把整份文档转两遍 JSON，改成转一次、直接把字符串交给主进程落盘；备份改成同一本四分钟才留一份（反而能找回更早的版本）；笔记本列表不再每次把每本全文读出来解析，改读一张小卡片。一本 60 页的笔记，一次保存从 96–200&nbsp;ms 降到 <b>27&nbsp;ms</b>，笔记本再多，列表也只要几毫秒。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 17h16"/><path d="M4 21h16"/></svg></div>
-        <h3>改一行不用重装</h3>
-        <p>界面是纯 HTML/JS/CSS，所以走<b>文件级热更新</b>：启动时比对一份清单，只下载 sha256 变过的那几个文件，通常十几 KB、一两秒。装过一次之后，界面的改动重启就到位；哪天不满意，点「回滚」立刻回到安装包自带的那版。主程序（窗口、文件读写）动了才需要装新包。</p>
-        <p style="margin-top:8px">有更新的时候不用你去翻设置——<b>顶栏齿轮左边会多出一个循环箭头</b>，带一颗铜色小点，点一下直接跳到更新区，一个按钮下完重启就生效。同一个版本只提醒一次，不会每次开机都烦你。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></div>
-        <h3>书签与全文查找</h3>
-        <p>重要页打书签，缩略图上亮一个点，书签列表一点就到。查找覆盖所有文字对象、页标题和书签；手写笔迹不做 OCR——本地没有 OCR 引擎，宁可明说也不给假结果。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v3h16v-3"/></svg></div>
-        <h3>导出 PDF / PNG / PPTX / Word</h3>
-        <p>当前页或全部页，一键出 PDF / PNG / <b>PPTX</b> / <b>Word</b>。PPTX 分「按纸张比例」与「16:9 放映」两种；Word 分「页面版」（整页图，笔迹原样）与「文字版」（真文字，打开还能继续改）。全部由内建写出器生成，不装任何外部工具。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/></svg></div>
-        <h3>底色随你</h3>
-        <p>画布底色六种预设加任意取色，纸张颜色也能改。深夜写字不刺眼，白天看稿也可以纯白。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c4-9 8-12 12-12"/><path d="M4 12c3-5 6-7 9-7"/><path d="M6 20h6"/></svg></div>
-        <h3>六种画笔</h3>
-        <p>钢笔保笔锋，针管笔等粗，铅笔带颗粒，毛笔重压感，马克笔实色，荧光笔正片叠底。左侧一点即换，<b>X</b> 循环。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h7"/></svg></div>
-        <h3>文字工具</h3>
-        <p>按 <b>T</b> 在画布任意位置排字：五种字体、字号、加粗斜体、左中右对齐、独立颜色。文字同样进 PDF / PNG 导出。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 18.5A4.5 4.5 0 0 1 7 9.6a5.6 5.6 0 0 1 10.7 1.6A3.7 3.7 0 0 1 17.5 18.5Z"/></svg></div>
-        <h3>云同步（WebDAV）</h3>
-        <p>两条路：一是用你自己网盘里的 WebDAV 目录（坚果云、群晖、Nextcloud）；二是 Cloudflare——自己的 Workers KV 加一个几十行的接口，<b>不用绑银行卡</b>，1GB 免费空间和每天十万次读对个人足够，笔记只存在你自己账号里。<b>覆盖前会先比内容</b>，只是时间戳不同不会白覆盖一遍；判断真冲突时旧的先备份；可以开「保存后自动同步」，20 秒内只跑一次。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></div>
-        <h3>手机端随身记</h3>
-        <p>iOS / Android 各有一个 App。单指写字、双指缩放翻页，Apple Pencil 的压感照常。手机和电脑共用同一份笔记格式，开了云同步就是同一批本子。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></div>
-        <h3>单行本模式</h3>
-        <p>想要本子那种感觉就切「单行本」：行距 28–80 自己调，还能开左侧红色页边线。默认仍是<b>空白无横线</b>——不写字的时候，纸上不该有多余东西。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 20 4"/><path d="M14 4h6v6"/><path d="M4 14v6h6"/></svg></div>
-        <h3>笔能直接点界面</h3>
-        <p>工具条、面板、滑块、弹层不再抢笔尖事件。数位板模式下换笔、调粗细、点按钮都跟手指一样灵，也不会"点一下多出一个小圆点"。</p>
-      </div>
-      <div class="card">
-        <div class="ico blue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg></div>
-        <h3>全屏与设置抽屉</h3>
-        <p>顶栏只留必要控件，右侧功能全部收进齿轮抽屉。全屏（F11 / ⌃⌘F）后顶栏与页面条自动让位，画笔条依然在，随时换笔。</p>
+      <div class="tenet reveal">
+        <div class="ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/></svg></div>
+        <h3>MIT 开源</h3>
+        <p>没有会员、没有云端额度、没有「高级功能」锁。界面代码还能文件级热更新，改一行不用重装。</p>
       </div>
     </div>
   </div>
 </section>
 
-<section id="shots">
+<!-- 图文能力 -->
+<section class="sec">
   <div class="wrap">
-    <div class="sec-head">
+    <div class="sec-head reveal">
+      <span class="kicker">Capabilities</span>
+      <h2>四件事，做得比较偏执</h2>
+      <p>其余零碎能力都在页面最底下那四栏里，不占你的注意力。</p>
+    </div>
+
+    <!-- 1 笔 -->
+    <div class="feature reveal">
+      <div class="ftext">
+        <h3>六种笔，压力与速度分开算</h3>
+        <p>
+          钢笔保笔锋、针管笔恒宽、铅笔带颗粒、毛笔吃重压、马克笔实色、荧光笔正片叠底。
+          线宽同时吃三路信号：<b>2048 级压力</b>、<b>运笔速度</b>、<b>首尾收锋</b>。
+        </p>
+        <p>
+          压得狠就粗、收得快就细，起笔带针尖、抬笔自动出锋。默认<b>不加强制笔锋</b>——写多快都一个样；
+          想要毛笔那种「慢写聚墨、快写拖尖」，设置里三档随便挑。
+        </p>
+        <ul class="flist">
+          <li><b>设备记忆</b>：认出一次是压感笔，之后每一笔从第一个点就按压感算，起笔不会抽一下</li>
+          <li><b>鼠标也写得出起伏</b>：没有压感时按速度补，不会是一条死线</li>
+          <li><b>X</b> 循环换笔，<b>[ ]</b> 调粗细，手不用离开纸面</li>
+        </ul>
+      </div>
+      <div class="fvisual">
+        <div class="frame"><img src="./media/feat-brushes.jpg" alt="笔刷面板：六种笔与各自的线条对比" loading="lazy" /></div>
+      </div>
+    </div>
+
+    <!-- 2 纸 -->
+    <div class="feature rev reveal">
+      <div class="ftext">
+        <h3>纸是会变的那种纸</h3>
+        <p>
+          空白、单行、方格、点阵、坐标系，外加康奈尔笔记、错题本、单词本、五线谱、周课表。
+          换模板只动底纹，<b>笔迹一个点都不动</b>。
+        </p>
+        <p>
+          要盖住答案自测就拖一块<b>胶带</b>，默写完点一下掀开对答案，再点一下盖回去。
+          PDF 作为背景层铺进来，笔迹永远压在上面；一页不够写就切<b>平铺模式</b>，
+          纸一路往右延伸，跨几屏都是连贯的一笔。
+        </p>
+        <ul class="flist">
+          <li><b>PDF 导入</b>：可替换当前页、可追加成新页，几百页也按需渲染</li>
+          <li><b>胶带</b>：能拖、能整页清掉，跟着笔记一起存盘</li>
+          <li><b>导出</b>：PDF / PNG / PPTX / Word，全部由内建写出器生成</li>
+        </ul>
+      </div>
+      <div class="fvisual">
+        <div class="tpl-wall">
+          <div class="tpl t-blank"><span>空白</span></div>
+          <div class="tpl t-line"><span>单行</span></div>
+          <div class="tpl t-grid"><span>方格</span></div>
+          <div class="tpl t-dot"><span>点阵</span></div>
+          <div class="tpl t-axis"><b class="ax"></b><b class="ay"></b><span>坐标系</span></div>
+          <div class="tpl t-cornell"><i class="tape"></i><span>康奈尔</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 图 -->
+    <div class="feature reveal">
+      <div class="ftext">
+        <h3>笔不用抬起来，就能画图</h3>
+        <p>
+          笔尖按住不动半秒，周围浮出一圈形状：矩形、圆角框、椭圆、三角、菱形、箭头、直线、便签。
+          朝哪个方向甩一下松手就插进去——<b>手始终在纸上</b>。
+        </p>
+        <p>
+          导图按 <b>N</b> 点一下就是一张。节点自动左右分栏、父节点垂直居中，长到页边会自己挪回纸内。
+          <b>Tab</b> 加子节点、<b>Enter</b> 加同级、双击改字，拖节点换父级与顺序，外侧小圆一点就折叠（带分支数）。
+        </p>
+        <ul class="flist">
+          <li>框插好拖八个控制点调大小，<b>框里的字照写不误</b>——落笔是字，贴边框才是挪框</li>
+          <li>手绘的直线 / 矩形 / 椭圆可以自动规整成标准图形（默认关）</li>
+          <li>导图五套配色，换色也能撤销</li>
+        </ul>
+      </div>
+      <div class="fvisual">
+        <div class="frame narrow"><img src="./media/feat-shapes.jpg" alt="长按笔尖弹出的形状环：便签、矩形、圆角框、椭圆、三角、菱形、箭头、直线" loading="lazy" /></div>
+      </div>
+    </div>
+
+    <!-- 4 跨端 -->
+    <div class="feature rev reveal" id="mobile">
+      <div class="ftext">
+        <h3>电脑上写，手机上看</h3>
+        <p>
+          手机端不是「另一款应用」，而是同一份核心的另一层壳：笔迹格式、渲染、文档结构完全一致。
+          单指写字、双指缩放翻页，Apple Pencil 的压感照常。
+        </p>
+        <p>
+          同步两条路都在：自己的 <b>WebDAV</b> 目录（坚果云、群晖、Nextcloud），
+          或者 Cloudflare Workers KV 自己搭一个——<b>不用绑银行卡</b>，笔记只存在你自己账号里。
+        </p>
+        <ul class="flist">
+          <li>覆盖前先比内容，只是时间戳不同不会白覆盖一遍</li>
+          <li>判断真冲突时旧的先备份；「保存后自动同步」20 秒内只跑一次</li>
+          <li>手机浏览器也能直接用，不装 App 也行</li>
+        </ul>
+      </div>
+      <div class="fvisual">
+        <div class="duo">
+          <div class="frame"><img src="./media/mobile-edit.jpg" alt="手机端书写界面" loading="lazy" /></div>
+          <div class="frame"><img src="./media/mobile-books.jpg" alt="手机端笔记本列表" loading="lazy" /></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 画册 -->
+<section class="sec" id="gallery">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">Gallery</span>
       <h2>现在的样子</h2>
-      <p>都是在真机界面里截的：长按弹形状、导图与框混排、模板与胶带。</p>
+      <p>都是在真机界面里截的，没有一张是渲染图。左右滑一滑。</p>
     </div>
-    <div class="shots">
-      <figure>
-        <img src="./media/brushes.jpg" alt="六种画笔选择弹层" loading="lazy" />
-        <figcaption>左侧画笔键弹出六种笔，选完即收；顶栏只剩页码、缩放和几个图标。</figcaption>
+  </div>
+  <div class="wrap">
+    <div class="rail reveal">
+      <figure class="card-shot">
+        <img src="./media/v1912-look.jpg" alt="界面精修：顶栏收薄、纸边暖光、铜色滑块" loading="lazy" />
+        <figcaption><b>顶栏收薄，纸边一道暖光。</b>工具条有玻璃的厚度，滑块左段铜色填充，一眼看出现在多粗。</figcaption>
       </figure>
-      <figure>
-        <img src="./media/text.jpg" alt="文字工具与格式条" loading="lazy" />
-        <figcaption>文字工具：点画布即输入，底部是字体、字号、粗细、对齐与颜色。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/zen.jpg" alt="全屏沉浸模式" loading="lazy" />
-        <figcaption>全屏后 UI 让位给纸面，左侧画笔条保留，右下角一键退出。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v18-shapes.jpg" alt="长按笔弹出形状环" loading="lazy" />
-        <figcaption>笔别抬起来，按住半秒：一圈形状贴着笔尖浮出来，往哪个方向甩就插哪个。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v18-mind.jpg" alt="思维导图与图形混排" loading="lazy" />
-        <figcaption>椭圆、箭头、圆角框直接摆，下面是自动分栏的思维导图；折叠的分支旁边标着还有几条。</figcaption>
-      </figure>
-      <figure>
+      <figure class="card-shot">
         <img src="./media/v193-xo.jpg" alt="Xournal 式布局：工具在顶、页面在左" loading="lazy" />
-        <figcaption>Xournal 式布局：笔、颜色、粗细横排到顶部，八页的缩略图在左边竖成一列，当前页一目了然。</figcaption>
+        <figcaption><b>两套布局随时换。</b>笔、颜色、粗细横排到顶部，缩略图竖在左边，翻页不用低头。</figcaption>
       </figure>
-      <figure>
-        <img src="./media/v193-layout.jpg" alt="设置里的界面布局切换" loading="lazy" />
-        <figcaption>设置 → 外观：经典 / Xournal 两套布局一键切，性能 HUD 也在这里，默认是关的。</figcaption>
+      <figure class="card-shot">
+        <img src="./media/v1100-tile.jpg" alt="平铺模式：一页变成长卷" loading="lazy" />
+        <figcaption><b>平铺模式。</b>这一页不再是一张 A4，而是一条一直往右写的长卷，跨几屏也是连贯的一笔。</figcaption>
       </figure>
-      <figure>
+      <figure class="card-shot">
+        <img src="./media/v198-theme.jpg" alt="五套界面配色" loading="lazy" />
+        <figcaption><b>五套界面配色。</b>暖铜、靛蓝、松绿、石墨、樱粉，标题栏到选中态一起换。</figcaption>
+      </figure>
+      <figure class="card-shot">
+        <img src="./media/v199-selbar.jpg" alt="套索选中后弹出的小工具条" loading="lazy" />
+        <figcaption><b>套索一选，工具条贴上来。</b>六个常用色、加减粗细、复制、删除，都在手边。</figcaption>
+      </figure>
+      <figure class="card-shot">
+        <img src="./media/v197-image.jpg" alt="截图贴到页面上，下面手写解析" loading="lazy" />
+        <figcaption><b>⌘V 直接贴题。</b>图片是页面里的一个对象，能拖能缩放，不是背景。</figcaption>
+      </figure>
+      <figure class="card-shot">
+        <img src="./media/v18-mind.jpg" alt="思维导图自动分栏" loading="lazy" />
+        <figcaption><b>导图自己排。</b>左右分栏、父节点垂直居中，折叠的分支旁边标着里面还有几条。</figcaption>
+      </figure>
+      <figure class="card-shot">
         <img src="./media/v194-keys.jpg" alt="快捷键一览" loading="lazy" />
-        <figcaption>按一下 <code>?</code>，工具、书写、编辑、界面四组键位一次看全；Esc 关掉。设置里也有入口。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v194-edge.jpg" alt="边缘悬停：工具条从顶部滑出" loading="lazy" />
-        <figcaption>打开「边缘悬停」后，工具条和页面缩略图平时收起来，鼠标贴到边缘才滑出，画布能铺满整块屏幕。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v196-edge.jpg" alt="鼠标一进标题栏，顶部工具条就滑出来" loading="lazy" />
-        <figcaption>1.9.6：顶部热区不再贴着屏幕最上沿。鼠标一进标题栏——就是 Mac 上被系统菜单栏挡住的那一段——工具条就滑出来。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v196-dblclick.jpg" alt="思维导图工具单击后提示再点一下" loading="lazy" />
-        <figcaption>思维导图从「点一下就长出来」改成双击：第一下只提示，第二下才建，位置就是双击的地方。误触再也不会凭空多一张图。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v197-image.jpg" alt="把题目截图贴到页面上，下面手写解析" loading="lazy" />
-        <figcaption>1.9.7：题目截图 ⌘V 一贴，四角一拉就摆好，下面直接写解析。图片是页面里的一个对象，不是背景，随时能挪。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v197-pagemenu.jpg" alt="页面卡右键菜单：复制这一页 / 新建一页 / 删除这一页" loading="lazy" />
-        <figcaption>页面卡右键：复制这一页、新建一页、删除这一页。复制会把笔迹和图形一起搬走，格式不用重画。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v198-theme.jpg" alt="同一套界面换成靛蓝、松绿、樱粉三套配色" loading="lazy" />
-        <figcaption>1.9.8：设置 → 外观里多了「界面配色」。选一次，标题栏、工具条、页面条、面板、边框和选中态一起换，纸张与画布底色也配成一套——不再是只换纸、壳还是那个颜色。五套：暖铜、靛蓝、松绿、石墨、樱粉。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v199-selbar.jpg" alt="套索选中笔迹后弹出的小工具条：六个颜色、加减粗细、复制、删除" loading="lazy" />
-        <figcaption>1.9.9：套索圈住几笔，选择框上方直接冒出一条小工具条——六个常用色、变粗变细、复制、删除，全在手指边上，不用再跑回工具栏换颜色。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v1100-tile.jpg" alt="平铺模式：一页变成长卷，纸一直往右延伸，行线与笔迹跨屏连续" loading="lazy" />
-        <figcaption>1.10.0：新的「平铺模式」。打开之后这一页不再是一张 A4，而是一条可以一直往右写的长卷——不翻页、不分张，纸张和行线一路铺出去，写到屏幕最右边自动再接一张，笔迹跨好几屏也是连贯的一笔。图上是 62% 下连写三张纸的样子，中间没有接缝。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v1100-switch.jpg" alt="设置 → 页面 → 排版方式里的平铺模式开关，开启后长卷向右延伸" loading="lazy" />
-        <figcaption>开关在设置 → 页面最上面的「排版方式」。同一本笔记本里可以有的页是单张纸、有的页是长卷，各写各的；切回分页模式长卷会收回三张纸的原长度，撤销一下就能反悔。导出也按纸宽处理：PDF 自动切成一张张接起来，PNG 按段出图，不会丢给你一条几万像素宽的细带。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v1101-light.jpg" alt="浅色模式下的外观设置：明暗、强调色、纸张与画布、界面布局分节排开" loading="lazy" />
-        <figcaption>1.10.1：界面可以切浅色了。设置 → 外观最上面「明暗」两格：深色是原来那套，浅色把顶栏、工具条、面板、页面条、边框整块换成浅底深字，纸还是那张暖白的纸。五套强调色在两种明暗下都能用，先挑明暗、再挑颜色。顺手把边框描边掺了一点当前强调色——换配色的时候外框会跟着一起变，不用再单独开一个取色器。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v1101-text.jpg" alt="浅色下就地编辑一段文字：编辑框贴着纸，下方是字体、字号滑块、颜色与完成" loading="lazy" />
-        <figcaption>1.10.1：文字这块重做了一遍。最要紧的是折行——编辑时按框宽折成几行，提交后纸上还是那几行，不再挤成一条长条跑出纸外。编辑框跟着缩放和翻页走，右下角能拖宽折行宽度，字号在下方滑块上直接拖，任意工具下双击一段文字就直接进去改。顺手修的还有套索：圈住东西之后再拿笔按在选区里就能整块拖走，不用切回笔再切回套索。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v1912-look.jpg" alt="界面精修后的样子：顶栏更薄、工具条有玻璃厚度、纸边有暖光与细线、页面卡嵌在深框里" loading="lazy" />
-        <figcaption>1.9.12：一次纯粹的视觉整修。顶栏收薄、保存状态只剩一个点；工具条有了玻璃的厚度与高光；纸不再是一块白方块——外圈一圈被模糊过的暖光、纸边一道细线，像台灯照着桌面；页面卡改成深框里嵌一张纸；滑块左段是铜色填充，一眼看出现在多粗。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v1911-pages.jpg" alt="页面条末尾的「新页」和「续纸」两个按钮" loading="lazy" />
-        <figcaption>1.9.11：页面条末尾拆成两个按钮。「新页」给一张干净白纸——不继承这一页的方格、行线，也不带标题和书签；「续纸」才沿用这一页的格式，一格一格接下去写。右键菜单里同样分成这两项。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v195-books.jpg" alt="页面条切换成笔记本列表" loading="lazy" />
-        <figcaption>页面条顶上的「笔记本」标签：一点就把这一列换成全部笔记本，当前这本带铜色描边，点谁切谁，最下面那个 + 新建。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v195-pages.jpg" alt="页面缩略图只画看得见的" loading="lazy" />
-        <figcaption>八页的缩略图一次铺好；页数再多也只画视野里那几张，滚到哪儿补到哪儿，翻页不再卡一下。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v192-update.jpg" alt="顶栏的更新徽章与提示" loading="lazy" />
-        <figcaption>发现有新界面代码时，顶栏齿轮左边冒出一个箭头，底部顺带飘一句「1 个文件 · 10 KB」，点它就进更新区。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/v19-update.jpg" alt="设置面板里的软件更新" loading="lazy" />
-        <figcaption>设置 → 资料 → 软件更新：安装包版本和界面代码版本分开显示，检查到只差一个文件就只下那一个。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/study.jpg" alt="错题本模板与胶带" loading="lazy" />
-        <figcaption>错题本模板（题号 / 作答 / 订正三栏）＋胶带：把答案盖住自己默，点一下掀开对答案。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/find.jpg" alt="查找与书签面板" loading="lazy" />
-        <figcaption>侧栏「资料」里能全文查找文字、加书签、一键清掉本页胶带。</figcaption>
+        <figcaption><b>按一下 <code>?</code>。</b>工具、书写、编辑、界面四组键位一次看全，Esc 关掉。</figcaption>
       </figure>
     </div>
   </div>
 </section>
 
-<section id="mobile">
+<!-- 引擎 -->
+<section class="sec" id="engine">
   <div class="wrap">
-    <div class="sec-head">
-      <h2>口袋里那半本</h2>
-      <p>手机端不是"另一款应用"，而是同一份核心的另一层壳：笔迹格式、渲染、文档结构完全一致，所以两边打开的是同一本笔记本。</p>
-    </div>
-    <div class="phones">
-      <figure>
-        <img src="./media/mobile-edit.jpg" alt="手机端书写界面" loading="lazy" />
-        <figcaption>深色外壳配暖白纸，底部一排就是全部常用操作：笔、荧光、橡皮、文字、撤销、更多。</figcaption>
-      </figure>
-      <figure>
-        <img src="./media/mobile-books.jpg" alt="手机端笔记本列表" loading="lazy" />
-        <figcaption>笔记本列表从底部抽出，当前这本高亮。同步过来的本子和本地新建的混在一起，分不出差别。</figcaption>
-      </figure>
-    </div>
-    <p class="hint" style="text-align:center;margin-top:26px">
-      一根手指写字，两根手指缩放和翻页；用过笔之后的 1.2 秒内，手指优先当作平移，不会蹭出一道线。
-    </p>
-  </div>
-</section>
-
-<section id="engine">
-  <div class="wrap">
-    <div class="sec-head">
+    <div class="sec-head reveal">
+      <span class="kicker">Engine</span>
       <h2>为什么放大不糊</h2>
-      <p>因为存下来的不是像素，而是"笔怎么走的"。缩放时按当前比例重新计算轮廓，所以永远锐利。</p>
+      <p>因为存下来的不是像素，而是「笔怎么走的」。缩放时按当前比例重新生成轮廓，所以永远锐利。</p>
     </div>
     <div class="compare">
-      <div class="cmp bad">
-        <h4>位图笔记</h4>
-        <p>放大 = 把同样的像素拉伸，边缘出现锯齿与色块。</p>
+      <div class="cmp pix reveal">
+        <h4>位图笔记 <span>放大 400%</span></h4>
+        <p>把同样的像素拉伸，边缘出现锯齿与色块。</p>
         <div class="zoom">
-          <svg viewBox="0 0 300 92" preserveAspectRatio="xMidYMid slice">
-            <path d="M28 66 q30 -44 60 -14 q28 28 56 -8 q30 -38 62 -6" fill="none" stroke="#16181D" stroke-width="13" stroke-linecap="round"/>
+          <svg viewBox="0 0 300 104" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <filter id="pixelate" x="-10%" y="-10%" width="120%" height="120%">
+                <feFlood x="0" y="0" width="300" height="104" flood-color="#F3EFE4" result="bg"/>
+                <feComposite in="bg" in2="SourceGraphic" operator="over" result="flat"/>
+                <feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="1" seed="7" result="nz"/>
+                <feDisplacementMap in="SourceGraphic" in2="nz" scale="5" xChannelSelector="R" yChannelSelector="G" result="disp"/>
+                <feComponentTransfer in="disp" result="hard">
+                  <feFuncA type="discrete" tableValues="0 1"/>
+                </feComponentTransfer>
+              </filter>
+            </defs>
+            <path d="M28 74 q30 -50 60 -16 q28 30 56 -9 q30 -42 62 -7" fill="none" stroke="#141210"
+                  stroke-width="14" stroke-linecap="butt" filter="url(#pixelate)" shape-rendering="crispEdges"/>
+            <path d="M28 74 q30 -50 60 -16 q28 30 56 -9 q30 -42 62 -7" fill="none" stroke="#8C8578"
+                  stroke-width="15" stroke-linecap="butt" opacity=".22" shape-rendering="crispEdges"/>
           </svg>
         </div>
       </div>
-      <div class="cmp">
-        <h4>InkBoard（矢量）</h4>
-        <p>放大 = 用同一条中心线重新生成轮廓，边缘依旧干净。</p>
+      <div class="cmp win reveal">
+        <h4>InkBoard <span>矢量</span></h4>
+        <p>用同一条中心线重新生成轮廓，边缘依旧干净。</p>
         <div class="zoom">
-          <svg viewBox="0 0 300 92" preserveAspectRatio="xMidYMid slice">
-            <path d="M28 66 q30 -44 60 -14 q28 28 56 -8 q30 -38 62 -6" fill="none" stroke="#16181D" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+          <svg viewBox="0 0 300 104" preserveAspectRatio="xMidYMid slice">
+            <path d="M28 74 q30 -50 60 -16 q28 30 56 -9 q30 -42 62 -7" fill="none" stroke="#141210" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
       </div>
@@ -673,53 +878,133 @@
   </div>
 </section>
 
-<section id="download">
+<!-- 完整清单 -->
+<section class="sec">
   <div class="wrap">
-    <div class="sec-head">
-      <h2>下载</h2>
-      <p>由 GitHub Actions 在真实的 macOS 与 Windows 机器上构建，安装包在 Releases 页面。当前安装包是 <b>1.10.5</b>：这一版动到了主程序（历史备份的去重、体积上限、删除笔记本时连备份一起清），装一次才生效。<b>装好之后，界面上再改什么都会自动热更新上去。</b></p>
+    <div class="sec-head reveal">
+      <span class="kicker">Everything else</span>
+      <h2>剩下的，摊开给你看</h2>
+      <p>点开任意一栏。没有藏起来的付费功能，也没有「即将推出」。</p>
+    </div>
+    <div class="details-group reveal">
+
+      <details open>
+        <summary><span class="num">01</span>书写<span class="plus"></span></summary>
+        <div class="dbody">
+          <p><b>六种画笔</b> · 钢笔、针管笔、铅笔、毛笔、马克笔、荧光笔</p>
+          <p><b>压感</b> · 2048 级，笔被驱动报成鼠标也认得出</p>
+          <p><b>笔锋三档</b> · 关 / 轻 / 重，默认关</p>
+          <p><b>橡皮</b> · 整笔擦除与像素擦除两种</p>
+          <p><b>套索</b> · 整体移动、等比缩放、改色改粗细、复制、删除</p>
+          <p><b>图形规整</b> · 手绘直线 / 矩形 / 椭圆自动变标准图形</p>
+          <p><b>文字工具</b> · 五种字体、字号、粗细、对齐、独立颜色，自动折行</p>
+          <p><b>笔能点界面</b> · 工具条、面板、滑块不抢笔尖事件</p>
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="num">02</span>纸与页面<span class="plus"></span></summary>
+        <div class="dbody">
+          <p><b>模板</b> · 空白 / 单行 / 方格 / 点阵 / 坐标系 / 康奈尔 / 错题本 / 单词本 / 五线谱 / 周课表</p>
+          <p><b>单行本模式</b> · 行距 28–80 可调，可开红色页边线</p>
+          <p><b>平铺长卷</b> · 一页变成一直往右写的长卷，跨屏连贯</p>
+          <p><b>PDF</b> · 导入为背景层，可替换当前页或追加成新页</p>
+          <p><b>多页</b> · 新建 / 续纸 / 复制这一页 / 双击改名 / 删除</p>
+          <p><b>页面条</b> · 实时缩略图，只画视野里那几张</p>
+          <p><b>底色</b> · 画布六种预设加任意取色，纸张颜色也能改</p>
+          <p><b>图层</b> · 新建、隐藏、锁定、排序</p>
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="num">03</span>组织与复习<span class="plus"></span></summary>
+        <div class="dbody">
+          <p><b>思维导图</b> · 自动分栏、Tab / Enter 加节点、拖拽换父级、折叠带计数、五套配色</p>
+          <p><b>形状环</b> · 笔按住半秒，八个形状朝方向甩出</p>
+          <p><b>胶带</b> · 盖住答案自测，点一下掀开</p>
+          <p><b>书签</b> · 缩略图上亮一个点，列表一点就到</p>
+          <p><b>全文查找</b> · 覆盖文字对象、页标题与书签</p>
+          <p><b>图片对象</b> · ⌘V 粘贴、拖入文件、四角缩放、置顶</p>
+          <p><b>复制粘贴</b> · ⌘C / ⌘V 连按会一格一格往右下排</p>
+          <p><b>撤销栈</b> · 120 步，以整笔为单位</p>
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="num">04</span>系统与跨端<span class="plus"></span></summary>
+        <div class="dbody">
+          <p><b>自动保存</b> · 停笔 1.5 秒落盘，关闭前强制写；原子写入 + 历史备份</p>
+          <p><b>热更新</b> · 文件级增量，只下 sha256 变过的那几个，可一键回滚</p>
+          <p><b>云同步</b> · WebDAV 或自建 Cloudflare Workers，覆盖前先比内容</p>
+          <p><b>导出</b> · PDF / PNG / PPTX / Word，当前页或全部页</p>
+          <p><b>两套布局</b> · 经典（工具在左）/ Xournal 式（工具在顶）</p>
+          <p><b>边缘悬停</b> · 工具条与缩略图收进屏幕外，鼠标贴边才滑出</p>
+          <p><b>明暗与配色</b> · 深色 / 浅色 × 五套强调色</p>
+          <p><b>快捷键面板</b> · 按 <code>?</code> 一次看全</p>
+        </div>
+      </details>
+
+    </div>
+  </div>
+</section>
+
+<!-- 下载 -->
+<section class="sec" id="download">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">Download</span>
+      <h2>装一次，之后自动更新</h2>
+      <p>
+        安装包由 GitHub Actions 在真实的 macOS 与 Windows 机器上构建，全部在 Releases 页面。
+        当前 <b>1.13.7</b>——装好之后，界面上再改什么都会走热更新，不用重新下载。
+      </p>
     </div>
     <div class="dl">
-      <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener">
-        <div class="os"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.9-3-.9c-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.3 2.9 2.3 1.2 0 1.6-.8 3.1-.8s1.9.8 3.1.7c1.3 0 2.1-1.1 2.9-2.2.9-1.3 1.3-2.5 1.3-2.6-.1 0-2.7-1-2.8-3.7zM14.2 5.6c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.9-1 3 1 .1 2.1-.5 2.8-1.4z"/></svg>macOS</div>
-        <div class="meta">Apple Silicon &amp; Intel 两版 · dmg / zip</div>
+      <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener" class="reveal">
+        <div class="os"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.9-3-.9c-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.3 2.9 2.3 1.2 0 1.6-.8 3.1-.8s1.9.8 3.1.7c1.3 0 2.1-1.1 2.9-2.2.9-1.3 1.3-2.5 1.3-2.6-.1 0-2.7-1-2.8-3.7zM14.2 5.6c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.9-1 3 1 .1 2.1-.5 2.8-1.4z"/></svg>macOS</div>
+        <div class="mt">Apple Silicon &amp; Intel 两版 · dmg / zip</div>
+        <span class="arw">→</span>
       </a>
-      <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener">
-        <div class="os"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6 10.4 4.6v7.2H3zM11.4 4.4 21 3v8.8h-9.6zM3 12.9h7.4V20L3 19zM11.4 12.9H21V21l-9.6-1.3z"/></svg>Windows</div>
-        <div class="meta">安装包 + 免安装便携版 · x64</div>
+      <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener" class="reveal">
+        <div class="os"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6 10.4 4.6v7.2H3zM11.4 4.4 21 3v8.8h-9.6zM3 12.9h7.4V20L3 19zM11.4 12.9H21V21l-9.6-1.3z"/></svg>Windows</div>
+        <div class="mt">安装包 + 免安装便携版 · x64</div>
+        <span class="arw">→</span>
       </a>
-      <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener">
-        <div class="os"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>Android</div>
-        <div class="meta">APK 直接安装 · Android 6+</div>
+      <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener" class="reveal">
+        <div class="os"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.8 18.4h2.4"/></svg>Android</div>
+        <div class="mt">APK 直接安装 · Android 6+</div>
+        <span class="arw">→</span>
       </a>
-      <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener">
-        <div class="os"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.9-3-.9c-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.3 2.9 2.3 1.2 0 1.6-.8 3.1-.8s1.9.8 3.1.7c1.3 0 2.1-1.1 2.9-2.2.9-1.3 1.3-2.5 1.3-2.6-.1 0-2.7-1-2.8-3.7zM14.2 5.6c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.9-1 3 1 .1 2.1-.5 2.8-1.4z"/></svg>iOS</div>
-        <div class="meta">未签名 ipa · 需自行侧载签名</div>
+      <a href="https://github.com/david1a21/InkBoard/releases/latest" target="_blank" rel="noopener" class="reveal">
+        <div class="os"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.9-3-.9c-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.3 2.9 2.3 1.2 0 1.6-.8 3.1-.8s1.9.8 3.1.7c1.3 0 2.1-1.1 2.9-2.2.9-1.3 1.3-2.5 1.3-2.6-.1 0-2.7-1-2.8-3.7zM14.2 5.6c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.9-1 3 1 .1 2.1-.5 2.8-1.4z"/></svg>iOS</div>
+        <div class="mt">未签名 ipa · 需自行侧载签名</div>
+        <span class="arw">→</span>
       </a>
-      <a href="./m/" target="_blank" rel="noopener">
-        <div class="os"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>手机端 · 网页版</div>
-        <div class="meta">手机浏览器直接打开 · 不用装，打开就能打字</div>
+      <a href="./m/" target="_blank" rel="noopener" class="reveal">
+        <div class="os"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v11H4z"/><path d="M9 20h6"/><path d="M12 16.5V20"/></svg>手机端 · 网页版</div>
+        <div class="mt">手机浏览器直接打开，不用装</div>
+        <span class="arw">→</span>
       </a>
-      <a href="https://github.com/david1a21/InkBoard" target="_blank" rel="noopener">
-        <div class="os"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/></svg>源代码</div>
-        <div class="meta">MIT · Electron + 原生 Pointer Events</div>
+      <a href="https://github.com/david1a21/InkBoard" target="_blank" rel="noopener" class="reveal">
+        <div class="os"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/></svg>源代码</div>
+        <div class="mt">MIT · Electron + 原生 Pointer Events</div>
+        <span class="arw">→</span>
       </a>
     </div>
-    <p class="hint">
-      文件名：<code>InkBoard-1.9.5-mac-arm64.zip</code>（Apple 芯片）· <code>InkBoard-1.9.5-mac-x64.zip</code>（Intel）<br />
-      解压得到 <code>InkBoard.app</code>，拖进「应用程序」即可；首次打开如被拦，右键 →「打开」。<br />
-      安装包为 ad-hoc 签名（非 Apple 公证）。若 macOS 提示"无法验证开发者"，执行：<br />
-      <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code><br />
-      若在 Apple Silicon 上双击后闪退，补齐签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      手机端：<code>InkBoard-1.9.5-android.apk</code> 传到手机直接装（需允许「安装未知来源」）。
-      iOS 给的是<code>InkBoard-1.9.5-ios-unsigned.ipa</code>——Apple 的规矩是不签名装不进 iPhone，
-      你可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签一次，7 天续签。
-    </p>
+
+    <div class="note reveal">
+      <b>第一次打开被系统拦住了？</b><br />
+      macOS 安装包是 ad-hoc 签名（非 Apple 公证）。若提示「无法验证开发者」，右键 →「打开」，
+      或在终端执行 <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code>。<br />
+      Apple Silicon 上双击闪退，补一次签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
+      Android 把 APK 传到手机直接装，需允许「安装未知来源」。iOS 给的是<code>InkBoard-1.13.7-ios-unsigned.ipa</code>——
+      Apple 的规矩是不签名装不进 iPhone，可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签，7 天续签。
+    </div>
   </div>
 </section>
 
 <footer>
-  <div class="wrap">
+  <div class="wrap foot-in">
     <span>© 2026 InkBoard · MIT</span>
     <span class="sp"></span>
     <span>借鉴了
@@ -730,5 +1015,43 @@
       的设计思路</span>
   </div>
 </footer>
+
+<script>
+(function(){
+  /* 导航滚动态 */
+  var nav = document.getElementById('nav');
+  var ticking = false;
+  function onScroll(){
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(function(){
+      nav.classList.toggle('scrolled', window.scrollY > 12);
+      ticking = false;
+    });
+  }
+  window.addEventListener('scroll', onScroll, { passive:true });
+  onScroll();
+
+  /* 渐显 */
+  var items = document.querySelectorAll('.reveal');
+  if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    items.forEach(function(el){ el.classList.add('in'); });
+    return;
+  }
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if (!en.isIntersecting) return;
+      en.target.classList.add('in');
+      io.unobserve(en.target);
+    });
+  }, { rootMargin:'0px 0px -8% 0px', threshold:0.08 });
+
+  /* 同屏元素错峰 */
+  items.forEach(function(el, i){
+    el.style.transitionDelay = Math.min(i % 4, 3) * 70 + 'ms';
+    io.observe(el);
+  });
+})();
+</script>
 </body>
 </html>
