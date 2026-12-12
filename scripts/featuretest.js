@@ -1145,7 +1145,7 @@ IB.__ft.stepV13 = async function () {
     ok2('思维导图能存盘并读回', (round.pages[0].minds || []).length === 1 &&
       round.pages[0].minds[0].nodes.length === 2,
       (round.pages[0].minds || []).length ? round.pages[0].minds[0].nodes.length : 0);
-    ok2('文档版本升到 v19（加了学习卡 / PDF 目录）', round.v === 19, round.v);
+    ok2('文档版本升到 v20（PDF 存原件 + 按需渲染）', round.v === 20, round.v);
 
     /* 界面布局：经典 ↔ Xournal，同一套 DOM 只换方向 */
     const board0 = document.getElementById('board').getBoundingClientRect();

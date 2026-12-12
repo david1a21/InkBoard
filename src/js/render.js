@@ -419,13 +419,28 @@ window.IB = window.IB || {};
     IB.doc.emit('view');
   };
 
-  /* ---------------- 图片缓存（PDF 页 / 导入图片） ---------------- */
+  /* ---------------- 图片缓存（PDF 页 / 导入图片） ----------------
+     以前是只进不出的 Map：一次导入几十张图，解码后的位图就永久占着内存
+     （大图一张 35MB），翻到后面越来越卡。现在按张数封顶，队头淘汰。 */
+  const IMG_MAX = 48;
   function getImage(src, onReady) {
-    if (imgCache.has(src)) return imgCache.get(src);
+    if (imgCache.has(src)) {
+      const hit = imgCache.get(src);
+      /* 移到队尾：常用图不会被淘汰 */
+      imgCache.delete(src); imgCache.set(src, hit);
+      return hit;
+    }
     const img = new Image();
     img.onload = function () { onReady && onReady(); };
     img.src = src;
     imgCache.set(src, img);
+    while (imgCache.size > IMG_MAX) {
+      const k = imgCache.keys().next();
+      if (k.done) break;
+      const old = imgCache.get(k.value);
+      imgCache.delete(k.value);
+      try { old.src = ''; } catch (_) { }
+    }
     return img;
   }
   R.getImage = getImage;
@@ -684,19 +699,47 @@ window.IB = window.IB || {};
     }
   }
 
+  /* 底图取图：两种来源统一成一个入口。
+     - 老文档：bg.src 是 dataURL，走图片缓存（行为不变）
+     - 新文档：bg.type === 'pdfpage'，只记「哪份 PDF 的第几页」，翻到才渲染
+     wantW 是这一页在屏幕上大概需要多少像素宽，决定渲染档位。 */
+  function bgSource(bg, docW, wantW, onReady) {
+    if (!bg) return null;
+    if (bg.type === 'pdfpage' && bg.pdf && IB.pdf) {
+      return IB.pdf.get(bg.pdf, bg.n, wantW || (docW || 900) * R.view.scale * R.dpr);
+    }
+    if (bg.src) {
+      const img = getImage(bg.src, onReady);
+      return (img && img.complete && img.naturalWidth) ? img : null;
+    }
+    return null;
+  }
+  R.bgSource = bgSource;
+
+  /* PDF 页还没渲染好时先铺的底：极淡的纸灰，一眼知道「这页在准备」，
+     但绝不夺目——它不是错误提示，只是一个几百毫秒的过渡。 */
+  function drawPending(ctx, rect) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(126,110,92,0.055)';
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.restore();
+  }
+
   function drawPaperBody(ctx, rect) {
     const s = R.view.scale;
     ctx.save();
     ctx.fillStyle = IB.doc.doc.paper.color || '#FFFDF7';
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 
-    if (rect.page.bg && rect.page.bg.src) {
+    if (rect.page.bg) {
       /* 图是异步解码的：第一次画的时候它还是空的，画出来是一张白纸。
          加载完只 invalidate 不够——staticKey 没变，静态层不会重建，画面就一直白着。
          这里顺手把 stKey 清掉，逼它下一帧按「图已经在了」重铺一遍。 */
-      const img = getImage(rect.page.bg.src, function () { stKey = ''; R.invalidate(); });
-      if (img.complete && img.naturalWidth) {
-        ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+      const src = bgSource(rect.page.bg, rect.w, rect.w * s * R.dpr, function () { stKey = ''; R.invalidate(); });
+      if (src) {
+        try { ctx.drawImage(src, rect.x, rect.y, rect.w, rect.h); } catch (_) { }
+      } else if (rect.page.bg.type === 'pdfpage') {
+        drawPending(ctx, rect);
       }
     }
     drawTemplate(ctx, rect.page, rect);
@@ -799,7 +842,13 @@ window.IB = window.IB || {};
       /* 底图要连同「哪一张图」一起进 key：
          以前只记有没有 bg，换成另一张图（PDF 重排、Office 重新排版）key 不变，
          静态层就继续用上一张的白纸缓存，画面看着像没加载出来。 */
-      const bg = pg.bg && pg.bg.src ? ('1' + pg.bg.src.length + ':' + pg.bg.src.slice(30, 66)) : '0';
+      /* PDF 页（新格式）没有 src，key 必须带上「哪份 PDF 的第几页」，
+         否则翻页时底图不变、静态层不重建，看到的就是上一页的画面。 */
+      const bg = pg.bg
+        ? (pg.bg.type === 'pdfpage'
+          ? ('p' + pg.bg.pdf + ':' + pg.bg.n)
+          : (pg.bg.src ? ('1' + pg.bg.src.length + ':' + pg.bg.src.slice(30, 66)) : '0'))
+        : '0';
       pages += (pg.template || '') + bg + (pg.tileW || 0) + '|';
     }
     return [base.width, base.height, R.view.scale, R.view.x, R.view.y,
@@ -956,10 +1005,12 @@ window.IB = window.IB || {};
       const cpage = doc.pages[Math.min(IB.doc.pageIndex, doc.pages.length - 1)];
       /* 底图（PDF / 图片纸）：无限画布以前只铺网格，把 page.bg 整个漏掉了，
          从分页模式切过来、或者给画布设过底图的笔记，纸一直是空的。 */
-      if (cpage && cpage.bg && cpage.bg.src) {
-        const img = getImage(cpage.bg.src, function () { stKey = ''; R.invalidate(); });
-        if (img && img.complete && img.naturalWidth) {
-          try { stCtx.drawImage(img, 0, 0, cpage.w, cpage.h); } catch (_) { }
+      if (cpage && cpage.bg && (cpage.bg.src || cpage.bg.type === 'pdfpage')) {
+        const src = bgSource(cpage.bg, cpage.w, cpage.w * s * R.dpr, function () { stKey = ''; R.invalidate(); });
+        if (src) {
+          try { stCtx.drawImage(src, 0, 0, cpage.w, cpage.h); } catch (_) { }
+        } else if (cpage.bg.type === 'pdfpage') {
+          drawPending(stCtx, { x: 0, y: 0, w: cpage.w, h: cpage.h });
         }
       }
       drawCanvasSheet(stCtx, cpage, viewRect);
@@ -1035,7 +1086,7 @@ window.IB = window.IB || {};
     /* 图形与思维导图铺在笔迹下面：它们是「底稿」（框、卡片、导图节点），
        手写应该压在上面。胶带仍然在最顶上。 */
     if (IB.shapes) {
-      for (let i = 0; i < rects.length; i++) IB.shapes.drawPage(ctx, rects[i]);
+      for (let i = 0; i < rects.length; i++) IB.shapes.drawPage(ctx, rects[i], viewRect);
     }
     for (let li = 0; li < doc.layers.length; li++) {
       const layer = doc.layers[li];
@@ -1115,6 +1166,12 @@ window.IB = window.IB || {};
     dirtyBase = false;
     previewDirty = false;
     grabSnap();                 // 这一帧是清楚的，留作下次拖动的底板
+  };
+
+  /* PDF 页渲染好了：静态层里的底图变了，必须整层重铺一次（stKey 一起清掉） */
+  R.pdfArrived = function () {
+    stKey = '';
+    R.invalidate();
   };
 
   R.invalidateInk = function (idx) {
@@ -1365,9 +1422,10 @@ window.IB = window.IB || {};
     ctx.fillStyle = doc.paper.color || '#fff';
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.setTransform(s, 0, 0, s, 0, 0);
-    if (page.bg && page.bg.src) {
-      const img = getImage(page.bg.src);
-      if (img.complete) ctx.drawImage(img, 0, 0, page.w, page.h);
+    if (page.bg) {
+      /* wantW 用「输出像素宽」：导出 2x 就要 2 倍宽的位图，拿屏幕上那份画会糊 */
+      const src = bgSource(page.bg, page.w, page.w * s, null);
+      if (src) { try { ctx.drawImage(src, 0, 0, page.w, page.h); } catch (_) { } }
     }
     drawTemplate(ctx, page, { x: 0, y: 0, w: page.w, h: page.h, page: page });
     if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);
@@ -1405,9 +1463,9 @@ window.IB = window.IB || {};
     ctx.fillStyle = doc.paper.color || '#fff';
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.setTransform(s, 0, 0, s, -x0 * s, -y0 * s);
-    if (page.bg && page.bg.src) {
-      const img = getImage(page.bg.src);
-      if (img.complete && x0 < page.w) ctx.drawImage(img, 0, 0, page.w, page.h);
+    if (page.bg && x0 < page.w) {
+      const src = bgSource(page.bg, page.w, page.w * s, null);
+      if (src) { try { ctx.drawImage(src, 0, 0, page.w, page.h); } catch (_) { } }
     }
     /* 无限画布：纸没有边界，模板按整片铺 */
     if (IB.doc.isCanvas && IB.doc.isCanvas()) {
@@ -1506,9 +1564,21 @@ window.IB = window.IB || {};
     ctx.fillStyle = doc.paper.color || '#fff';
     ctx.fillRect(0, 0, W, H);
     ctx.setTransform(s, 0, 0, s, 0, 0);
-    if (page.bg && page.bg.src) {
-      const img = getImage(page.bg.src);
-      if (img.complete) ctx.drawImage(img, 0, 0, page.w, page.h);
+    if (page.bg) {
+      /* 缩略图只「读」缓存，绝不触发渲染：页面条一次列几十页，
+         真去排队渲染的话，打开面板就等于把整本 PDF 烤一遍。 */
+      let src = null;
+      if (page.bg.type === 'pdfpage' && IB.pdf && IB.pdf.peek) {
+        src = IB.pdf.peek(page.bg.pdf, page.bg.n);
+      } else if (page.bg.src) {
+        const img = getImage(page.bg.src);
+        src = (img && img.complete) ? img : null;
+      }
+      if (src) { try { ctx.drawImage(src, 0, 0, page.w, page.h); } catch (_) { } }
+      else if (page.bg.type === 'pdfpage') {
+        ctx.fillStyle = 'rgba(126,110,92,0.07)';
+        ctx.fillRect(0, 0, page.w, page.h);
+      }
     }
     drawTemplate(ctx, page, { x: 0, y: 0, w: page.w, h: page.h, page: page });
     if (IB.shapes) IB.shapes.drawPageFlat(ctx, page);

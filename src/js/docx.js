@@ -162,6 +162,7 @@ window.IB = window.IB || {};
           lines.forEach(function (line) { bodyParts.push(textPara(line || ' ', t)); });
         });
       } else {
+        await IB.pdf.ensurePage(page, opts.scale || 1.7);
         const cv = IB.render.renderPageCanvas(idx, opts.scale || 1.7);
         const bytes = dataUrlToBytes(cv.toDataURL('image/jpeg', 0.9));
         const name = 'page' + (i + 1) + '.jpg';

@@ -170,6 +170,7 @@ window.IB = window.IB || {};
 
     for (let i = 0; i < indices.length; i++) {
       const idx = indices[i];
+      await IB.pdf.ensurePage(IB.doc.doc.pages[idx], scale);
       const cv = IB.render.renderPageCanvas(idx, scale);
       const png = dataUrlToBytes(cv.toDataURL('image/png'));
       slides.push({ n: i + 1, png: png });

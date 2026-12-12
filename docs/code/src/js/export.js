@@ -13,7 +13,7 @@ window.IB = window.IB || {};
   /* 文档像素 → PDF 点（pt）。
      普通页按 150dpi 设计（1240px ≈ A4 595pt），PDF 底图页是 pt × 1.6。 */
   X.pagePoints = function (page, w, paperScale) {
-    const isPdf = page.bg && page.bg.type === 'pdf';
+    const isPdf = page.bg && (page.bg.type === 'pdf' || page.bg.type === 'pdfpage');
     const k = (isPdf ? 1 / 1.6 : 72 / 150) * (paperScale || 1);
     const pw = w == null ? page.w : w;
     return { w: Math.round(pw * k * 100) / 100, h: Math.round(page.h * k * 100) / 100 };
@@ -136,6 +136,9 @@ window.IB = window.IB || {};
     opts = opts || {};
     const out = [];
     for (let i = 0; i < segs.length; i++) {
+      /* PDF 页的位图是按需渲染的，同步画之前必须先把它渲染出来，
+         否则导出的那一页只有一片淡淡的灰（等于白页）。 */
+      await IB.pdf.ensurePage(IB.doc.doc.pages[segs[i].idx], opts.scale || 2);
       out.push(segJpeg(segs[i], opts.scale || 2, opts.quality));
       if (onStep) onStep(i + 1, segs.length);
       await new Promise(function (r) { setTimeout(r, 0); });
@@ -157,6 +160,7 @@ window.IB = window.IB || {};
     opts = opts || {};
     const out = [];
     for (let i = 0; i < indices.length; i++) {
+      await IB.pdf.ensurePage(IB.doc.doc.pages[indices[i]], opts.scale || 2);
       out.push(pageJpeg(indices[i], opts.scale || 2, opts.quality));
       if (onStep) onStep(i + 1, indices.length);
       await new Promise(function (r) { setTimeout(r, 0); });
@@ -209,6 +213,9 @@ window.IB = window.IB || {};
       const page = doc.pages[seg.idx];
       const pt = X.pagePoints(page, seg.w, opts.paperScale || 1);
       const jpg = (jpegs && jpegs.length === n && jpegs[i]) || segJpeg(seg, opts.scale || 2, opts.quality);
+      /* jpg.bytes 是原始 JPEG 字节（走 canvas.toBlob 拿到的）。
+         以前每条都要一条等长的 base64 字符串躺在数组里，600 页课本光字符串
+         就多占三四百 MB；能直接拿字节就别再绕一趟 base64。 */
       const imgNum = 3 + i * 3 + 2;
       const contNum = 3 + i * 3 + 1;
       const pageNum = 3 + i * 3;
@@ -225,7 +232,7 @@ window.IB = window.IB || {};
       push('<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
 
       // Image（DCTDecode = 直接塞 JPEG）
-      const bytes = IB.storage.b64ToBytes(jpg.b64);
+      const bytes = jpg.bytes || IB.storage.b64ToBytes(jpg.b64);
       beginObj(imgNum);
       push('<< /Type /XObject /Subtype /Image /Width ' + jpg.w + ' /Height ' + jpg.h +
         ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + bytes.length + ' >>\nstream\n');

@@ -487,12 +487,69 @@
   }
 
   /* 纸下面的缩略图区：这一页有几张图就排几格，点 × 删掉 */
+  /* ---------- 笔记模式里的 PDF 页预览 ----------
+     桌面端导入的 PDF 在文档里只存「原始 PDF + 页号」，分页模式下挂在 page.bg，
+     画布模式下挂在图片 shape 的 sh.pdf/sh.n。笔记模式是 DOM 打字界面，
+     原本完全看不到这些内容——打开就是白纸。这里按需渲染当前页贴上去。
+     渲染走 IB.pdf.renderNow（同一套 LRU 缓存），再缩成 JPEG 数据 URL 缓存几张，
+     翻页来回不会反复光栅化。 */
+  const PDFPREV = { key: '', url: '', seq: 0 };
+  function curPdfRef() {
+    const doc = IB.doc.doc;
+    if (!doc) return null;
+    const page = doc.pages[IB.doc.pageIndex];
+    if (!page) return null;
+    const bg = page.bg;
+    if (bg && bg.type === 'pdfpage' && bg.pdf) return { pdf: bg.pdf, n: bg.n || 0 };
+    /* 画布模式：一页画布上可能贴了整本 PDF，取最靠上的那一张做代表 */
+    let best = null;
+    (page.shapes || []).forEach(function (sh) {
+      if (!sh || !sh.pdf) return;
+      if (!best || (sh.y || 0) < (best.y || 0)) best = sh;
+    });
+    return best ? { pdf: best.pdf, n: best.n || 0 } : null;
+  }
+
+  function paintNotePdf() {
+    const box = $('#notePdf'), img = $('#notePdfImg');
+    if (!box || !img) return;
+    if (M.mode !== 'note') { box.hidden = true; return; }
+    const ref = curPdfRef();
+    if (!ref || !IB.pdf) { box.hidden = true; return; }
+    const paperEl = $('#notePaper');
+    box.hidden = false;
+    if (paperEl) paperEl.classList.add('has-pdf');
+    const key = ref.pdf + ':' + ref.n;
+    if (PDFPREV.key === key && PDFPREV.url) { img.src = PDFPREV.url; return; }
+    /* 换页了：先上骨架，别让纸突然抽高又抽低 */
+    PDFPREV.key = key;
+    PDFPREV.url = '';
+    img.removeAttribute('src');
+    img.classList.add('np-skel');
+    const seq = ++PDFPREV.seq;
+    IB.pdf.renderNow(ref.pdf, ref.n, 1200).then(function (cv) {
+      if (seq !== PDFPREV.seq) return;
+      const url = cv.toDataURL('image/jpeg', 0.84);
+      PDFPREV.url = url;
+      img.src = url;
+      img.classList.remove('np-skel');
+      growEditor();
+    }).catch(function () {
+      if (seq !== PDFPREV.seq) return;
+      img.classList.remove('np-skel');
+      box.hidden = true;
+      if (paperEl) paperEl.classList.remove('has-pdf');
+    });
+  }
+  M.paintNotePdf = paintNotePdf;
+
   function paintNoteImgs() {
     const box = $('#noteImgs');
     if (!box) return;
     if (M.mode !== 'note') {
       box.hidden = true;
       const vb0 = $('#noteVids'); if (vb0) vb0.hidden = true;
+      const pb0 = $('#notePdf'); if (pb0) pb0.hidden = true;
       return;
     }
     /* 视频缩略图和图片缩略图是同一块区域里的两行，一起刷才不会一前一后 */
@@ -535,6 +592,39 @@
     });
   }
   M.paintNoteImgs = paintNoteImgs;
+
+  /* 读一个 PDF 文件 → 建页 → 落到文档里。
+     进度用 toolbar 上的「已保存」位顺手报，不额外开进度条。 */
+  function importPdfFile(file) {
+    if (!IB.pdf) { M.toast('这个包没带上 PDF 组件'); return Promise.resolve(); }
+    const st = $('#noteState');
+    function say(t) { if (st) st.textContent = t; }
+    return file.arrayBuffer().then(function (buf) {
+      const bytes = new Uint8Array(buf);
+      say('读取 PDF…');
+      return IB.pdf.open(bytes, function (done, total) { say('读取 ' + done + '/' + total + ' 页'); },
+        { name: file.name || '文档.pdf', b64: '' });
+    }).then(function (pages) {
+      if (!pages || !pages.length) throw new Error('empty');
+      IB.pdf.attach(pages.pack);
+      const n0 = IB.doc.doc.pages.length;
+      /* 当前页是空白页就替换掉，别让新笔记一开头多一张空纸 */
+      const cur = IB.doc.doc.pages[IB.doc.pageIndex];
+      const blank = cur && !(cur.shapes || []).length && !(cur.text && String(cur.text.text || '').trim()) &&
+        !(cur.bg && cur.bg.type === 'pdfpage');
+      IB.pdf.applyToDoc(pages, blank ? 'replace' : 'append');
+      M.toast('已导入 ' + pages.length + ' 页');
+      say('已保存');
+      /* applyToDoc 里已经 touch + saveNow + 记了一条撤销，这里只负责把界面刷对 */
+      if (M.mode === 'note') { IB.doc.pageIndex = Math.min(IB.doc.pageIndex, IB.doc.doc.pages.length - 1); loadNote(); }
+      else { try { IB.render.layout(); IB.render.fitPage(IB.doc.pageIndex); IB.render.invalidate(); } catch (_) { } }
+      return null;
+    }).catch(function (e) {
+      say('已保存');
+      M.toast('这个 PDF 读不了：' + ((e && e.message) || '格式不支持'), 2600);
+    });
+  }
+  M.importPdfFile = importPdfFile;
 
   function pickImages() {
     const vb = $('#btnVideoPick');
@@ -661,6 +751,7 @@
     growEditor();
     paintNoteChrome();
     paintNoteImgs();
+    paintNotePdf();
   }
   M.loadNote = loadNote;
   M.flushNote = flushNote;
@@ -779,6 +870,21 @@
       const b = $(sel);
       if (b) b.addEventListener('click', function () { closeSheets(); pickImages(); });
     });
+    /* ---------- 导入 PDF（手机端） ----------
+       桌面端早就能导入，手机端只能「看同步过来的」，明显断层。
+       这里走同一个 IB.pdf.open：整本只留原始字节，翻到哪页才渲染哪页，
+       所以 600 页的课本也不会把手机撑爆。 */
+    const bp = $('#btnPdfPick');
+    const pin = $('#pdfPick');
+    if (bp && pin) {
+      bp.addEventListener('click', function () { closeSheets(); pin.value = ''; pin.click(); });
+      pin.addEventListener('change', function () {
+        const f = pin.files && pin.files[0];
+        if (!f) return;
+        importPdfFile(f).then(function () { pin.value = ''; }, function () { pin.value = ''; });
+      });
+    }
+
     const inp = $('#imgPick');
     if (inp) {
       inp.addEventListener('change', function () {
@@ -1029,7 +1135,12 @@
     IB.tools.refreshPageY();
 
     // 3. 事件
-    IB.doc.on('change', function () { IB.doc.scheduleSave(1200); paintChrome(); });
+    IB.doc.on('change', function () {
+      IB.doc.scheduleSave(1200); paintChrome();
+      /* 文档结构变了（导入 PDF、套索、翻页…）预览要跟着换；
+         paintNotePdf 内部按 pdfId+页号 短路，打字触发也不会重复光栅化 */
+      if (M.mode === 'note') paintNotePdf();
+    });
     IB.doc.on('saved', function () {
       try { localStorage.setItem('inkboard.lastId', IB.doc.doc.id); } catch (_) { }
       paintChrome();
@@ -1305,6 +1416,13 @@
 
     // 7.5 笔记模式的按钮
     $('#btnToInk').addEventListener('click', function () { flushNote(); setMode('ink'); });
+    const npGo = $('#notePdfGo');
+    if (npGo) npGo.addEventListener('click', function () {
+      /* 预览图点一下就进画布，直接落在当前这一页，不用自己翻 */
+      flushNote();
+      setMode('ink');
+      try { IB.render.layout(); IB.render.fitPage(IB.doc.pageIndex); IB.render.invalidate(); } catch (_) { }
+    });
     $('#btnToNote').addEventListener('click', function () { setMode('note'); });
     $('#btnFontDown').addEventListener('click', function () { setNoteFs(M.noteFs - 1); });
     $('#btnFontUp').addEventListener('click', function () { setNoteFs(M.noteFs + 1); });

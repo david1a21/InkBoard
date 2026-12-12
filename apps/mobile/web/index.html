@@ -35,6 +35,10 @@
   <section class="noteview" id="noteView">
     <div class="note-scroll" id="noteScroll">
       <div class="paper" id="notePaper">
+        <div class="note-pdf" id="notePdf" hidden>
+          <img id="notePdfImg" alt="PDF 页面预览">
+          <button type="button" class="np-go" id="notePdfGo">到画布上批注 →</button>
+        </div>
         <textarea id="noteInput" rows="1" spellcheck="false" autocapitalize="sentences"
           autocorrect="off" placeholder="点这里开始写…"></textarea>
         <div class="note-imgs" id="noteImgs" hidden></div>
@@ -136,6 +140,13 @@
         <button class="ghost" id="btnImgPick">插入图片</button>
       </div>
       <div class="note">从相册或文件里选，先压到 1500 像素以内再放进来；这一页在电脑上打开时，图也在。</div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">PDF</div>
+      <div class="btnrow">
+        <button class="ghost" id="btnPdfPick">导入 PDF</button>
+      </div>
+      <div class="note">整本只存原始文件，翻到哪页才渲染哪页；笔记模式先看这一页的预览，点「到画布上批注」就能在手写层圈画。</div>
     </div>
     <div class="sec">
       <div class="sec-t">视频</div>
@@ -242,11 +253,13 @@
 
   <div class="toast" id="toast"></div>
 
+  <script src="vendor/pdfjs/pdf.min.js"></script>
   <script src="js/util.js"></script>
   <script src="js/ink.js"></script>
   <script src="js/text.js"></script>
   <script src="js/media.js"></script>
   <script src="js/shapes.js"></script>
+  <script src="js/pdf.js"></script>
   <script src="js/render.js"></script>
   <script src="js/doc.js"></script>
   <script src="js/storage.js"></script>
@@ -259,5 +272,6 @@
   <script src="js/mupdate.js"></script>
   <script src="js/mapp.js"></script>
   <input type="file" id="imgPick" accept="image/*" multiple hidden />
+  <input type="file" id="pdfPick" accept="application/pdf,.pdf" hidden />
 </body>
 </html>

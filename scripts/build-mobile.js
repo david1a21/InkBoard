@@ -12,7 +12,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const CORE = ['util.js', 'ink.js', 'text.js', 'media.js', 'shapes.js', 'render.js', 'doc.js', 'storage.js', 'study.js', 'hwr.js'];
+/* pdf.js：手机端也要看得了「桌面导入的 PDF 页」。
+   页面里只存 PDF 引用，翻到才渲染——同一套实现桌面/手机共用。 */
+const CORE = ['util.js', 'ink.js', 'text.js', 'media.js', 'shapes.js', 'pdf.js', 'render.js', 'doc.js', 'storage.js', 'study.js', 'hwr.js'];
 const SRC = path.join(ROOT, 'src', 'js');
 const WEB = path.join(ROOT, 'apps', 'mobile', 'web');
 const OUT = path.join(ROOT, 'apps', 'mobile', 'www');
@@ -48,6 +50,10 @@ for (const extra of ['hwr-seed.js', 'en-dict.js']) {
   if (fs.existsSync(f)) fs.copyFileSync(f, path.join(OUT, 'js', extra));
 }
 copyDir(path.join(WEB, 'css'), path.join(OUT, 'css'));
+/* pdf.js 本体 + worker：手机端要按需栅格化 PDF 页，缺了它笔记里的 PDF 就是白页 */
+if (fs.existsSync(path.join(ROOT, 'vendor', 'pdfjs'))) {
+  copyDir(path.join(ROOT, 'vendor', 'pdfjs'), path.join(OUT, 'vendor', 'pdfjs'));
+}
 fs.copyFileSync(path.join(WEB, 'index.html'), path.join(OUT, 'index.html'));
 
 // Capacitor 需要一个 index.html + 静态资源；顺手把图标/清单也放进去

@@ -273,7 +273,7 @@ window.IB = window.IB || {};
       return out;
     });
     const out2 = {
-      v: 19,
+      v: 20,
       app: 'InkBoard',
       id: d.id,
       title: d.title,
@@ -286,10 +286,25 @@ window.IB = window.IB || {};
     };
     if (d.study && d.study.decks && d.study.decks.length) out2.study = JSON.parse(JSON.stringify(d.study));
     if (d.outline && d.outline.length) out2.outline = d.outline;
+    /* 导入的 PDF 原件（base64）只在这里存一份：
+       页面里记的是「哪份 PDF 第几页」，600 页的文档因此只有几百 KB。 */
+    if (d.pdfs) {
+      const ids = Object.keys(d.pdfs);
+      if (ids.length) {
+        out2.pdfs = {};
+        ids.forEach(function (k) {
+          const r = d.pdfs[k];
+          out2.pdfs[k] = { name: r.name, data: r.data, pages: r.pages };
+        });
+      }
+    }
     return out2;
   };
 
   D.hydrate = function (data) {
+    /* 换笔记：上一份的 PDF 位图缓存和 pdf.js 实例全部丢掉，
+       不然翻了几十页之后再换一本，内存里还压着上一本的几十兆位图。 */
+    try { if (IB.pdf && IB.pdf.reset) IB.pdf.reset(); } catch (_) { }
     const d = {
       v: data.v || 1,
       id: data.id || U.uid('doc'),
@@ -304,6 +319,7 @@ window.IB = window.IB || {};
       /* 学习卡（自己做的背诵卡组）与 PDF 目录，都跟着这份笔记走，
          换设备/云同步时一起带走 */
       study: (data.study && data.study.decks) ? data.study : { decks: [] },
+      pdfs: (data.pdfs && Object.keys(data.pdfs).length) ? data.pdfs : null,
       outline: Array.isArray(data.outline) ? data.outline : null,
       settings: Object.assign({}, DEFAULT_SETTINGS, data.settings || {})
     };
@@ -327,6 +343,7 @@ window.IB = window.IB || {};
     if (d.v < 17) { d.v = 17; }
     if (d.v < 18) { d.v = 18; }
     if (d.v < 19) { d.v = 19; }   // 19：加了学习卡 / PDF 目录
+    if (d.v < 20) { d.v = 20; }   // 20：PDF 改成「存原件 + 按需渲染」
     if (!d.layers.length) d.layers = defaultLayers();
     d.pages = (data.pages || []).map(function (p) {
       const page = {

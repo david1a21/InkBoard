@@ -232,6 +232,11 @@ window.IB = window.IB || {};
      低清副本长边 1200，缩放到屏幕上根本看不出差别，松手后画回原图。 */
   const lowCache = new Map();
   function primeLow(sh) {
+    if (sh && sh.pdf) {
+      /* PDF 页拖动时用 480 档顶一帧，比等高清渲染快得多 */
+      if (IB.pdf && IB.pdf.prefetch) IB.pdf.prefetch(sh.pdf, sh.n, 480);
+      return;
+    }
     const src = sh && sh.src;
     if (!src || lowCache.has(src)) return;
     const img = IB.render.getImage(src, function () { primeLow(sh); });
@@ -248,8 +253,42 @@ window.IB = window.IB || {};
   }
   S.primeLow = primeLow;
 
+  /* 按 crop 把源图画到框里（PDF 页、长截图裁白边都靠这一条路径） */
+  function paintImg(ctx, img, b, cr) {
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return;
+    if (cr && cr.w > 0.001 && cr.h > 0.001 && (cr.x > 0.001 || cr.y > 0.001 || cr.w < 0.999 || cr.h < 0.999)) {
+      const sx = Math.max(0, Math.min(1, cr.x)) * iw;
+      const sy = Math.max(0, Math.min(1, cr.y)) * ih;
+      const sw = Math.max(1, Math.min(iw - sx, cr.w * iw));
+      const sh2 = Math.max(1, Math.min(ih - sy, cr.h * ih));
+      ctx.drawImage(img, sx, sy, sw, sh2, b.x, b.y, b.w, b.h);
+      return;
+    }
+    ctx.drawImage(img, b.x, b.y, b.w, b.h);
+  }
+
+  /* PDF 页对象：位图不在文档里，只记「哪份 PDF 第几页」，翻到才渲染。
+     渲染没完成时先铺一层极淡的灰块，等 IB.pdf 通知后整屏补画。 */
+  function drawPdfPageShape(ctx, sh, b) {
+    const s = (IB.render.view && IB.render.view.scale) || 1;
+    const dpr = (IB.render.dpr) || 1;
+    let src = null;
+    if (sh._low && IB.pdf.peek) src = IB.pdf.peek(sh.pdf, sh.n);
+    if (!src) src = IB.pdf.get(sh.pdf, sh.n, Math.max(1, b.w) * s * dpr);
+    if (src) {
+      try { paintImg(ctx, src, b, sh.crop); } catch (_) { }
+      return;
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(126,110,92,0.07)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.restore();
+  }
+
   function drawImageShape(ctx, sh) {
     const b = S.box(sh);
+    if (sh.pdf) { drawPdfPageShape(ctx, sh, b); return; }
     if (!sh.src) {
       ctx.save();
       ctx.fillStyle = 'rgba(120,100,80,0.08)';
@@ -683,10 +722,20 @@ window.IB = window.IB || {};
     return !!((page.shapes && page.shapes.length) || (page.minds && page.minds.length));
   };
 
-  /* rect: 该页在文档里的屏幕矩形（含 x/y 原点） */
-  S.drawPage = function (ctx, rect) {
+  /* rect: 该页在文档里的屏幕矩形（含 x/y 原点）
+     viewRect: 屏幕对应的文档可见矩形（可选）。有它就只画看得见的东西：
+       一页里铺了 600 个 PDF 页对象时，每帧真去 drawImage 600 次就废了。 */
+  S.drawPage = function (ctx, rect, viewRect) {
     const page = rect.page;
     if (!S.hasContent(page)) return;
+    /* 整页都在视野外，一个像素都不用画。
+       无限画布例外：它的 rect 只是「当前这张纸」的尺寸，内容可以往四个方向铺出去，
+       按纸框裁剪会把纸外的 PDF 页、贴纸、参考图全裁掉（一屏白）。 */
+    if (viewRect && !rect.canvas &&
+      !IB.util.bboxIntersects(viewRect, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })) {
+      return;
+    }
+    const vr = viewRect ? { x: viewRect.x - rect.x, y: viewRect.y - rect.y, w: viewRect.w, h: viewRect.h } : null;
     ctx.save();
     /* 无限画布没有页边界：画布之外不许画的东西，在这儿全都放行 */
     if (!rect.canvas) {
@@ -696,16 +745,30 @@ window.IB = window.IB || {};
     }
     ctx.translate(rect.x, rect.y);
     const minds = page.minds || [];
-    for (let i = 0; i < minds.length; i++) drawMind(ctx, minds[i]);
+    for (let i = 0; i < minds.length; i++) {
+      if (vr && !S.filterHit(vr, minds[i])) continue;
+      drawMind(ctx, minds[i]);
+    }
     const shapes = page.shapes || [];
-    for (let i = 0; i < shapes.length; i++) S.drawShape(ctx, shapes[i]);
+    for (let i = 0; i < shapes.length; i++) {
+      if (vr && !S.filterHit(vr, shapes[i])) continue;
+      S.drawShape(ctx, shapes[i]);
+    }
     ctx.restore();
-    if (!rect.canvas) drawOverflow(ctx, rect);
+    if (!rect.canvas) drawOverflow(ctx, rect, vr);
+  };
+
+  /* 视口裁剪的判定：图形包围盒（留一点余量给粗描边和阴影）是否碰到可见矩形 */
+  S.filterHit = function (vr, sh) {
+    const b = S.box(sh);
+    if (!b || !b.w && !b.h) return true;
+    const pad = Math.max(24, (sh.width || 2) * 3);
+    return IB.util.bboxIntersects(vr, { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 });
   };
 
   /* 纸外的部分：贴在纸上时会被页矩形裁掉，这里用「反向裁剪」把落在页外的
      那一半补画一遍。图片可以随手拖到纸外当参考、当便签，不再一刀切掉。 */
-  function drawOverflow(ctx, rect) {
+  function drawOverflow(ctx, rect, vr) {
     const shapes = rect.page.shapes || [];
     if (!shapes.length) return;
     const out = [];
@@ -713,6 +776,7 @@ window.IB = window.IB || {};
     for (let i = 0; i < shapes.length; i++) {
       const b = S.box(shapes[i]);
       if (b.x >= 0 && b.y >= 0 && b.x + b.w <= rect.w && b.y + b.h <= rect.h) continue;
+      if (vr && !S.filterHit(vr, shapes[i])) continue;
       out.push(shapes[i]);
       x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
       x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
@@ -897,6 +961,23 @@ window.IB = window.IB || {};
     return sh;
   };
 
+  /* 往页里放「PDF 的一页」：不复制位图，只记 PDF id + 页号 */
+  S.addPdfPage = function (pageIdx, cx, cy, pdfId, n, w, h) {
+    const page = pageOf(pageIdx);
+    if (!page) return null;
+    if (!page.shapes) page.shapes = [];
+    const before = snapOf(page);
+    const sh = S.createShape('image', cx, cy, { src: '', w: w, h: h });
+    sh.pdf = pdfId;
+    sh.n = n;
+    page.shapes.push(sh);
+    S.commitChange(pageIdx, before, '插入 PDF 页');
+    IB.doc.touch();
+    IB.doc.scheduleSave();
+    IB.render.invalidate();
+    return sh;
+  };
+
   /* 往页里放一段视频（文件已经在 IB.media 里存好了，这里只拿它的钥匙和海报） */
   S.addVideo = function (pageIdx, cx, cy, opts) {
     const page = pageOf(pageIdx);
@@ -953,7 +1034,12 @@ window.IB = window.IB || {};
   S.editShapeAt = editShapeAt;
 
   S.setImageSrc = function (pageIdx, sh, src) {
-    return editShapeAt(pageIdx, sh, '换图', function () { sh.src = src; });
+    return editShapeAt(pageIdx, sh, '换图', function () {
+      /* 被换成一张普通图片了：把「PDF 页」的引用摘掉，否则下一次序列化
+         还是会按 pdf 页存，换成的那张图就丢了 */
+      sh.pdf = null; sh.n = null;
+      sh.src = src;
+    });
   };
   /* 铺满纸宽：截图贴上来最常用的一件事。
      视频同样适用——一段竖拍的手机视频默认只占半屏，铺开看要方便得多。 */
@@ -974,7 +1060,11 @@ window.IB = window.IB || {};
     return editShapeAt(pageIdx, sh, isVid ? '视频原始大小' : '图片原始大小', function (page, o) {
       let nw, nh;
       if (isVid && o.vw && o.vh) { nw = o.vw; nh = o.vh; }
-      else {
+      else if (o.pdf) {
+        const rec = (IB.doc.doc.pdfs || {})[o.pdf];
+        const pi = rec && rec.pages && rec.pages[o.n];
+        nw = (pi && pi.w) || o.w; nh = (pi && pi.h) || o.h;
+      } else {
         const img = IB.render.getImage(o.src);
         nw = (img && img.naturalWidth) || o.w; nh = (img && img.naturalHeight) || o.h;
       }
@@ -1704,6 +1794,9 @@ window.IB = window.IB || {};
     if (sh.kind === 'image') {
       if (sh.src) imgStore.set(sh.id, sh.src);
       o.img = sh.id;
+      /* PDF 页：只记「哪份 PDF 的第几页」，原文件在 doc.pdfs 里存一份，
+         600 页的文档因此从 740MB 掉到跟原 PDF 一个量级。 */
+      if (sh.pdf) { o.pdf = sh.pdf; o.pn = sh.n || 0; }
       if (sh.crop) {
         o.cr = [
           Math.round(sh.crop.x * 1e4) / 1e4, Math.round(sh.crop.y * 1e4) / 1e4,
@@ -1729,7 +1822,7 @@ window.IB = window.IB || {};
   /* 存档用：图片数据真写进去，不然重开就只剩个灰框 */
   S.cleanShapeForSave = function (sh) {
     const o = S.cleanShape(sh);
-    if (sh.kind === 'image') o.src = sh.src || '';
+    if (sh.kind === 'image' && !sh.pdf) o.src = sh.src || '';
     if (sh.kind === 'video') o.poster = sh.poster || '';
     return o;
   };
@@ -1741,8 +1834,12 @@ window.IB = window.IB || {};
       text: o.t || '', size: o.sz || 28, color: o.c || '#2B2A26', dash: o.d || 0
     };
     if (sh.kind === 'image') {
-      sh.src = o.src || imgStore.get(o.img || sh.id) || '';
-      if (sh.src) imgStore.set(sh.id, sh.src);
+      if (o.pdf) {
+        sh.pdf = o.pdf; sh.n = o.pn || 0; sh.src = '';
+      } else {
+        sh.src = o.src || imgStore.get(o.img || sh.id) || '';
+        if (sh.src) imgStore.set(sh.id, sh.src);
+      }
       if (o.cr && o.cr.length === 4) sh.crop = { x: o.cr[0], y: o.cr[1], w: o.cr[2], h: o.cr[3] };
     }
     if (sh.kind === 'video') {

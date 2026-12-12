@@ -87,7 +87,7 @@ window.IB = window.IB || {};
     const bytes = IB.storage.b64ToBytes(pages.pdfB64);
     const imgs = await IB.pdf.open(bytes, function (i, n) {
       if (opts.onProgress) opts.onProgress(i, n);
-    });
+    }, { name: pages.name, b64: pages.pdfB64 });
     const meta = {
       name: pages.name,
       srcPath: pages.srcPath,
@@ -161,7 +161,7 @@ window.IB = window.IB || {};
     const out = await O.convert({ name: m.name, b64: b64 }, opts.onStage);
     if (!out.ok) throw new Error(out.error || 'convert-failed');
     if (opts.onStage) opts.onStage('换回原来的位置');
-    const imgs = await IB.pdf.open(IB.storage.b64ToBytes(out.pdfB64), null);
+    const imgs = await IB.pdf.open(IB.storage.b64ToBytes(out.pdfB64), null, { name: m.name, b64: out.pdfB64 });
     const applied = O.applyReflow(imgs);
     if (!applied) throw new Error('no-anchor');
     O.remember(Object.assign({}, m, { pages: imgs.length, at: Date.now() }));
@@ -193,7 +193,7 @@ window.IB = window.IB || {};
         const b = IB.shapes.box(s);
         const cx = b.x + b.w / 2;
         const ratio = (pages[i].h || 1) / (pages[i].w || 1);
-        s.src = pages[i].src;
+        s.pdf = pages[i].pdfId; s.n = pages[i].n; s.src = '';
         s.w = Math.round(b.w);
         s.h = Math.round(b.w * ratio);
         s.x = Math.round(cx - s.w / 2);
@@ -211,8 +211,8 @@ window.IB = window.IB || {};
     /* 分页：从前往后，把之前导入的 PDF 页底图换掉，笔迹在图层上不受影响 */
     let i = 0;
     doc.pages.forEach(function (p) {
-      if (p.bg && p.bg.type === 'pdf' && i < pages.length) {
-        p.bg = { src: pages[i].src, type: 'pdf' };
+      if (p.bg && (p.bg.type === 'pdf' || p.bg.type === 'pdfpage') && i < pages.length) {
+        p.bg = IB.pdf.bgOf(pages[i]);
         p.w = pages[i].w; p.h = pages[i].h;
         i++;
       }

@@ -1387,6 +1387,11 @@ body.writing .icon-btn { transition: none !important; }
   font-size: 10.5px; color: #A79B88; font-variant-numeric: tabular-nums;
 }
 .prog-note { color: #7E7365; }
+/* 长流水线（整本导出、600 页导入）必须能中途喊停，
+   否则用户只能杀进程，连已经渲染好的东西也一起丢了 */
+.prog-acts { margin-top: 12px; display: flex; justify-content: flex-end; }
+.prog-acts[hidden] { display: none; }
+.prog-acts .ghost-btn { height: 28px; padding: 0 14px; font-size: 12px; }
 
 /* ---- 查找 / 书签（v1.7） ---- */
 .find-box { margin: 0 0 8px; }

@@ -1625,27 +1625,45 @@ window.IB = window.IB || {};
      导入导出都是长流水线（一页页渲染、一页页压图），中间必须反复把主线程让出来，
      否则浏览器根本没机会重画进度条 —— 用户看到的就是「卡住几十秒然后突然完成」。
      用法：const p = UI.progress('导出 PDF'); p.set(i/n, '渲染第 i 页'); … p.close(); */
-  UI.progress = function (title, note) {
+  UI.progress = function (title, note, opts) {
     const mask = $('#progMask');
-    if (!mask) return { set: function () { }, step: function () { }, close: function () { } };
+    if (!mask) return { set: function () { }, step: function () { }, close: function () { }, cancelled: false };
+    opts = opts || {};
     const tEl = $('#progTitle'), stepEl = $('#progStep'), fillEl = $('#progFill'), pctEl = $('#progPct'), noteEl = $('#progNote');
+    const actsEl = $('#progActs'), cancelEl = $('#progCancel');
     tEl.textContent = title || '正在处理';
     noteEl.textContent = note || '';
     stepEl.textContent = '准备中…';
     fillEl.style.width = '0%';
     pctEl.textContent = '0%';
     mask.classList.add('show');
+    /* 取消：只置标志位，具体什么时候停由调用方在每页边界上决定——
+       中途硬切会把正在渲染的那一页留在半成品状态 */
+    const api = { cancelled: false };
+    if (actsEl) actsEl.hidden = !opts.cancelable;
+    if (opts.cancelable && cancelEl) {
+      cancelEl.disabled = false;
+      cancelEl.textContent = opts.cancelText || '取消';
+      cancelEl.onclick = function () {
+        api.cancelled = true;
+        cancelEl.disabled = true;
+        cancelEl.textContent = '正在停止…';
+        stepEl.textContent = '正在停止…';
+      };
+    }
     let last = -1;
-    const api = {
-      set: function (f, label) {
-        const v = Math.max(0, Math.min(1, f || 0));
-        if (label) stepEl.textContent = label;
-        const p = Math.round(v * 100);
-        if (p !== last) { fillEl.style.width = p + '%'; pctEl.textContent = p + '%'; last = p; }
-      },
-      step: function (label) { stepEl.textContent = label; },
-      note: function (s) { noteEl.textContent = s; },
-      close: function () { mask.classList.remove('show'); }
+    api.set = function (f, label) {
+      const v = Math.max(0, Math.min(1, f || 0));
+      if (label) stepEl.textContent = label;
+      const p = Math.round(v * 100);
+      if (p !== last) { fillEl.style.width = p + '%'; pctEl.textContent = p + '%'; last = p; }
+    };
+    api.step = function (label) { stepEl.textContent = label; };
+    api.note = function (s) { noteEl.textContent = s; };
+    api.close = function () {
+      mask.classList.remove('show');
+      if (actsEl) actsEl.hidden = true;
+      if (cancelEl) cancelEl.onclick = null;
     };
     return api;
   };
@@ -1756,6 +1774,7 @@ window.IB = window.IB || {};
   }
 
   async function exportPng() {
+    await IB.pdf.ensurePage(IB.doc.doc.pages[IB.doc.pageIndex], 2);
     const dataUrl = IB.render.exportPagePNG(IB.doc.pageIndex, 2);
     const name = (IB.doc.doc.title || 'page') + '-' + (IB.doc.pageIndex + 1) + '.png';
     const res = await IB.storage.saveImage(dataUrl, name);
@@ -1771,9 +1790,11 @@ window.IB = window.IB || {};
     let pages;
     try {
       const bytes = IB.storage.b64ToBytes(res.data);
+      /* 现在导入只读「页尺寸 + 目录」，不再把每页烤成 JPEG：
+         600 页以前要一分半，现在一秒多就完；真正画的时候才渲染当前页。 */
       pages = await IB.pdf.open(bytes, function (i, n) {
-        prog.set(i / (n + 1), '正在渲染第 ' + i + ' / ' + n + ' 页');
-      });
+        prog.set(i / (n + 1), '正在读取第 ' + i + ' / ' + n + ' 页');
+      }, { name: res.name, b64: res.data });
       prog.set(1, '完成');
     } catch (e) {
       prog.close();
@@ -1803,13 +1824,14 @@ window.IB = window.IB || {};
       /* 「当图片放进当前页」：不走底图，而是变成可选中的图片对象，
          拖着走、右键「裁剪图片」都行——底图是纸的一部分，本来就没法挪。 */
       if (mode === 'object') {
+        if (pages.pack) IB.pdf.attach(pages.pack);
         IB.doc.history.group('导入 PDF', function () {
           const p0 = IB.doc.page();
           const W = Math.min(p0.w - 160, 900);
           let y = 90;
           pages.forEach(function (pg) {
             const h = Math.max(1, Math.round((pg.h || 1200) * W / (pg.w || 900)));
-            IB.shapes.addImage(IB.doc.pageIndex, 80 + W / 2, y + h / 2, pg.src, W, h);
+            IB.shapes.addPdfPage(IB.doc.pageIndex, 80 + W / 2, y + h / 2, pg.pdfId, pg.n, W, h);
             y += h + 40;
           });
         });
@@ -1818,7 +1840,7 @@ window.IB = window.IB || {};
         IB.render.fitPage(IB.doc.pageIndex);
         UI.refreshAll();
         IB.render.invalidate();
-        UI.toast('已放进 ' + pages.length + ' 张页面图：拖它换位置，右键「裁剪图片…」裁白边', 4600);
+        UI.toast('已放进 ' + pages.length + ' 张页面：拖它换位置，右键「裁剪图片…」裁白边', 4600);
         return;
       }
       const beforeCount = IB.doc.doc.pages.length;
@@ -1859,6 +1881,7 @@ window.IB = window.IB || {};
   UI.importPdfPagesToCanvas = function (pages, opts) {
     if (!pages || !pages.length) return false;
     opts = opts || {};
+    if (pages.pack) IB.pdf.attach(pages.pack);
     const pageIdx = IB.doc.pageIndex;
     const firstW = Math.min(pages[0].w || 900, 900);
     const gap = 56;
@@ -1868,7 +1891,7 @@ window.IB = window.IB || {};
       pages.forEach(function (pg) {
         const w = firstW;
         const h = Math.max(1, Math.round((pg.h || 1200) * w / (pg.w || 900)));
-        const sh = IB.shapes.addImage(pageIdx, 80 + w / 2, y + h / 2, pg.src, w, h);
+        const sh = IB.shapes.addPdfPage(pageIdx, 80 + w / 2, y + h / 2, pg.pdfId, pg.n, w, h);
         /* 打个标：Office 文档重新排版时靠它找到「这些是排进来的页」 */
         if (sh && opts.office) sh._office = true;
         y += h + gap;
@@ -2745,6 +2768,15 @@ window.IB = window.IB || {};
     const tw = thumbWidth();
     const key = thumbKeyOf(p, tw);
     if (card.dataset.tkey === key) return;
+    /* PDF 页的位图是按需渲染的：还没渲染就先排一个低清档，
+       并且绝不把「空白缩略图」写进缓存——否则它会被永久记住，
+       底图渲染好了缩略图也一直是白的。 */
+    if (p.bg && p.bg.type === 'pdfpage' && IB.pdf) {
+      if (!IB.pdf.peek(p.bg.pdf, p.bg.n)) {
+        IB.pdf.prefetch(p.bg.pdf, p.bg.n, Math.max(240, tw * 1.4));
+        return;
+      }
+    }
     if (thumbCache.size > 260) thumbCache.clear();
     const img = card.querySelector('img');
     const hit = thumbCache.get(key);
@@ -2756,6 +2788,17 @@ window.IB = window.IB || {};
   }
 
   /* 每帧最多花 8ms 画缩略图，滚动的时候不会一顿一顿 */
+  /* PDF 页渲染完成后回填页面条：一次渲染会触发很多页，合并成一次重绘 */
+  let stripRefreshTimer = 0;
+  function onPdfArrived() {
+    if (stripRefreshTimer) return;
+    stripRefreshTimer = setTimeout(function () {
+      stripRefreshTimer = 0;
+      try { if (UI.stripMode !== 'books') UI.renderPages(); } catch (_) { }
+    }, 160);
+  }
+  if (IB.pdf && IB.pdf.onArrive) IB.pdf.onArrive(onPdfArrived);
+
   function flushPaint() {
     const t0 = performance.now();
     while (paintQueue.length && performance.now() - t0 < 8) {
@@ -3184,14 +3227,29 @@ window.IB = window.IB || {};
     if (!opt) { UI.toast('已取消'); return; }
     const indices = doc.pages.map(function (_, i) { return i; });
     const segs = IB.exporter.planSegments(indices, { smart: isCanvas && opt.smart });
-    const prog = UI.progress('导出整本 PDF', segs.length + ' 页');
+    /* 600 页课本整本导出是个几十秒、几百 MB 的长活。
+       两个改动：档位从 2 降到 1.7（分辨率的平方关系，像素少 28%，A4 上仍是印刷级），
+       并且逐页转成 JPEG 字节就立刻放掉那张离屏画布，不再全部攒着走 base64。 */
+    const nPdfPages = segs.filter(function (sg) {
+      const pg = doc.pages[sg.idx];
+      return pg && pg.bg && pg.bg.type === 'pdfpage';
+    }).length;
+    const exScale = nPdfPages > 0 ? 1.7 : 2;
+    const exQ = nPdfPages > 0 ? 0.86 : 0.92;
+    /* 页数一多就是分钟级的长活，先把大概时间说清楚，比转到一半才发现强 */
+    const estMin = Math.max(1, Math.round(segs.length * 0.25 / 60));
+    const prog = UI.progress('导出整本 PDF',
+      segs.length + ' 页' + (segs.length > 120 ? ' · 约 ' + estMin + ' 分钟，可随时取消' : ''),
+      { cancelable: true });
     await UI.tick();
     let bytes;
     try {
       const jpegs = [];
       for (let i = 0; i < segs.length; i++) {
+        if (prog.cancelled) { prog.close(); UI.toast('已取消导出', 2400); return; }
         const seg = segs[i];
-        const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, 2, seg.y0 || 0, seg.h);
+        await IB.pdf.ensurePage(doc.pages[seg.idx], exScale);
+        const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, exScale, seg.y0 || 0, seg.h);
         if (opt.numbers) {
           /* 页码直接画进图里：PDF 结构里不用再嵌字体，任何阅读器都不会缺字 */
           const ctx = cv.getContext('2d');
@@ -3206,14 +3264,20 @@ window.IB = window.IB || {};
           ctx.fillText((i + 1) + ' / ' + segs.length, cv.width - fs * 1.2, cv.height - fs);
           ctx.restore();
         }
-        jpegs.push({ b64: String(cv.toDataURL('image/jpeg', 0.92)).split(',')[1] || '', w: cv.width, h: cv.height });
+        const blob = await new Promise(function (r) { cv.toBlob(r, 'image/jpeg', exQ); });
+        const buf = new Uint8Array(await blob.arrayBuffer());
+        const cw = cv.width, ch = cv.height;
+        cv.width = 0; cv.height = 0;          // 立刻还回这张大画布的内存
+        jpegs.push({ bytes: buf, w: cw, h: ch });
         prog.set((i + 1) / (segs.length + 0.4), '渲染第 ' + (i + 1) + ' / ' + segs.length + ' 页');
         await UI.tick();
       }
       prog.set(0.96, '拼装 PDF…');
       await UI.tick();
+      prog.set(0.96, '拼装 ' + segs.length + ' 页…');
+      await UI.tick();
       bytes = IB.exporter.buildPdfFromSegs(segs, {
-        scale: 2, quality: 0.92,
+        scale: exScale, quality: exQ,
         paperScale: opt.paper === 'a5' ? 0.7071 : 1
       }, jpegs);
     } catch (e) {
@@ -3277,6 +3341,7 @@ window.IB = window.IB || {};
     try {
       for (let i = 0; i < segs.length; i++) {
         const seg = segs[i];
+        await IB.pdf.ensurePage(doc.pages[seg.idx], 2);
         const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, 2, seg.y0 || 0, seg.h);
         const b64 = String(cv.toDataURL('image/png')).split(',')[1] || '';
         segNo[seg.idx] = (segNo[seg.idx] || 0) + 1;
@@ -3360,6 +3425,7 @@ window.IB = window.IB || {};
       try {
         for (let i = 0; i < segs.length; i++) {
           const seg = segs[i];
+          await IB.pdf.ensurePage(IB.doc.doc.pages[seg.idx], 2);
           const cv = IB.render.renderRegionCanvas(seg.idx, seg.x0, seg.w, 2, seg.y0 || 0, seg.h);
           const b64 = String(cv.toDataURL('image/png')).split(',')[1] || '';
           segNo[seg.idx] = (segNo[seg.idx] || 0) + 1;
