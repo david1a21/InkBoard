@@ -85,6 +85,7 @@
 
   T.setTool = function (name) {
     T.tool = name;
+    if (IB.pdftext) IB.pdftext.setActive(name === 'hand');
     T.emit && T.emit('tool', name);
     return name;
   };
@@ -282,6 +283,8 @@
     if (downs.size === 1) {
       try { stage.setPointerCapture(e.pointerId); } catch (_) { }
       if (T.tool === 'text') { T.emit && T.emit('textTap', { x: c.x, y: c.y }); return; }
+      /* 手（选字 / 链接）：这一层由 pdftext 接指针，不能落笔 */
+      if (T.tool === 'hand') return;
       /* 点哪听哪：点了就开始放，不落笔 */
       if (T.tool === 'play') {
         if (IB.audio) { const d = docPos(e); IB.audio.playAt(d.x, d.y); }

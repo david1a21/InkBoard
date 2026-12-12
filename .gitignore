@@ -30,3 +30,4 @@ apps/mobile/android/app/src/main/assets/capacitor.config.json
 apps/mobile/ios/App/App/public/
 apps/mobile/ios/App/App/capacitor.config.json
 apps/mobile/android/.idea/
+.wrangler/

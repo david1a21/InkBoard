@@ -284,6 +284,10 @@ window.IB = window.IB || {};
   /* 同步取位图：
      命中就返回 canvas；没命中返回 null 并把这一档排进渲染队列（回来后再重画）。
      会优先挑「够用的最小档」，也能用小档顶一帧（放大画，先别白屏）。 */
+  /* 文字层/链接要按 id 拿回同一个 pdf.js 实例：
+     几百页的 PDF 重新 getDocument 一次几百毫秒，翻页会明显发滞 */
+  P.docOf = function (pdfId) { const r = DOCS[pdfId]; return r ? r.pdf : null; };
+
   P.get = function (pdfId, n, wantW) {
     if (!pdfId || n == null) return null;
     const want = Math.max(120, Math.round(wantW || 800));

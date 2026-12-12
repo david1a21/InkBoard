@@ -1380,6 +1380,9 @@ window.IB = window.IB || {};
       holdLive = false; clearLiveLayer();   // 兜底：别让旧笔迹粘在 live 上
     }
     if (dirtyLive) R.renderLiveNow();
+    /* PDF 文字层：位置随时在变，但只在换页/换 PDF 时才重建 DOM。
+       放在这里是因为它是屏幕坐标，跟缩放平移同一拍，晚一帧就会看到文字高亮错位。 */
+    if (IB.pdftext && IB.pdftext.isActive()) IB.pdftext.sync();
     requestAnimationFrame(loop);
   }
 

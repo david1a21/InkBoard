@@ -14,7 +14,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 /* pdf.js：手机端也要看得了「桌面导入的 PDF 页」。
    页面里只存 PDF 引用，翻到才渲染——同一套实现桌面/手机共用。 */
-const CORE = ['util.js', 'ink.js', 'text.js', 'media.js', 'audio.js', 'shapes.js', 'pdf.js', 'render.js', 'doc.js', 'storage.js', 'study.js', 'hwr.js'];
+const CORE = ['util.js', 'ink.js', 'text.js', 'media.js', 'audio.js', 'shapes.js', 'pdf.js', 'pdftext.js', 'render.js', 'doc.js', 'storage.js', 'study.js', 'hwr.js'];
 const SRC = path.join(ROOT, 'src', 'js');
 const WEB = path.join(ROOT, 'apps', 'mobile', 'web');
 const OUT = path.join(ROOT, 'apps', 'mobile', 'www');

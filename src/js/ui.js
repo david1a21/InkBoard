@@ -1579,7 +1579,7 @@ window.IB = window.IB || {};
       { t: '拿起工具', rows: [
         ['画笔', 'B'], ['马克笔', 'M'], ['荧光笔', 'H'], ['橡皮', 'E'],
         ['套索', 'L'], ['平移画布', 'V'], ['文字', 'T'], ['胶带', 'G'],
-        ['图形', 'S'], ['思维导图', 'N'], ['点哪听哪（耳机）', 'P'], ['换下一支笔', 'X']
+        ['图形', 'S'], ['思维导图', 'N'], ['点哪听哪（耳机）', 'P'], ['手（选字 / 链接）', 'U'], ['换下一支笔', 'X']
       ] },
       { t: '书写与画布', rows: [
         ['笔变细 / 变粗', '[   ]'],
@@ -2391,11 +2391,8 @@ window.IB = window.IB || {};
     box.innerHTML = '';
     if (!q) return;
     const hits = UI.searchDoc(q);
-    if (!hits.length) {
-      box.innerHTML = '<p class="hint" style="padding:6px 2px">没找到包含「' + escapeHtml(q) + '」的文字。手写笔迹不会进搜索结果。</p>';
-      return;
-    }
-    hits.slice(0, 40).forEach(function (h) {
+    const none = !hits.length;
+    const draw = function (h) {
       const row = document.createElement('button');
       row.className = 'find-row';
       const label = h.title ? markHtml(h.title, q) : markHtml(h.lines[0] || '', q);
@@ -2406,6 +2403,54 @@ window.IB = window.IB || {};
         if (h.focus) setTimeout(function () { focusObj(h); }, 30);
       });
       box.appendChild(row);
+    };
+    hits.slice(0, 40).forEach(draw);
+
+    /* PDF 原文里的字：课本上找一个定义、一个单词，比翻缩略图快得多。
+       这一路是异步的（一页一页解文字层），所以结果边找边往下贴。 */
+    if (!IB.pdftext || !IB.pdftext.search) return;
+    const seq = (UI._findSeq = (UI._findSeq || 0) + 1);
+    const head = document.createElement('p');
+    head.className = 'hint';
+    head.style.cssText = 'padding:8px 2px 2px';
+    head.textContent = none ? '正在找…' : '正在 PDF 原文里找…';
+    box.appendChild(head);
+    let pending = [];
+    let timer = 0;
+    const flush = function () {
+      timer = 0;
+      if (seq !== UI._findSeq || !pending.length) return;
+      head.textContent = 'PDF 原文里的命中：';
+      pending.forEach(function (h) {
+        const row = document.createElement('button');
+        row.className = 'find-row';
+        row.innerHTML = '<b>' + (h.index + 1) + '</b><span><i class="find-kind">PDF</i>' +
+          markHtml(h.text.slice(0, 60), q) + '</span>';
+        row.addEventListener('click', function () {
+          if (IB.pdftext && IB.pdftext.flash) IB.pdftext.flash(h);
+        });
+        box.appendChild(row);
+      });
+      pending = [];
+    };
+    IB.pdftext.search(q, {
+      limit: 30,
+      maxPages: 400,
+      onHit: function (h) {
+        if (seq !== UI._findSeq) return;
+        pending.push(h);
+        if (!timer) timer = setTimeout(flush, 90);
+      }
+    }).then(function (all) {
+      if (seq !== UI._findSeq) return;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      flush();
+      if (!all.length) {
+        if (none) head.textContent = '没找到包含「' + q + '」的内容（PDF 原文也找过了）。手写笔迹不会进搜索结果。';
+        else if (head.parentNode) head.parentNode.removeChild(head);
+      }
+    }).catch(function () {
+      if (head.parentNode) head.parentNode.removeChild(head);
     });
   };
 
@@ -3981,6 +4026,7 @@ window.IB = window.IB || {};
       else if (k === 'h') { IB.tools.setTool('highlighter'); }
       else if (k === 'e') { IB.tools.setTool('eraser'); }
       else if (k === 'l') { IB.tools.setTool('lasso'); }
+      else if (k === 'u') { IB.tools.setTool('hand'); }
       else if (k === 'v') { IB.tools.setTool('pan'); }
       else if (k === 't') { IB.tools.setTool('text'); }
       else if (k === 'g') { IB.tools.setTool('tape'); }

@@ -216,6 +216,7 @@ window.IB = window.IB || {};
     if (INK_TOOLS[name] && IB.doc.doc) IB.doc.doc.settings.brush = name;
     if (name !== 'lasso') clearSelection();
     stage && (stage.style.cursor = baseCursor());
+    if (IB.pdftext) IB.pdftext.setActive(T.effectiveTool() === 'hand');
     IB.ui && IB.ui.syncToolUI && IB.ui.syncToolUI();
     IB.render.invalidateLive();
   };
@@ -274,6 +275,10 @@ window.IB = window.IB || {};
     if (side === 'pan' || e.button === 1 || spaceDown) {
       startPan(e); return;
     }
+
+    /* 手型：读 PDF 用的。纸面那一层由 pdftext 接了指针（选文字、点链接），
+       这里绝不能落笔，否则一笔就把选中的字盖掉了。 */
+    if (T.effectiveTool() === 'hand') return;
 
     /* 点哪听哪：笔尖（手指）点到哪一行，就从那句话开始播。
        这是 Xournal++ 里 TOOL_PLAY_OBJECT 的位置：命中半径 15 屏幕像素，
@@ -517,6 +522,7 @@ window.IB = window.IB || {};
     if (t === 'text') return 'text';
     if (t === 'shape' || t === 'mind') return 'crosshair';
     if (t === 'play') return 'pointer';
+    if (t === 'hand') return 'text';
     if (t === 'pencil') return PENCIL_CURSOR;
     return '';
   }

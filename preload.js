@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('inkboard', {
   restore: (file) => ipcRenderer.invoke('storage:restore', file),
   reveal: (id) => ipcRenderer.invoke('storage:reveal', id),
   exportFile: (payload) => ipcRenderer.invoke('file:export', payload),
+  /* 打开 PDF 里的外链（只放行 http/https/mailto） */
+  openLink: (url) => ipcRenderer.invoke('link:open', url),
   openFile: (opts) => ipcRenderer.invoke('file:open', opts),
   saveImage: (payload) => ipcRenderer.invoke('file:saveImage', payload),
   saveBytes: (payload) => ipcRenderer.invoke('file:saveBytes', payload),

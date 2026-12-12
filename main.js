@@ -414,6 +414,30 @@ function createWindow() {
     });
   }
 
+  // PDF 文字层 / 链接验收：--pdftexttest [file.pdf]（仅开发用，截图文字层）
+  if (process.argv.includes('--pdftexttest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const i = process.argv.indexOf('--pdftexttest');
+        const file = process.argv[i + 1] || path.join(os.tmpdir(), 'linktest.pdf');
+        const b64 = fs.readFileSync(file).toString('base64');
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'pdftexttest.js'), 'utf8');
+        await win.webContents.executeJavaScript(code, true);
+        const res = await win.webContents.executeJavaScript(
+          'IB.__ptt.run(' + JSON.stringify(b64) + ')', true);
+        const img = await win.webContents.capturePage();
+        const shot = path.join(os.tmpdir(), 'ink-pdftexttest.png');
+        fs.writeFileSync(shot, img.toPNG());
+        console.log('PDFTEXTTEST_SHOT ' + shot);
+        console.log('PDFTEXTTEST_RESULT ' + JSON.stringify(res, null, 2));
+      } catch (e) {
+        console.error('PDFTEXTTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 700);
+    });
+  }
+
   // 书写手感压力测试：--writetest [file.pdf]（仅开发用）
   if (process.argv.includes('--writetest')) {
     win.webContents.once('did-finish-load', async () => {
@@ -911,6 +935,15 @@ ipcMain.handle('sync:run', async (_e, raw) => {
     return out;
   })();
   return res;
+});
+
+/* 打开 PDF 里的外链。只放行 http/https/mailto：
+   别的协议（file:、自定义 scheme）落到 shell 里等于在本机执行陌生人给的东西。 */
+ipcMain.handle('link:open', async (_e, url) => {
+  const u = String(url || '').trim();
+  if (!/^(https?:|mailto:)/i.test(u)) return { ok: false, error: 'blocked' };
+  try { await shell.openExternal(u); return { ok: true }; }
+  catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 });
 
 ipcMain.handle('file:export', async (_e, payload) => {
