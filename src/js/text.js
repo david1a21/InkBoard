@@ -149,6 +149,8 @@ window.IB = window.IB || {};
     ctx.font = T.fontCss(t);
     ctx.textBaseline = 'top';
     ctx.fillStyle = t.color || T.DEFAULTS.color;
+    /* 听录音时，没挂录音的文字也变淡，和笔迹一个规矩 */
+    if (window.IB && IB.ink && IB.ink.fadeOthers && !t.a) ctx.globalAlpha = 0.17;
     const align = t.align || 'left';
     const anchorX = align === 'center' ? t.x + T.box(t).w / 2 : (align === 'right' ? t.x + T.box(t).w : t.x);
     ctx.textAlign = align;
@@ -198,15 +200,18 @@ window.IB = window.IB || {};
     if (t.bold) o.bold = 1;
     if (t.italic) o.italic = 1;
     if (t.lh && Math.abs(t.lh - T.DEFAULTS.lh) > 0.01) o.lh = t.lh;
+    if (t.a && t.a.length === 2) o.a = [t.a[0], Math.round(t.a[1])];
     return o;
   };
 
   T.fromClean = function (o) {
-    return T.create({
+    const t = T.create({
       id: o.id, x: o.x, y: o.y, w: o.w, text: o.text, size: o.size,
       color: o.color, font: o.font, bold: !!o.bold, italic: !!o.italic,
       align: o.align, lh: o.lh
     });
+    if (o.a && o.a.length === 2) t.a = [o.a[0], o.a[1]];
+    return t;
   };
 
   T.clone = function (t) { return T.fromClean(T.clean(t)); };

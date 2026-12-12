@@ -140,6 +140,19 @@ window.IB = window.IB || {};
   }
   M.probe = probe;
 
+  /* 自己给键的版本：录音必须先知道键才能把它写进正在写的笔迹里
+     （笔迹 a = [录音 id, 毫秒]，一边录一边写，等不了停下来再分配 id） */
+  M.putAs = function (id, file) {
+    return putBlob(id, file).catch(function () {
+      mem.set(id, file);
+      if (!warned) {
+        warned = true;
+        if (IB.ui && IB.ui.toast) IB.ui.toast('这台设备的本地存储用不了，录音只在本次打开期间能播', 4200);
+      }
+      return id;
+    });
+  };
+
   M.put = function (file) {
     const id = 'vid_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
     return putBlob(id, file).catch(function () {

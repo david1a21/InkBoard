@@ -42,6 +42,9 @@ window.IB = window.IB || {};
   /* 等粗笔刷：宽度与压感无关 */
   const CONST_WIDTH = { fineliner: 1, marker: 1, highlighter: 1, eraser: 1 };
 
+  /* 听录音时把「没挂录音」的笔迹压淡。默认关，由 audio.js 开关 */
+  ink.fadeOthers = false;
+
   /* 某个点上的线宽（未除 2）。
      宽度 = 基准 × 压力响应 × 速度调制 × 首尾收锋，三项叠起来才有「笔锋」：
        · 压力：轻按细、重按粗（数位板 / Apple Pencil 才有真实值）
@@ -301,15 +304,16 @@ window.IB = window.IB || {};
     if (!pat) return;
     const w = pencilWeight(stroke);
     anchorPattern(pat, stroke);
+    const fade = ink.fadeOthers && !stroke.a ? 0.17 : 1;
     ctx.save();
     ctx.fillStyle = pat;
     /* 三层：蹭到纸上的灰晕 / 笔迹本体 / 压得最实的笔芯。
        笔芯层让一笔中间深、两边淡，这是铅笔横截面本来就有的样子。 */
-    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.haloA);
+    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.haloA) * fade;
     ctx.fill(pencilRibbon(stroke, PENCIl_SOFT.halo));
-    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.bodyA);
+    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.bodyA) * fade;
     ctx.fill(pencilRibbon(stroke, 1));
-    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.coreA);
+    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.coreA) * fade;
     ctx.fill(pencilRibbon(stroke, PENCIl_SOFT.core));
     ctx.restore();
   }
@@ -520,7 +524,10 @@ window.IB = window.IB || {};
     if (cfg.graphite) { drawPencil(ctx, stroke); return; }
     ctx.save();
     if (cfg.composite !== 'source-over') ctx.globalCompositeOperation = cfg.composite;
-    const alpha = stroke.alpha != null ? stroke.alpha : cfg.alpha;
+    /* 录音播放时：没挂录音的笔迹变淡（Xournal++ 的 fadeOutNonAudio）。
+       乘上去而不是覆盖，荧光笔那种本来半透明的笔迹才不会突然变实。 */
+    const fade = ink.fadeOthers && !stroke.a ? 0.17 : 1;
+    const alpha = (stroke.alpha != null ? stroke.alpha : cfg.alpha) * fade;
     if (alpha !== 1) ctx.globalAlpha = alpha;
     const path = ink.getPath(stroke);
     if (stroke.shape && stroke.mode !== 'fill') {
@@ -649,6 +656,9 @@ window.IB = window.IB || {};
       t0: stroke.t0
     };
     if (stroke.alpha != null) o.alpha = stroke.alpha;
+    /* 录音锚点：这一笔是在录音的第几毫秒写下的。没录就不写这个字段，
+       免得给每一条没录音的笔迹都加两个字节 */
+    if (stroke.a && stroke.a.length === 2) o.a = [stroke.a[0], Math.round(stroke.a[1])];
     if (stroke.shape) {
       o.shape = stroke.shape;
       o.mode = stroke.mode || 'stroke';
@@ -663,6 +673,7 @@ window.IB = window.IB || {};
       t0: o.t0,
       points: o.points.map(function (a) { return { x: a[0], y: a[1], p: a[2], t: a[3] }; })
     };
+    if (o.a && o.a.length === 2) s.a = [o.a[0], o.a[1]];
     ink.recalcBBox(s);
     return s;
   };

@@ -107,6 +107,12 @@
         <button class="tool" id="btnVideo" title="插入视频（也可以直接把视频拖进来）">
           <svg viewBox="0 0 24 24"><rect x="2.6" y="5.4" width="13.2" height="13.2" rx="2.4"/><path d="M15.8 10.4l5.2-3.1v9.4l-5.2-3.1z"/></svg>
         </button>
+        <button class="tool" id="btnRec" title="录音（⌥R）：写的时候把声音一起录下来，回头点哪听哪">
+          <svg viewBox="0 0 24 24"><rect x="9" y="2.8" width="6" height="11" rx="3"/><path d="M5.6 11.6a6.4 6.4 0 0 0 12.8 0"/><path d="M12 18v3"/><path d="M9.2 21h5.6"/></svg>
+        </button>
+        <button class="tool" data-tool="play" title="点哪听哪（P）：点到哪一行字，就从那句话开始放">
+          <svg viewBox="0 0 24 24"><path d="M4 14.4v-2.6a8 8 0 0 1 16 0v2.6"/><rect x="2.4" y="13.2" width="4.8" height="7.2" rx="2.3"/><rect x="16.8" y="13.2" width="4.8" height="7.2" rx="2.3"/></svg>
+        </button>
         <button class="tool" data-tool="mind" title="思维导图 · N">
           <svg viewBox="0 0 24 24"><rect x="2.5" y="9.5" width="7" height="5" rx="1.2"/><rect x="14.5" y="3" width="7" height="4.6" rx="1.2"/><rect x="14.5" y="15.4" width="7" height="4.6" rx="1.2"/><path d="M9.5 12h2.4v-6.7h2.6M11.9 12v7.7h2.6"/></svg>
         </button>
@@ -643,6 +649,7 @@
   <script src="js/text.js"></script>
   <script src="js/shapes.js"></script>
   <script src="js/media.js"></script>
+  <script src="js/audio.js"></script>
   <script src="js/doc.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/render.js"></script>

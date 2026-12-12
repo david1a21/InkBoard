@@ -523,6 +523,7 @@ window.IB = window.IB || {};
 
   function bindTools() {
     $$('.tool').forEach(function (btn) {
+      if (btn.id === 'btnRec') return;      // 录音按钮是开关，不参与「选工具」
       btn.addEventListener('click', function () {
         if (btn.id === 'btnBrush') {
           // 画笔按钮：当前是笔就弹出换笔，否则切回上次用的笔
@@ -1578,7 +1579,7 @@ window.IB = window.IB || {};
       { t: '拿起工具', rows: [
         ['画笔', 'B'], ['马克笔', 'M'], ['荧光笔', 'H'], ['橡皮', 'E'],
         ['套索', 'L'], ['平移画布', 'V'], ['文字', 'T'], ['胶带', 'G'],
-        ['图形', 'S'], ['思维导图', 'N'], ['换下一支笔', 'X']
+        ['图形', 'S'], ['思维导图', 'N'], ['点哪听哪（耳机）', 'P'], ['换下一支笔', 'X']
       ] },
       { t: '书写与画布', rows: [
         ['笔变细 / 变粗', '[   ]'],
@@ -3778,6 +3779,8 @@ window.IB = window.IB || {};
       size: size,
       color: s.color || '#22252C'
     });
+    /* 录音期间插入的文字也挂到时间轴上：讲到哪里写的标题，回听时也能点回去 */
+    if (IB.audio) IB.audio.bind(t);
     editing = { text: t, pageIdx: IB.doc.pageIndex, layerId: IB.doc.activeLayerId, isNew: true, before: snapText(t) };
     showEditor(t);
   };
@@ -3890,6 +3893,23 @@ window.IB = window.IB || {};
         return;
       }
 
+      /* ⌥R：开始 / 停止录音。不用单键 R，是因为它离 E（橡皮）太近，
+         而且真的有人会在想「擦掉」的时候手滑 */
+      if (e.altKey && !mod && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        if (IB.audio) IB.audio.toggleRec();
+        return;
+      }
+      /* 空格：播放条开着的时候是「播放 / 暂停」，和所有播放器一个手感。
+         按住空格当抓手那条路（写在 tools.js 里）走的是 keydown 的另一处判断，
+         这里只处理「有录音在放、且没按着别的修饰键」。 */
+      if (e.key === ' ' && IB.audio && IB.audio.isOpen() && !e.repeat && !e.altKey) {
+        /* 只在播放中有响应：否则空格还是抓手，画图的人会在半路被暂停打断 */
+        e.preventDefault();
+        IB.audio.toggle();
+        return;
+      }
+
       if (mod && e.key === ',') { e.preventDefault(); togglePanel(); return; }
       /* ⌘⇧H：性能 HUD 开关（H 本身是荧光笔，所以带上 shift 和修饰键） */
       if (mod && e.shiftKey && e.key.toLowerCase() === 'h') {
@@ -3966,6 +3986,7 @@ window.IB = window.IB || {};
       else if (k === 'g') { IB.tools.setTool('tape'); }
       else if (k === 's') { IB.tools.setTool('shape'); }
       else if (k === 'n') { IB.tools.setTool('mind'); }
+      else if (k === 'p') { IB.tools.setTool('play'); }
       else if (k === 'x') {
         const list = IB.tools.INK_TOOLS;
         const cur = list.indexOf(IB.tools.isInkTool(IB.tools.effectiveTool()) ? IB.tools.effectiveTool() : 'pen');
@@ -5024,6 +5045,16 @@ window.IB = window.IB || {};
       const f = input.files && input.files[0];
       if (f) UI.insertImageBlob(f);
       input.value = '';
+    });
+  })();
+
+  /* 录音：按钮本身是开关（不是工具）。点了就开始录，再点停止并弹出播放条。 */
+  (function initRecButton() {
+    const btn = document.getElementById('btnRec');
+    if (!btn || !IB.audio) return;
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      IB.audio.toggleRec();
     });
   })();
 

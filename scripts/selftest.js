@@ -312,6 +312,105 @@
     out.errors.push(String(e && e.stack || e));
   }
 
+  /* 录音 / 点哪听哪：无头环境没有麦克风，用一段合成 WAV 代替真人录音。
+     验的是「笔迹挂时间点 → 存档往返 → 命中 → 波形 → 真播会走 → 淡出开关」。 */
+  try {
+    (function () {
+      const WAV_RID = 'selftest_audio_src';
+      const sec = 2, sr = 8000, n = sec * sr;
+      const wav = new ArrayBuffer(44 + n * 2), dv = new DataView(wav);
+      const ws = function (o, s) { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+      ws(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+      dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+      ws(36, 'data'); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr, env = 0.12 + 0.88 * Math.abs(Math.sin(t * Math.PI * 1.5));
+        dv.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 220 * t) * env * 12000, true);
+      }
+      out.__wav = new Blob([wav], { type: 'audio/wav' });
+    })();
+
+    await (async function audioStage() {
+      const WAV_RID = 'selftest_audio_src';
+      await IB.media.putAs(WAV_RID, out.__wav);
+      delete out.__wav;
+      const dd = IB.doc.doc;
+      dd.audio = dd.audio || {};
+      dd.audio[WAV_RID] = { name: '自检录音', at: Date.now(), dur: 2000, size: 31, page: 0 };
+      check('录音写进文件仓后能取回 URL', !!(await IB.media.url(WAV_RID)));
+
+      const lid = IB.doc.activeLayerId;
+      const bound = IB.ink.create({
+        brush: 'pen', color: '#22252C', size: 4,
+        points: [{ x: 120, y: 160 }, { x: 220, y: 170 }, { x: 320, y: 175 }]
+      });
+      bound.a = [WAV_RID, 500];
+      const plain = IB.ink.create({
+        brush: 'pen', color: '#22252C', size: 4,
+        points: [{ x: 120, y: 260 }, { x: 220, y: 270 }]
+      });
+      IB.doc.addStrokes(0, lid, [bound, plain]);
+
+      const cb = IB.ink.clean(bound);
+      const rb = IB.ink.fromClean(cb);
+      check('笔迹带录音锚点 [录音id, 毫秒] 且往返不丢', cb.a && cb.a[0] === WAV_RID && cb.a[1] === 500 && rb.a[1] === 500, cb.a);
+      check('没录音的笔迹不会被塞空字段', IB.ink.clean(plain).a === undefined);
+      check('笔记本存档里有录音清单', !!(IB.doc.serialize().audio || {})[WAV_RID]);
+
+      const tx = IB.text.create({ x: 120, y: 400, w: 300, text: '板书', size: 30 });
+      tx.a = [WAV_RID, 1200];
+      check('文字同样能挂到时间轴', IB.text.clean(tx).a[1] === 1200 && IB.text.fromClean(IB.text.clean(tx)).a[0] === WAV_RID);
+
+      const hit = IB.audio.nearestAt(220, 170);
+      check('点在那条笔迹上能找到录音起点', hit && hit.a && hit.a[1] === 500);
+      check('点没录音的笔迹不会乱播', IB.audio.nearestAt(220, 270) === null);
+      check('点空白处什么也不发生', IB.audio.nearestAt(900, 900) === null);
+
+      const fake = new Float32Array(1000);
+      for (let i = 0; i < 1000; i++) fake[i] = i < 500 ? 0.2 : -0.9;
+      const pk = IB.audio.peaksOf(fake, 10);
+      check('波形峰值按桶取绝对值并归一化', pk.length === 10 && Math.abs(pk[0] - 0.2 / 0.9) < 0.01 && Math.abs(pk[9] - 1) < 0.001, pk[0].toFixed(2) + ' / ' + pk[9].toFixed(2));
+      const pz = IB.audio.peaksOf(new Float32Array(0), 8);
+      check('空录音不会让波形算出 NaN', pz.length === 8 && pz[0] === 0);
+
+      const started = await IB.audio.playFrom(WAV_RID, 500);
+      await wait(650);
+      const ael = IB.audio._el();
+      const cur = (ael && ael.currentTime) || 0;
+      const barEl = document.getElementById('audioBar');
+      check('从第 500ms 起播能成功', started);
+      check('播放条浮出来并进入播放态', !!barEl && !barEl.hidden && barEl.classList.contains('playing'));
+      check('播放位置真的在往前走', cur > 0.9, cur.toFixed(2) + 's');
+      check('没挂录音的笔迹被压淡', IB.ink.fadeOthers === true);
+      const cv = barEl && barEl.querySelector('.ab-wave canvas');
+      let lit = 0;
+      if (cv && cv.width) {
+        const px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        for (let i = 3; i < px.length; i += 4) if (px[i] > 12) lit++;
+      }
+      check('波形画出来了', lit > 200, lit + ' px');
+      IB.audio.cycleRate();
+      check('倍速能循环（1 → 1.25）', IB.audio.rate() === 1.25, IB.audio.rate() + '×');
+      IB.audio.cycleRate(); IB.audio.cycleRate(); IB.audio.cycleRate(); IB.audio.cycleRate();
+      IB.audio.close();
+      check('收起播放条后笔迹恢复浓度', IB.ink.fadeOthers === false && (barEl ? barEl.hidden : true));
+      check('工具栏有录音入口与「点哪听哪」', !!document.getElementById('btnRec') && (function () {
+        IB.tools.setTool('play'); const on = IB.tools.effectiveTool() === 'play';
+        IB.tools.setTool('pen'); return on;
+      })());
+
+      /* 收场：别把测试笔迹和假录音留在截图和存档里 */
+      const arr = IB.doc.doc.pages[0].ink[lid] || [];
+      for (let i = arr.length - 1; i >= 0; i--) if (arr[i] === bound || arr[i] === plain) arr.splice(i, 1);
+      delete IB.doc.doc.audio[WAV_RID];
+      try { await IB.media.del && IB.media.del(WAV_RID); } catch (_) { }
+      IB.render.invalidate();
+    })();
+  } catch (e) {
+    out.errors.push('audio: ' + (e && e.stack || e));
+  }
+
   function U_bytes(s) { return (s.length / 1024).toFixed(1) + ' KB'; }
   out.ok = out.checks.every((c) => c.ok) && out.errors.length === 0;
   out.summary = out.checks.filter((c) => c.ok).length + '/' + out.checks.length + ' 通过';

@@ -1207,6 +1207,16 @@
     $('#btnMore').addEventListener('click', openMore);
     $('#btnMoreNote').addEventListener('click', openMore);
 
+    /* 录音：手机是主场景（上课只带手机），所以入口就放在手写工具条里。
+       录完自动弹播放条，点耳机再点纸面任意一行就能跳着听。 */
+    const bRec = $('#btnRec');
+    if (bRec && IB.audio) {
+      bRec.addEventListener('click', function (e) {
+        e.stopPropagation();
+        IB.audio.toggleRec();
+      });
+    }
+
     const bStudy = $('#btnStudyStart');
     if (bStudy) bStudy.onclick = function () {
       if (!IB.study) { IB.mui.toast('这个包还没带上学习卡'); return; }

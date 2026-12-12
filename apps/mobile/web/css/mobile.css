@@ -109,6 +109,9 @@ html, body {
   transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
 }
 .dk svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+/* 录音中：这颗按钮变红，让人一眼知道「现在说话会被记下来」 */
+#btnRec.on { color: #E0705F; background: rgba(224, 112, 95, 0.14); }
+#btnRec.on svg { stroke: #E0705F; }
 .dk i { font-style: normal; }
 .dk.on { background: rgba(200, 146, 90, 0.16); color: #F5E3C8; }
 .dk:active { transform: scale(0.95); }

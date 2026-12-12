@@ -297,6 +297,10 @@ window.IB = window.IB || {};
       settings: d.settings
     };
     if (d.study && d.study.decks && d.study.decks.length) out2.study = JSON.parse(JSON.stringify(d.study));
+    /* 录音清单：文件本身在本地文件仓（media.js 的 IndexedDB），
+       这里只有「有哪几段、多长、哪一页、什么时候录的」。
+       笔迹那一头各自带着 a = [录音 id, 毫秒]，两边对上就能点哪听哪。 */
+    if (d.audio && Object.keys(d.audio).length) out2.audio = JSON.parse(JSON.stringify(d.audio));
     if (d.outline && d.outline.length) out2.outline = d.outline;
     /* 导入的 PDF 原件（base64）只在这里存一份：
        页面里记的是「哪份 PDF 第几页」，600 页的文档因此只有几百 KB。 */
@@ -332,6 +336,10 @@ window.IB = window.IB || {};
          换设备/云同步时一起带走 */
       study: (data.study && data.study.decks) ? data.study : { decks: [] },
       pdfs: (data.pdfs && Object.keys(data.pdfs).length) ? data.pdfs : null,
+      /* 录音清单（文件在本地文件仓里）。云同步会把它带过去，
+         但录音本体不会——换设备打开时播放条会说「不在这台设备上」，
+         这是明确的取舍，不是 bug。 */
+      audio: (data.audio && Object.keys(data.audio).length) ? data.audio : {},
       outline: Array.isArray(data.outline) ? data.outline : null,
       settings: Object.assign({}, DEFAULT_SETTINGS, data.settings || {})
     };
@@ -437,6 +445,7 @@ window.IB = window.IB || {};
       paper: Object.assign({ w: 1240, h: 1754, color: '#FFFDF7', template: 'blank', spacing: 46, lineColor: '#D8D2C4', margin: 96, showMargin: false }, opts.paper || {}),
       layers: defaultLayers(),
       pages: [],
+      audio: {},
       settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS))
     };
     d.pages.push(newPage(d));

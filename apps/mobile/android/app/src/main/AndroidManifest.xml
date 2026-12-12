@@ -40,6 +40,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 上课录音：只取麦克风，不碰通讯录/位置 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- 手写板输入：部分安卓平板/数位屏通过蓝牙或 USB 呈现为输入设备，无需额外权限 -->
 

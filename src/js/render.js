@@ -810,6 +810,12 @@ window.IB = window.IB || {};
       }
       ctx.save();
       ctx.translate(0, rect.y);
+      /* 「点哪听哪」点中的那一笔亮一下：一整页密密麻麻的字，
+         光有声音没有落点，用户根本不知道刚才点的是哪一行 */
+      if (IB.audio && IB.audio.flashStrokeOf && IB.audio.flashStrokeOf(st)) {
+        ctx.shadowColor = 'rgba(224,179,124,.95)';
+        ctx.shadowBlur = 16;
+      }
       ink.draw(ctx, st);
       ctx.restore();
     }

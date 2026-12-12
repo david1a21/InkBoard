@@ -234,6 +234,7 @@ window.IB = window.IB || {};
      用笔的人尤其吃亏（鼠标偶尔还能蒙对），所以这里必须挡掉。 */
   const UI_SEL = '.toolbar, .hud, .titlebar, #panel, #pageStrip, .popover, .bookdrawer,' +
     ' .modal-mask, .shape-flash, .textbar, .zen-exit, .pages, .booklist,' +
+    ' .ab, .ab-menu, .ab-rec,' +
     ' button, input, textarea, select, label, a, .switch, .range, .chip';
   function onUI(e) {
     const t = e.target;
@@ -272,6 +273,15 @@ window.IB = window.IB || {};
     const side = sideAction(e);
     if (side === 'pan' || e.button === 1 || spaceDown) {
       startPan(e); return;
+    }
+
+    /* 点哪听哪：笔尖（手指）点到哪一行，就从那句话开始播。
+       这是 Xournal++ 里 TOOL_PLAY_OBJECT 的位置：命中半径 15 屏幕像素，
+       找不到带录音的笔迹就接着往下播，不会突然没声。 */
+    if (T.effectiveTool() === 'play') {
+      const pp = docPos(e);
+      if (IB.audio) IB.audio.playAt(pp.x, pp.y);
+      return;
     }
 
     /* 套索优先，不被图形抢：以前套索从一张图片/方框内部起笔，
@@ -506,6 +516,7 @@ window.IB = window.IB || {};
     const t = T.effectiveTool();
     if (t === 'text') return 'text';
     if (t === 'shape' || t === 'mind') return 'crosshair';
+    if (t === 'play') return 'pointer';
     if (t === 'pencil') return PENCIL_CURSOR;
     return '';
   }
@@ -595,6 +606,9 @@ window.IB = window.IB || {};
       pen: penDevice() || hasRealPressure(e),
       points: [{ x: d.x, y: d.y, p: pressureOf(e), t: 0 }]
     });
+    /* 落笔这一刻就给这一笔打上「录音的第几毫秒」。放在这里而不是 commit 里，
+       因为抬笔才记的话，一整节课的笔记会全部挤到最后那一秒去。 */
+    if (IB.audio) IB.audio.bind(live);
     lastDoc = { x: d.x, y: d.y };
     lastRawPt = { x: d.x, y: d.y, p: pressureOf(e) };
     strokeStart = t; lastT = t;

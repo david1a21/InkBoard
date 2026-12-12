@@ -110,6 +110,7 @@
       pen: hasRealPressure(e),
       points: [{ x: d.x, y: d.y, p: pressureOf(e), t: 0 }]
     });
+    if (IB.audio) IB.audio.bind(live);
     lastDoc = { x: d.x, y: d.y };
     lastRawPt = { x: d.x, y: d.y, p: pressureOf(e) };
     strokeStart = U.now(); lastT = strokeStart; lastPtAt = strokeStart;
@@ -281,6 +282,11 @@
     if (downs.size === 1) {
       try { stage.setPointerCapture(e.pointerId); } catch (_) { }
       if (T.tool === 'text') { T.emit && T.emit('textTap', { x: c.x, y: c.y }); return; }
+      /* 点哪听哪：点了就开始放，不落笔 */
+      if (T.tool === 'play') {
+        if (IB.audio) { const d = docPos(e); IB.audio.playAt(d.x, d.y); }
+        return;
+      }
       if (T.tool === 'eraser') { erased = []; eraseAt(e); return; }
       swipe = { x0: c.x, y0: c.y, t0: U.now(), moved: 0 };
       startStroke(e);

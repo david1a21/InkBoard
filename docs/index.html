@@ -322,6 +322,24 @@
   .duo .frame{ border-radius:22px; }
   .duo .frame img{ width:100%; }
 
+  /* 录音卡片：纸面上一条被点亮的手写，下面一条播放条 */
+  .recmock{ background:#FFFDF7; padding:20px 18px 14px; }
+  .recmock .rm-svg{ display:block; width:100%; height:auto; }
+  .rm-bar{
+    margin-top:14px; display:flex; align-items:center; gap:9px;
+    padding:7px 10px; border-radius:12px;
+    background:#221E1A; border:1px solid rgba(255,247,236,.10);
+    box-shadow:0 14px 30px -18px rgba(0,0,0,.85);
+  }
+  .rm-play{ width:26px; height:26px; flex:0 0 26px; border-radius:8px; background:#C8925A;
+    clip-path:polygon(38% 28%,38% 72%,74% 50%); }
+  .rm-wave{ flex:1; display:flex; align-items:center; justify-content:space-between; gap:0; height:24px; }
+  .rm-wave i{ flex:0 0 1.6px; height:var(--h,40%); border-radius:999px; background:rgba(239,232,219,.20); }
+  .rm-wave i.on{ background:#E0B37C; box-shadow:0 0 5px rgba(224,179,124,.42); }
+  .rm-clock{ font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#9C9184; letter-spacing:.02em; white-space:nowrap; }
+  .rm-speed{ font:11px/1 -apple-system,system-ui,sans-serif; color:#E0B37C; font-weight:600; }
+  @media (max-width:520px){ .rm-clock{ font-size:10px; } }
+
   /* 模板墙 */
   .tpl-wall{ display:grid; grid-template-columns:repeat(3,1fr); gap:11px; max-width:392px; margin-inline:auto; }
   .tpl{
@@ -584,7 +602,7 @@
     <a class="brand" href="#top">
       <img src="./icon.png" alt="InkBoard" />
       <b>InkBoard</b>
-      <span class="tag">v1.13.7</span>
+      <span class="tag">v1.14.0</span>
     </a>
     <span class="nav-sp"></span>
     <div class="nav-links">
@@ -677,7 +695,7 @@
   <div class="wrap">
     <div class="sec-head reveal">
       <span class="kicker">Capabilities</span>
-      <h2>四件事，做得比较偏执</h2>
+      <h2>五件事，做得比较偏执</h2>
       <p>其余零碎能力都在页面最底下那四栏里，不占你的注意力。</p>
     </div>
 
@@ -780,6 +798,56 @@
         <div class="duo">
           <div class="frame"><img src="./media/mobile-edit.jpg" alt="手机端书写界面" loading="lazy" /></div>
           <div class="frame"><img src="./media/mobile-books.jpg" alt="手机端笔记本列表" loading="lazy" /></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5 录音 -->
+    <div class="feature reveal">
+      <div class="ftext">
+        <h3>上课录音，笔迹跟着声音走</h3>
+        <p>
+          按下麦克风开始录，之后写的<b>每一笔都记住自己落在第几秒</b>。
+          回头耳机一点，点哪一行就从那句话开始放——不是从头再听一遍四十分钟。
+        </p>
+        <p>
+          波形是自己解出来的，不是一根进度条：四十多分钟的课，靠声音的形状找位置比拖滑块准得多。
+          播放时没录到的那几页会自己淡下去，一眼看出哪儿在走神。
+        </p>
+        <ul class="flist">
+          <li>倍速 1× / 1.25× / 1.5× / 2× / 0.75×，快退快进各 5 秒</li>
+          <li>录音按段存，一节课一段，随时切回去听</li>
+          <li>录音文件留在本机，笔记本里只记「第几段、第几毫秒」</li>
+        </ul>
+      </div>
+      <div class="fvisual">
+        <div class="frame">
+          <div class="recmock">
+            <svg class="rm-svg" viewBox="0 0 460 152" fill="none" role="img" aria-label="纸面上被点中的那一行笔迹发亮，下面是波形播放条">
+              <g stroke="#2A2E36" stroke-linecap="round" fill="none">
+                <path d="M20 26c9-5 19-6 28-2 5 2 10 2 15-1 11-5 22-6 33-1 7 3 13 3 20 0 10-4 20-5 30-1 8 3 16 3 24-1" stroke-opacity=".30" stroke-width="1.7"/>
+                <path d="M20 52c10-4 20-4 30-1 6 2 12 2 18-1 10-4 20-5 30-1 6 2 12 2 18-1 9-4 18-4 27 0 7 3 14 3 21-1 8-4 16-4 24 0" stroke-opacity=".24" stroke-width="1.6"/>
+                <path d="M20 78c9-5 18-5 27-2 5 2 10 2 15-1 10-4 20-5 30-1 7 3 14 3 21 0 9-4 18-4 27 0 7 3 14 3 21-1 8-3 16-3 24 0" stroke-opacity=".28" stroke-width="1.7"/>
+                <path d="M20 130c11-4 22-4 33-1 7 2 14 2 21-1 10-3 20-4 30-1 7 2 14 2 21-1 9-3 18-3 27 0 7 2 14 2 21-1 8-3 16-3 24 0" stroke-opacity=".26" stroke-width="1.6"/>
+              </g>
+              <g filter="url(#rmGlow)">
+                <path d="M20 104c10-5 20-5 30-2 6 2 12 2 18-1 10-4 20-5 30-1 7 3 14 3 21 0 9-4 18-4 27 0 7 3 14 3 21-1 8-3 16-3 24 0" stroke="#C8925A" stroke-width="2.9" stroke-linecap="round" fill="none"/>
+                <circle cx="20" cy="104" r="3.4" fill="#E0B37C"/>
+              </g>
+              <defs>
+                <filter id="rmGlow" x="-15%" y="-140%" width="130%" height="380%">
+                  <feGaussianBlur stdDeviation="3.4" result="b"/>
+                  <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+              </defs>
+            </svg>
+            <div class="rm-bar">
+              <span class="rm-play"></span>
+              <span class="rm-wave"><i class="on" style="--h:22%"></i><i class="on" style="--h:48%"></i><i class="on" style="--h:71%"></i><i class="on" style="--h:82%"></i><i class="on" style="--h:73%"></i><i class="on" style="--h:47%"></i><i class="on" style="--h:32%"></i><i class="on" style="--h:66%"></i><i class="on" style="--h:85%"></i><i class="on" style="--h:85%"></i><i class="on" style="--h:65%"></i><i class="on" style="--h:35%"></i><i class="on" style="--h:38%"></i><i class="on" style="--h:57%"></i><i class="on" style="--h:61%"></i><i class="on" style="--h:51%"></i><i class="on" style="--h:36%"></i><i class="on" style="--h:23%"></i><i class="on" style="--h:25%"></i><i class="on" style="--h:23%"></i><i class="on" style="--h:32%"></i><i class="on" style="--h:38%"></i><i class="on" style="--h:34%"></i><i style="--h:24%"></i><i style="--h:47%"></i><i style="--h:67%"></i><i style="--h:76%"></i><i style="--h:67%"></i><i style="--h:41%"></i><i style="--h:37%"></i><i style="--h:70%"></i><i style="--h:88%"></i><i style="--h:85%"></i><i style="--h:64%"></i><i style="--h:31%"></i><i style="--h:44%"></i><i style="--h:65%"></i><i style="--h:69%"></i><i style="--h:58%"></i><i style="--h:39%"></i><i style="--h:22%"></i><i style="--h:31%"></i><i style="--h:29%"></i><i style="--h:22%"></i><i style="--h:29%"></i><i style="--h:28%"></i><i style="--h:26%"></i><i style="--h:44%"></i><i style="--h:61%"></i><i style="--h:68%"></i><i style="--h:59%"></i><i style="--h:35%"></i></span>
+              <span class="rm-clock">12:04 / 46:31</span>
+              <span class="rm-speed">1.25×</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -923,6 +991,7 @@
           <p><b>形状环</b> · 笔按住半秒，八个形状朝方向甩出</p>
           <p><b>胶带</b> · 盖住答案自测，点一下掀开</p>
           <p><b>书签</b> · 缩略图上亮一个点，列表一点就到</p>
+          <p><b>课堂录音</b> · 笔迹带时间戳，耳机点哪一行从那句开始听</p>
           <p><b>全文查找</b> · 覆盖文字对象、页标题与书签</p>
           <p><b>图片对象</b> · ⌘V 粘贴、拖入文件、四角缩放、置顶</p>
           <p><b>复制粘贴</b> · ⌘C / ⌘V 连按会一格一格往右下排</p>
@@ -956,7 +1025,7 @@
       <h2>装一次，之后自动更新</h2>
       <p>
         安装包由 GitHub Actions 在真实的 macOS 与 Windows 机器上构建，全部在 Releases 页面。
-        当前 <b>1.13.7</b>——装好之后，界面上再改什么都会走热更新，不用重新下载。
+        当前 <b>1.14.0</b>——装好之后，界面上再改什么都会走热更新，不用重新下载。
       </p>
     </div>
     <div class="dl">
@@ -997,7 +1066,7 @@
       macOS 安装包是 ad-hoc 签名（非 Apple 公证）。若提示「无法验证开发者」，右键 →「打开」，
       或在终端执行 <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code>。<br />
       Apple Silicon 上双击闪退，补一次签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      Android 把 APK 传到手机直接装，需允许「安装未知来源」。iOS 给的是<code>InkBoard-1.13.7-ios-unsigned.ipa</code>——
+      Android 把 APK 传到手机直接装，需允许「安装未知来源」。iOS 给的是<code>InkBoard-1.14.0-ios-unsigned.ipa</code>——
       Apple 的规矩是不签名装不进 iPhone，可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签，7 天续签。
     </div>
   </div>
