@@ -46,8 +46,37 @@ window.IB = window.IB || {};
       });
       if (onProgress) onProgress(i, pdf.numPages);
     }
+    /* 顺手把 PDF 自带的书签目录读出来（挂在数组上，不动返回值形状）。
+       扫描版 PDF 一般没有目录，这里就是空的，界面会提示。 */
+    try { pages.outline = await readOutline(pdf); } catch (_) { pages.outline = []; }
     return pages;
   };
+
+  /* [{t 标题, p 页索引(0 起), lv 层级}]，扁平化，界面按 lv 缩进画树 */
+  async function readOutline(pdf) {
+    const ol = await pdf.getOutline();
+    const out = [];
+    if (!ol || !ol.length) return out;
+    async function walk(items, lv, depth) {
+      if (depth > 6) return;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        let page = null;
+        try {
+          let dest = it.dest;
+          if (typeof dest === 'string') dest = await pdf.getDestination(dest);
+          if (Array.isArray(dest) && dest[0]) {
+            const idx = await pdf.getPageIndex(dest[0]);
+            if (typeof idx === 'number' && idx >= 0) page = idx;
+          }
+        } catch (_) { page = null; }
+        out.push({ t: String(it.title || '').slice(0, 120), p: page, lv: lv });
+        if (it.items && it.items.length) await walk(it.items, lv + 1, depth + 1);
+      }
+    }
+    await walk(ol, 0, 0);
+    return out;
+  }
 
   /* 把 PDF 页插入文档：替换当前页 / 追加在后面 */
   P.applyToDoc = function (pages, mode) {

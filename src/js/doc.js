@@ -272,8 +272,8 @@ window.IB = window.IB || {};
       if (p.title) out.title = p.title;
       return out;
     });
-    return {
-      v: 18,
+    const out2 = {
+      v: 19,
       app: 'InkBoard',
       id: d.id,
       title: d.title,
@@ -284,6 +284,9 @@ window.IB = window.IB || {};
       pages: pages,
       settings: d.settings
     };
+    if (d.study && d.study.decks && d.study.decks.length) out2.study = JSON.parse(JSON.stringify(d.study));
+    if (d.outline && d.outline.length) out2.outline = d.outline;
+    return out2;
   };
 
   D.hydrate = function (data) {
@@ -298,6 +301,10 @@ window.IB = window.IB || {};
         return { id: l.id, name: l.name || '图层', visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity == null ? 1 : l.opacity };
       }),
       pages: [],
+      /* 学习卡（自己做的背诵卡组）与 PDF 目录，都跟着这份笔记走，
+         换设备/云同步时一起带走 */
+      study: (data.study && data.study.decks) ? data.study : { decks: [] },
+      outline: Array.isArray(data.outline) ? data.outline : null,
       settings: Object.assign({}, DEFAULT_SETTINGS, data.settings || {})
     };
     d.settings.sizes = Object.assign({}, DEFAULT_SETTINGS.sizes, (data.settings && data.settings.sizes) || {});
@@ -319,6 +326,7 @@ window.IB = window.IB || {};
     }
     if (d.v < 17) { d.v = 17; }
     if (d.v < 18) { d.v = 18; }
+    if (d.v < 19) { d.v = 19; }   // 19：加了学习卡 / PDF 目录
     if (!d.layers.length) d.layers = defaultLayers();
     d.pages = (data.pages || []).map(function (p) {
       const page = {

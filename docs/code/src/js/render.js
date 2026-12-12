@@ -1427,9 +1427,15 @@ window.IB = window.IB || {};
       for (let i = 0; i < arr.length; i++) ink.draw(sx, arr[i]);
       const txArr = (page.texts || {})[layer.id] || [];
       for (let i = 0; i < txArr.length; i++) if (txArr[i] && txArr[i].text) IB.text.draw(sx, txArr[i]);
+      /* 这里以前是 ctx.drawImage(sc, 0, 0, w, hh)：ctx 已经平移过 -x0*s，
+         再按文档坐标贴一次，等于把偏移量算了两次，整层内容被推到画布外面。
+         局部导出（切长图、卡片截图）里文字/笔迹因此「凭空消失」。
+         按像素 1:1 贴回去才不会重复变换。 */
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = layer.opacity == null ? 1 : layer.opacity;
-      ctx.drawImage(sc, 0, 0, w, hh);
-      ctx.globalAlpha = 1;
+      ctx.drawImage(sc, 0, 0);
+      ctx.restore();
     }
     return c;
   };

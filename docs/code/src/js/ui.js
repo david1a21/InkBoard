@@ -102,6 +102,7 @@ window.IB = window.IB || {};
       '<button class="selbar-btn" data-act="thick" title="把选中的笔迹调粗一点">＋</button>' +
       '<span class="selbar-sep"></span>' +
       '<button class="selbar-btn" data-act="copy" title="复制一份（⌘C 也行）">复制</button>' +
+      '<button class="selbar-btn" data-act="card" title="把圈住的这块做成学习卡">卡片</button>' +
       '<button class="selbar-btn danger" data-act="del" title="删掉（Delete 也行）">删除</button>';
     const box = document.getElementById('board') || document.getElementById('stage');
     box.appendChild(selBar);
@@ -130,6 +131,9 @@ window.IB = window.IB || {};
       if (act === 'thin') IB.tools.resizeSelection(0.8);
       else if (act === 'thick') IB.tools.resizeSelection(1.25);
       else if (act === 'copy') { if (IB.tools.copySelection()) { IB.tools.paste(); UI.toast('复制了一份，拖到想要的位置'); } }
+      else if (act === 'card') {
+        if (IB.study) IB.study.makeFromSelection();
+      }
       else if (act === 'del') { IB.tools.deleteSelection(); }
     });
     return selBar;
@@ -166,7 +170,12 @@ window.IB = window.IB || {};
     buildSelBar();
     IB.tools.onSelection = function (sel) {
       if (!selBar) buildSelBar();
-      if (!sel || !sel.strokes || !sel.strokes.length) {
+      /* 套索现在也圈文字和图形：只要圈到了东西就把工具条亮出来，
+         以前只判 strokes，圈一段文字就没有工具条，改色/删除/做卡片全都够不着。 */
+      const nStr = (sel && sel.strokes && sel.strokes.length) || 0;
+      const nTxt = (sel && sel.texts && sel.texts.length) || 0;
+      const nSh = (sel && sel.shapes && sel.shapes.length) || 0;
+      if (!sel || (!nStr && !nTxt && !nSh)) {
         selBar.classList.add('hidden');
         return;
       }
@@ -765,6 +774,7 @@ window.IB = window.IB || {};
     $$('.panel-tab').forEach(function (s) { s.classList.toggle('active', s.dataset.tab === name); });
     const body = document.querySelector('.panel-body');
     if (body) body.scrollTop = 0;
+    if (name === 'study' && UI.renderStudyPane) UI.renderStudyPane();
   }
   UI.selectTab = selectTab;
 
@@ -1182,6 +1192,20 @@ window.IB = window.IB || {};
       IB.doc.setPageTemplate(IB.doc.pageIndex, btn.dataset.tpl);
       UI.renderTemplates();
     });
+
+    const bNewDeck = $('#btnNewDeck');
+    if (bNewDeck) bNewDeck.addEventListener('click', function () {
+      UI.promptModal('新建卡组', '历史·东汉末年', function (name) {
+        if (!name) return;
+        IB.study.addDeck(name);
+        UI.renderStudyPane();
+        UI.toast('卡组建好了：套索圈住要背的内容，点工具条上的「卡片」', 4200);
+      });
+    });
+    const bExpCards = $('#btnExportCards');
+    if (bExpCards) bExpCards.addEventListener('click', function () { IB.study.exportCsv(); });
+    const bOutline = $('#btnOutline');
+    if (bOutline) bOutline.addEventListener('click', function () { UI.showOutline(); });
 
     $('#btnAddPage').addEventListener('click', function () {
       addPageAfterCurrent();
@@ -1762,7 +1786,17 @@ window.IB = window.IB || {};
         UI.toast('已放进 ' + pages.length + ' 张页面图：拖它换位置，右键「裁剪图片…」裁白边', 4600);
         return;
       }
+      const beforeCount = IB.doc.doc.pages.length;
       const info = IB.pdf.applyToDoc(pages, mode) || {};
+      /* PDF 自带的目录（大纲）跟着存进文档，面板 → 页面 → 「打开目录」就能跳章节。
+         大纲里记的是「PDF 的第几页」，换算成文档里的绝对页号。 */
+      if (pages.outline && pages.outline.length) {
+        const base = mode === 'replace' ? IB.doc.pageIndex : beforeCount;
+        IB.doc.doc.outline = pages.outline.map(function (o) {
+          return { t: o.t, lv: o.lv, p: o.p == null ? null : base + o.p };
+        });
+        IB.doc.touch();
+      }
       // 定位到刚导入的第一页，并确保有可书写的图层，否则用户会以为「写不上」
       if (typeof info.firstIndex === 'number' && info.firstIndex < IB.doc.doc.pages.length) {
         IB.doc.pageIndex = info.firstIndex;
@@ -2782,6 +2816,151 @@ window.IB = window.IB || {};
     cont.title = '再来一张' + name + '：模板跟这一页一样，接着往下写';
   }
   UI.updateAddButtons = updateAddButtons;
+
+  /* ---------------- 学习卡面板 ---------------- */
+  UI.renderStudyPane = function () {
+    const box = $('#studyDecks');
+    if (!box || !IB.study) return;
+    const decks = IB.study.decks();
+    box.innerHTML = '';
+    if (!decks.length) {
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = '还没有卡组。先点下面的「新建卡组」，比如「历史·东汉末年」。';
+      box.appendChild(p);
+    }
+    decks.forEach(function (d) {
+      const due = IB.study.dueCount(d);
+      const row = document.createElement('div');
+      row.className = 'study-row';
+
+      const main = document.createElement('div');
+      main.className = 'study-row-main';
+      const nm = document.createElement('b');
+      nm.textContent = d.name;
+      const meta = document.createElement('span');
+      meta.className = 'study-row-meta';
+      meta.textContent = d.cards.length + ' 张' + (due ? ' · 今天 ' + due + ' 张到期' : (d.cards.length ? ' · 今天没有到期的' : ''));
+      main.appendChild(nm);
+      main.appendChild(meta);
+      row.appendChild(main);
+
+      const acts = document.createElement('div');
+      acts.className = 'study-row-acts';
+      const bGo = document.createElement('button');
+      bGo.className = 'ghost-btn sm' + (due ? ' hot' : '');
+      bGo.textContent = due ? '复习 ' + due : '复习';
+      bGo.disabled = !d.cards.length;
+      bGo.addEventListener('click', function () { IB.study.startReview(d.id, 'smart'); });
+      acts.appendChild(bGo);
+
+      const bDel = document.createElement('button');
+      bDel.className = 'mini-btn';
+      bDel.textContent = '×';
+      bDel.title = '删掉这个卡组';
+      bDel.addEventListener('click', function () {
+        IB.ui.promptModal ? null : null;
+        if (!window.confirm('删掉「' + d.name + '」？里面 ' + d.cards.length + ' 张卡都没了。')) return;
+        IB.study.delDeck(d.id);
+        UI.renderStudyPane();
+      });
+      acts.appendChild(bDel);
+      row.appendChild(acts);
+      box.appendChild(row);
+
+      if (d.cards.length) {
+        const det = document.createElement('details');
+        det.className = 'study-cards';
+        const sum = document.createElement('summary');
+        sum.textContent = '看看这 ' + d.cards.length + ' 张卡';
+        det.appendChild(sum);
+        const allRow = document.createElement('div');
+        allRow.className = 'study-all-row';
+        const bAll = document.createElement('button');
+        bAll.className = 'ghost-btn sm';
+        bAll.textContent = '不看排期，全部过一遍（' + d.cards.length + ' 张）';
+        bAll.addEventListener('click', function () { IB.study.startReview(d.id, 'all'); });
+        allRow.appendChild(bAll);
+        det.appendChild(allRow);
+        d.cards.forEach(function (c, i) {
+          const it = document.createElement('div');
+          it.className = 'study-item';
+          const thumb = document.createElement('div');
+          thumb.className = 'study-item-thumb';
+          if (c.ai) { const im = document.createElement('img'); im.src = c.ai; thumb.appendChild(im); }
+          else thumb.textContent = '字';
+          it.appendChild(thumb);
+          const tx = document.createElement('div');
+          tx.className = 'study-item-text';
+          const qq = document.createElement('b');
+          qq.textContent = c.q || '(没有正面，看图回忆)';
+          const sub = document.createElement('span');
+          sub.textContent = '下次：' + IB.study.humanDue(c) + (c.lapses ? ' · 忘过 ' + c.lapses + ' 次' : '');
+          tx.appendChild(qq);
+          tx.appendChild(sub);
+          it.appendChild(tx);
+          const del = document.createElement('button');
+          del.className = 'mini-btn';
+          del.textContent = '×';
+          del.title = '删掉这张';
+          del.addEventListener('click', function () {
+            IB.study.delCard(d.id, c.id);
+            UI.renderStudyPane();
+          });
+          it.appendChild(del);
+          det.appendChild(it);
+        });
+        box.appendChild(det);
+      }
+    });
+
+    const hint = $('#studyHint');
+    if (hint) {
+      let total = 0, dueAll = 0;
+      decks.forEach(function (d) { total += d.cards.length; dueAll += IB.study.dueCount(d); });
+      hint.textContent = decks.length
+        ? ('一共 ' + total + ' 张卡，今天到期 ' + dueAll + ' 张')
+        : '';
+    }
+  };
+
+  /* ---------------- PDF 目录（大纲） ---------------- */
+  UI.showOutline = function () {
+    const d = IB.doc.doc;
+    const ol = d && d.outline;
+    if (!ol || !ol.length) {
+      UI.toast('这份 PDF 没有自带目录（扫描版常见）；有文字层、做过书签的 PDF 才有', 4200);
+      return;
+    }
+    const body = document.createElement('div');
+    body.className = 'outline-list';
+    ol.forEach(function (o) {
+      const b = document.createElement('button');
+      b.className = 'outline-item lv' + (o.lv || 0);
+      const tt = document.createElement('span');
+      tt.className = 'outline-t';
+      tt.textContent = o.t || '(无标题)';
+      b.appendChild(tt);
+      if (o.p != null) {
+        const pg = document.createElement('span');
+        pg.className = 'outline-p';
+        pg.textContent = 'P' + (o.p + 1);
+        b.appendChild(pg);
+      }
+      b.style.paddingLeft = (12 + (o.lv || 0) * 14) + 'px';
+      if (o.p == null) b.disabled = true;
+      b.addEventListener('click', function () {
+        closeModal();
+        goPage(o.p);
+      });
+      body.appendChild(b);
+    });
+    openModal('目录', '');
+    const mb = $('#modalBody');
+    mb.innerHTML = '';
+    mb.appendChild(body);
+    $('#modal').classList.add('wide');
+  };
 
   UI.renderPages = function () {
     const box = $('#pageList');

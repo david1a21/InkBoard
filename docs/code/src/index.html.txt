@@ -196,6 +196,7 @@
           <div class="tabs" id="panelTabs">
             <button data-tab="brush" class="active">画笔</button>
             <button data-tab="page">页面</button>
+            <button data-tab="study">学习</button>
             <button data-tab="look">外观</button>
             <button data-tab="tools">工具</button>
             <button data-tab="more">资料</button>
@@ -284,6 +285,12 @@
               <span class="track"></span>
               <span class="label">左侧页边线<small>像本子那样在左边留一条竖线，写正文不越界</small></span>
             </label>
+            <h3 class="sec">PDF 目录</h3>
+            <div class="row-btns">
+              <button class="ghost-btn sm" id="btnOutline">打开目录</button>
+            </div>
+            <p class="hint" id="outlineHint">导入的 PDF 如果自带书签目录，能直接跳到某一章。</p>
+
             <h3 class="sec">本页</h3>
             <div class="row-btns">
               <button class="ghost-btn sm" id="btnAddPage">新建页面</button>
@@ -296,6 +303,17 @@
               <div class="layer-list" id="layerList"></div>
               <p class="hint">平时写字完全不用管它，所有笔迹都在同一层。锁定的图层不可书写，隐藏后不参与渲染。</p>
             </details>
+          </section>
+
+          <section class="panel-tab" data-tab="study">
+            <h3>学习卡</h3>
+            <p class="hint">套索圈住要背的那段 → 点工具条上的「卡片」，圈住的内容会自动当答案。答对隔 1 天 → 3 天 → 7 天，答错这一轮再来。</p>
+            <div class="study-decks" id="studyDecks"></div>
+            <div class="row-btns">
+              <button class="ghost-btn sm" id="btnNewDeck">新建卡组</button>
+              <button class="ghost-btn sm" id="btnExportCards">导出卡片 CSV</button>
+            </div>
+            <p class="hint" id="studyHint"></p>
           </section>
 
           <section class="panel-tab" data-tab="look">
@@ -617,6 +635,7 @@
   <script src="js/docx.js"></script>
   <script src="js/office.js"></script>
   <script src="js/cloud.js"></script>
+  <script src="js/study.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/app.js"></script>
 </body>
