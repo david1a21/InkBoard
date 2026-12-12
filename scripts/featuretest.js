@@ -90,11 +90,38 @@ IB.__ft.stepBrush = async function () {
     ok('毛笔反差比钢笔更大（更出锋）', bpRatio > penRatio + 3, { pen: penRatio.toFixed(1), brushpen: bpRatio.toFixed(1) });
     IB.ink.setFlavor(0);
 
-    /* 3. 铅笔颗粒：同压力下宽度沿笔迹抖动 */
-    const pc = __ftStroke('pencil', 12, [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6]);
-    const widths = [0, 1, 2, 3, 4, 5, 6, 7].map(function (i) { return IB.ink.widthAt(pc, 0.6, i); });
-    const wmin = Math.min.apply(null, widths), wmax = Math.max.apply(null, widths);
-    ok('铅笔有颗粒（宽度抖动）', wmax - wmin > 0.5, { min: wmin.toFixed(2), max: wmax.toFixed(2) });
+    /* 3. 铅笔颗粒：以前靠宽度正弦抖动「假装」颗粒，那只是一条会抖的钢笔。
+       现在铺的是石墨纹理——纸的凹处要真的透出来，深浅要真的有层次。 */
+    const gcv = document.createElement('canvas');
+    gcv.width = gcv.height = 96;
+    const g2 = gcv.getContext('2d');
+    const pat = IB.ink.pencilPattern(g2, '#2A2A2E');
+    g2.fillStyle = pat;
+    g2.fillRect(0, 0, 96, 96);
+    const px = g2.getImageData(0, 0, 96, 96).data;
+    let holes = 0, total = 0, sum = 0;
+    const buckets = {};
+    for (let i = 0; i < px.length; i += 4) {
+      const a = px[i + 3];
+      total++; sum += a;
+      if (a < 60) holes++;
+      buckets[a >> 5] = 1;
+    }
+    const holeRate = holes / total, meanA = sum / total / 255;
+    ok('铅笔铺的是石墨纹理（纸从针孔透出来）', holeRate > 0.01 && holeRate < 0.40,
+      { holes: (holeRate * 100).toFixed(1) + '%' });
+    ok('石墨有深浅层次（不是一层灰）', Object.keys(buckets).length >= 5,
+      { levels: Object.keys(buckets).length, mean: meanA.toFixed(2) });
+
+    /* 压感要影响浓淡，不只是粗细 */
+    const lightPc = __ftStroke('pencil', 6, [0.1, 0.1, 0.1]);
+    const heavyPc = __ftStroke('pencil', 6, [0.95, 0.95, 0.95]);
+    const wLight = IB.ink.pencilWeight(lightPc), wHeavy = IB.ink.pencilWeight(heavyPc);
+    ok('铅笔压感决定浓淡（轻写浅、重写深）', wHeavy > wLight * 1.6,
+      { light: wLight.toFixed(2), heavy: wHeavy.toFixed(2) });
+
+    /* 铅笔不走增量上屏（逐段追加会在接缝叠出珠子） */
+    ok('铅笔整笔重绘（不做增量追加）', IB.ink.canAppend(heavyPc) === false);
 
     /* 4. 中心线细分：让折线变顺 */
     const raw = [{ x: 0, y: 0, p: 0.5 }, { x: 20, y: 10, p: 0.5 }, { x: 40, y: 0, p: 0.5 }, { x: 60, y: 10, p: 0.5 }];

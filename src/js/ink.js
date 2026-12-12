@@ -20,7 +20,7 @@ window.IB = window.IB || {};
   const BRUSH = {
     pen: { minRatio: 0.16, alpha: 1, composite: 'source-over', gamma: 1.0, speed: 0.34, taper: 1 },
     fineliner: { minRatio: 1, alpha: 1, composite: 'source-over', gamma: 1 },
-    pencil: { minRatio: 0.34, alpha: 1, composite: 'source-over', gamma: 1.0, grain: 0.30, speed: 0.30, taper: 1 },
+    pencil: { minRatio: 0.34, alpha: 1, composite: 'source-over', gamma: 1.0, grain: 0.02, speed: 0.30, taper: 1, graphite: true },
     brushpen: { minRatio: 0.06, alpha: 1, composite: 'source-over', gamma: 1.30, speed: 0.58, taper: 1 },
     marker: { minRatio: 1, alpha: 0.96, composite: 'source-over', gamma: 1 },
     highlighter: { minRatio: 1, alpha: 0.34, composite: 'multiply', gamma: 1 },
@@ -139,6 +139,162 @@ window.IB = window.IB || {};
     return out;
   }
   ink.densify = densify;
+
+  /* ================= 铅笔：石墨颗粒 =================
+     以前铅笔只是「一条会抖的深色带」——抬笔看就是支钢笔，因为
+     纸张的凹凸根本没参与。真实的铅笔是这样：石墨只压在纸的凸点上，
+     凹处留着纸色，所以一笔里有实、有虚、有毛边，来回涂两遍才会变深。
+
+     做法是把一层确定性的石墨纹理当填充图案铺进笔迹轮廓：
+       · 纹理里约两成像素完全透明 —— 纸自己透出来，这是「像」的关键；
+       · 半透明的石墨点深浅不一，像压在纸纤维上的颗粒；
+       · 再垫一层更宽、更淡的图案，做成石墨蹭到纸上的羽化边。
+     整条线只压低不透明度是做不到的：那只会得到一条淡灰的钢笔线。
+
+     纹理按颜色缓存，锚在设备像素上（见 pencilPattern 里的 setTransform），
+     所以 40% 的整页视图和 400% 的放大视图都是细颗粒，不会糊成一片灰。 */
+  const PENCIL_TILE = 128;
+  const PENCIl_SOFT = { halo: 1.22, haloA: 0.16, bodyA: 1.0, core: 0.54, coreA: 0.55 };
+  const patCache = new Map();
+
+  /* 确定性哈希：同一个像素永远同一个值。重绘、缩放、换页、导出都对得上，
+     不会出现「每帧颗粒都在重新摇」的沙沙乱跳。 */
+  function h2(x, y, seed) {
+    let n = (x * 374761393 + y * 668265263 + (seed || 0) * 1442695041) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177) | 0;
+    n = n ^ (n >>> 16);
+    return (n >>> 0) / 4294967296;
+  }
+
+  /* 可平铺的平滑噪声（值噪声 + 双三次插值），用来做「纸的疏密」。
+     period 必须是 cell 的整数倍，纹理才能无缝重复。 */
+  function vnoise(x, y, cell, period, seed) {
+    const per = Math.max(1, Math.round(period / cell));
+    const gx = x / cell, gy = y / cell;
+    const x0 = Math.floor(gx), y0 = Math.floor(gy);
+    const fx = gx - x0, fy = gy - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const wr = function (v) { return ((v % per) + per) % per; };
+    const a = h2(wr(x0), wr(y0), seed), b = h2(wr(x0 + 1), wr(y0), seed);
+    const c = h2(wr(x0), wr(y0 + 1), seed), d = h2(wr(x0 + 1), wr(y0 + 1), seed);
+    return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy;
+  }
+
+  function pencilPattern(ctx, color) {
+    const key = String(color || '#20242C');
+    let pat = patCache.get(key);
+    if (pat) return pat;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = PENCIL_TILE;
+    const g = cv.getContext('2d');
+    const img = g.createImageData(PENCIL_TILE, PENCIL_TILE);
+    const d = img.data;
+    for (let y = 0; y < PENCIL_TILE; y++) {
+      for (let x = 0; x < PENCIL_TILE; x++) {
+        /* 石墨不是白噪声：它被笔尖蹭开、被纸纤维推开，是一小片一小片的。
+           所以这里用三层平滑噪声：2px 的蹭痕、8px 的结块、32px 的「这一片压得实不实」。
+           逐像素随机只用来撒针孔，不参与主体浓度，否则会变成电视雪花。 */
+        const smear = vnoise(x, y, 2, PENCIL_TILE, 5);
+        const clump = vnoise(x, y, 8, PENCIL_TILE, 11);
+        const patch = vnoise(x, y, 32, PENCIL_TILE, 29);
+        let a = (0.62 + 0.38 * smear) * (0.74 + 0.42 * patch);   // 0.46~1.00
+        a = Math.min(1, a * (0.86 + 0.20 * clump));
+        /* 针孔：约一成面积完全不着墨，纸从这里透出来 */
+        if (smear < 0.26 && clump < 0.34) a *= 0.28;      // 纸的凹处：浅到几乎没石墨
+        else if (h2(x, y, 7) < 0.02) a *= 0.45;
+        const i = (y * PENCIL_TILE + x) * 4;
+        d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
+        d[i + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+      }
+    }
+    g.putImageData(img, 0, 0);
+    /* 白点染成用户颜色：source-in 保留 alpha、换掉颜色，省得解析色值 */
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = key;
+    g.fillRect(0, 0, PENCIL_TILE, PENCIL_TILE);
+    pat = ctx.createPattern(cv, 'repeat');
+    if (pat) patCache.set(key, pat);
+    return pat;
+  }
+
+  /* 把图案锚回设备像素，并按笔尖粗细放颗粒：
+       2px 的细线用亚像素颗粒（否则针孔会把线咬成虚线），
+       20px 的宽笔芯才该出现几像素大的石墨团。
+     每笔再按 id 抖一个偏移，几笔叠在一起时颗粒不会整齐对齐成一张网。 */
+  function anchorPattern(pat, stroke) {
+    if (!pat || !pat.setTransform || typeof DOMMatrix === 'undefined') return;
+    const R = IB.render || {};
+    const s = (R.view && R.view.scale) || 1;
+    const size = (stroke && stroke.size) || 4;
+    /* 颗粒按 CSS 像素算，不跟设备像素走：手机屏 3 倍密度下，
+       1 设备像素的颗粒会细到看不见，整条线糊成一片平灰。 */
+    const grain = Math.max(0.85, Math.min(1.35, 0.8 + size / 26));
+    const k = grain / Math.max(0.08, s);
+    let tx = 0, ty = 0;
+    const id = String((stroke && stroke.id) || '');
+    if (id) {
+      let h = 0;
+      for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+      tx = (Math.abs(h) % 97);
+      ty = (Math.abs(h >> 7) % 89);
+    }
+    pat.setTransform(new DOMMatrix([k, 0, 0, k, tx * k, ty * k]));
+  }
+
+  /* 铅笔的轮廓：宽一点的那圈当羽化，细一点的是笔芯本体。
+     和 ink.getPath 分开缓存，因为同一笔要画两个宽度。 */
+  function pencilRibbon(stroke, mult) {
+    const key = mult === 1 ? '_p1' : (mult > 1 ? '_ph' : '_pc');
+    if (stroke[key]) return stroke[key];
+    const n = stroke.points.length;
+    const steps = (stroke.smooth === false || n > 700) ? 1 : (n > 260 ? 2 : 3);
+    const pts = densify(stroke.points, steps);
+    const path = ribbonPath(pts, function (i) {
+      return ink.widthAt(stroke, pts[i].p, i, pts) * mult;
+    });
+    stroke[key] = path;
+    return path;
+  }
+
+  /* 铅笔的整体浓度：轻擦是浅灰，压重才是黑。
+     铅笔的手感一半在宽度、一半在浓淡，只做宽度会像一支会变粗的钢笔。 */
+  function pencilWeight(stroke) {
+    const pts = stroke.points;
+    const step = Math.max(1, Math.floor(pts.length / 24));
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < pts.length; i += step) {
+      sum += (pts[i].p == null ? 0.5 : pts[i].p);
+      cnt++;
+    }
+    const avg = Math.max(0, Math.min(1, cnt ? sum / cnt : 0.5));
+    /* 轻擦 0.35、压重 1.0：铅笔的手感一半在宽度、一半在浓淡，
+       只做宽度会变成一支会变粗的钢笔。 */
+    const w = 0.46 + 0.54 * avg;
+    return stroke.alpha != null ? w * Math.max(0.15, Math.min(1, stroke.alpha)) : w;
+  }
+
+  function drawPencil(ctx, stroke) {
+    if (!stroke.points || !stroke.points.length) return;
+    const pat = pencilPattern(ctx, stroke.color);
+    if (!pat) return;
+    const w = pencilWeight(stroke);
+    anchorPattern(pat, stroke);
+    ctx.save();
+    ctx.fillStyle = pat;
+    /* 三层：蹭到纸上的灰晕 / 笔迹本体 / 压得最实的笔芯。
+       笔芯层让一笔中间深、两边淡，这是铅笔横截面本来就有的样子。 */
+    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.haloA);
+    ctx.fill(pencilRibbon(stroke, PENCIl_SOFT.halo));
+    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.bodyA);
+    ctx.fill(pencilRibbon(stroke, 1));
+    ctx.globalAlpha = Math.min(1, w * PENCIl_SOFT.coreA);
+    ctx.fill(pencilRibbon(stroke, PENCIl_SOFT.core));
+    ctx.restore();
+  }
+
+  ink.pencilPattern = pencilPattern;
+  ink.drawPencil = drawPencil;
+  ink.pencilWeight = pencilWeight;
 
   /* 圆心点（单点笔划） */
   function dotPath(x, y, r) {
@@ -281,7 +437,10 @@ window.IB = window.IB || {};
     return path;
   };
 
-  ink.invalidate = function (stroke) { stroke._pathDirty = true; stroke._path = null; };
+  ink.invalidate = function (stroke) {
+    stroke._pathDirty = true; stroke._path = null;
+    stroke._p1 = null; stroke._ph = null; stroke._pc = null;   // 铅笔的三条轮廓
+  };
 
   /* 绘制一条笔划。ctx 需已设置好文档坐标系变换。 */
   /* 增量绘制：只画「第 from 个点」新引入的那一小段（梯形 + 圆接头）。
@@ -318,6 +477,9 @@ window.IB = window.IB || {};
   ink.canAppend = function (stroke) {
     if (!stroke || stroke.shape) return false;
     const cfg = BRUSH[stroke.brush] || BRUSH.pen;
+    /* 铅笔走整笔重绘：颗粒是多层填出来的，
+       逐段追加会让每个采样点的接缝叠出一颗更深的「珠子」。 */
+    if (cfg.graphite) return false;
     if (cfg.composite !== 'source-over') return false;
     const alpha = stroke.alpha != null ? stroke.alpha : cfg.alpha;
     return alpha >= 0.9;
@@ -333,6 +495,7 @@ window.IB = window.IB || {};
   ink.draw = function (ctx, stroke) {
     if (!stroke.points || !stroke.points.length) return;
     const cfg = BRUSH[stroke.brush] || BRUSH.pen;
+    if (cfg.graphite) { drawPencil(ctx, stroke); return; }
     ctx.save();
     if (cfg.composite !== 'source-over') ctx.globalCompositeOperation = cfg.composite;
     const alpha = stroke.alpha != null ? stroke.alpha : cfg.alpha;

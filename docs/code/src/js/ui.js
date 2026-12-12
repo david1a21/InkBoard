@@ -458,6 +458,17 @@ window.IB = window.IB || {};
     // 工具条上的图标跟随按钮前景色（深色墨色在深色栏上看不清），
     // 弹层里的预览才用笔刷本色 / 荧光黄。
     const stroke = forceLight ? 'currentColor' : (meta.color || 'currentColor');
+    /* 铅笔的预览要像铅笔：一层灰晕 + 一段断续的细线 + 一道更淡的笔芯，
+       只画一条虚线的话，看着还是支「会断的钢笔」。 */
+    if (meta.id === 'pencil' && !forceLight) {
+      const sq = 'M4 15c4.5-9 8.5-9 12-2s8 6 12-2';
+      return '<svg viewBox="0 0 40 22" width="' + w + '" height="' + Math.round(w * 0.55) + '" fill="none" ' +
+        'stroke="' + stroke + '" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="' + sq + '" stroke-width="5.2" opacity="0.10"/>' +
+        '<path d="' + sq + '" stroke-width="3.2" opacity="0.30" stroke-dasharray="1.6 0.9"/>' +
+        '<path d="' + sq + '" stroke-width="1.5" opacity="0.55" stroke-dasharray="0.8 1.1"/>' +
+        '</svg>';
+    }
     return '<svg viewBox="0 0 40 22" width="' + w + '" height="' + Math.round(w * 0.55) + '" fill="none" ' +
       'stroke="' + stroke + '" stroke-linecap="round" stroke-linejoin="round" ' +
       'stroke-width="' + meta.sw + '" opacity="' + (forceLight ? 0.95 : meta.op) + '"' +

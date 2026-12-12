@@ -172,7 +172,7 @@ window.IB = window.IB || {};
     T.tool = name;
     if (INK_TOOLS[name] && IB.doc.doc) IB.doc.doc.settings.brush = name;
     if (name !== 'lasso') clearSelection();
-    stage && (stage.style.cursor = name === 'text' ? 'text' : '');
+    stage && (stage.style.cursor = baseCursor());
     IB.ui && IB.ui.syncToolUI && IB.ui.syncToolUI();
     IB.render.invalidateLive();
   };
@@ -444,10 +444,23 @@ window.IB = window.IB || {};
 
   /* ---------------- 悬停光标 ---------------- */
   let hoverCursor = '';
+  /* 铅笔的光标就是一支铅笔，笔尖落在热点上。
+     以前选铅笔还是那个箭头，落笔前根本不知道自己拿的是哪支笔。 */
+  const PENCIL_CURSOR = 'url("data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
+    '<g stroke="#FFFDF7" stroke-width="1.1" stroke-linejoin="round">' +
+    '<path d="M7.5 20.9 L15.3 13.1 L10.9 8.7 L3.1 16.5 Z" fill="#3A3A3C"/>' +
+    '<path d="M2.2 21.8 L7.5 20.9 L3.1 16.5 Z" fill="#E0B37C"/>' +
+    '<path d="M2.2 21.8 L4.3 21.4 L3.5 20.6 Z" fill="#1C1C1E"/>' +
+    '<path d="M15.3 13.1 L10.9 8.7 L12.6 7 L17 11.4 Z" fill="#C8925A"/>' +
+    '</g></svg>'
+  ) + '") 2 22, crosshair';
+
   function baseCursor() {
     const t = T.effectiveTool();
     if (t === 'text') return 'text';
     if (t === 'shape' || t === 'mind') return 'crosshair';
+    if (t === 'pencil') return PENCIL_CURSOR;
     return '';
   }
   function updateHover(e) {
