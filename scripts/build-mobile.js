@@ -43,8 +43,10 @@ for (const f of CORE) {
 }
 copyDir(path.join(WEB, 'js'), path.join(OUT, 'js'));
 // 手写识别的字形库不常驻，但要跟着包走：手机离线也要能认字
-const seed = path.join(SRC, 'hwr-seed.js');
-if (fs.existsSync(seed)) fs.copyFileSync(seed, path.join(OUT, 'js', 'hwr-seed.js'));
+for (const extra of ['hwr-seed.js', 'en-dict.js']) {
+  const f = path.join(SRC, extra);
+  if (fs.existsSync(f)) fs.copyFileSync(f, path.join(OUT, 'js', extra));
+}
 copyDir(path.join(WEB, 'css'), path.join(OUT, 'css'));
 fs.copyFileSync(path.join(WEB, 'index.html'), path.join(OUT, 'index.html'));
 

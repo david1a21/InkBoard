@@ -1296,6 +1296,10 @@ window.IB = window.IB || {};
     $('#touchToggle').addEventListener('change', function (e) { IB.doc.setSetting('touchGestures', e.target.checked); });
     $('#shapeToggle').addEventListener('change', function (e) { IB.doc.setSetting('shapeRecognize', e.target.checked); });
     $('#edgeToggle').addEventListener('change', function (e) { UI.setEdgeHover(e.target.checked); });
+    $('#hwrFixToggle').addEventListener('change', function (e) {
+      if (IB.hwr) IB.hwr.setAutocorrect(e.target.checked);
+      UI.toast(e.target.checked ? '英文纠错开了' : '英文纠错关了，认成什么就是什么');
+    });
     $('#hwrToggle').addEventListener('change', function (e) {
       if (IB.hwr) IB.hwr.setEnabled(e.target.checked);
       syncRecBtn();
@@ -1413,6 +1417,7 @@ window.IB = window.IB || {};
     $('#shapeToggle').checked = !!s.shapeRecognize;
     $('#hudToggle').checked = !!s.showHud;
     if ($('#hwrToggle') && IB.hwr) $('#hwrToggle').checked = !!IB.hwr.cfg.enabled;
+    if ($('#hwrFixToggle') && IB.hwr) $('#hwrFixToggle').checked = IB.hwr.cfg.autocorrect !== false;
     $('#hud').classList.toggle('hidden', !s.showHud);
     const pc = $('#paperColor');
     if (pc && IB.doc.doc.paper.color) pc.value = IB.doc.doc.paper.color;

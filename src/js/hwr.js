@@ -28,7 +28,7 @@ window.IB = window.IB || {};
   H.S = S;
   H.DIM = DIM;
   H.ready = false;
-  H.cfg = { enabled: true, langs: 'auto' };   // 开关：默认开，设置里可关
+  H.cfg = { enabled: true, langs: 'auto', autocorrect: true };   // 两个开关都默认开，设置里都能关
 
   /* ---------------- 位图化 ---------------- */
 
@@ -404,8 +404,15 @@ window.IB = window.IB || {};
       if (!vec) continue;
       const top = H.recognize(vec, k || 8);
       const best = top.length ? top[0].ch : '';
-      res.units.push({ chars: best, vec: vec, top: top, strokes: u.strokes, bbox: { x: u.x0, y: u.y0, w: u.w, h: u.h } });
-      res.text += best;
+      let use = best, fixed = null;
+      /* 英文词先按字形认，再用词表纠一遍：字形模型分不清 i/l/1、o/0，
+         这一层专门补它的短。中文不走这里 —— 中文没有"拼写"，只有歧义。 */
+      if (H.cfg.autocorrect !== false && dictWords && /^[A-Za-z]{2,}$/.test(best)) {
+        fixed = H.correctWord(best);
+        if (fixed) use = fixed.word;
+      }
+      res.units.push({ chars: use, raw: best, fixed: !!fixed, vec: vec, top: top, strokes: u.strokes, bbox: { x: u.x0, y: u.y0, w: u.w, h: u.h } });
+      res.text += use;
     }
     return res;
   };
@@ -431,6 +438,8 @@ window.IB = window.IB || {};
 .hwr-chip{display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 8px 5px;border-radius:10px;cursor:pointer;border:1px solid #E6DFD0;background:#FFFCF6}
 .hwr-chip:hover{border-color:rgba(200,146,90,.6);background:#FFF8EC}
 .hwr-chip.low{border-color:rgba(200,146,90,.55);background:rgba(200,146,90,.07)}
+.hwr-chip.fixed{border-color:rgba(58,110,165,.45);background:rgba(58,110,165,.05)}
+.hwr-chip.fixed .hwr-chip-t{color:#2C4B6B}
 .hwr-chip canvas{display:block}
 .hwr-chip-t{font-size:15px;color:#2A2620;line-height:1.15}
 .hwr-cands{display:flex;flex-wrap:wrap;gap:5px;width:100%;margin:4px 0 8px}
@@ -453,6 +462,159 @@ window.IB = window.IB || {};
     st.textContent = CSS;
     document.head.appendChild(st);
   }
+
+
+  /* ---------------- 英文纠错 ----------------
+     手写识别出来的英文错得很有规律：i/l/1 分不清、o/0/a 混、u/v/n 糊成一团。
+     所以纠错不能用普通编辑距离 —— 得让"看起来像"的替换便宜、"完全不像"的替换贵，
+     再乘上词频：teh 既要能变成 the，也不能被推成 ten。 */
+
+  const CONF = {};
+  [['i','l',0.45],['l','1',0.5],['i','j',0.6],['i','1',0.5],
+   ['o','0',0.45],['o','a',0.65],['o','e',0.7],['a','o',0.65],
+   ['u','v',0.55],['u','n',0.6],['n','r',0.65],['m','n',0.7],
+   ['c','e',0.6],['s','5',0.5],['s','z',0.7],['g','9',0.5],
+   ['g','q',0.55],['b','6',0.5],['b','h',0.65],['h','n',0.6],
+   ['t','f',0.55],['t','l',0.6],['v','y',0.7],['w','v',0.7],
+   ['d','a',0.75],['p','q',0.7],['k','h',0.7],['r','t',0.7]
+  ].forEach(function (t) { CONF[t[0] + t[1]] = t[2]; CONF[t[1] + t[0]] = t[2]; });
+
+  let dictWords = null, dictRank = null, dictByFirst = null, dictLoading = null;
+
+  function buildDict() {
+    const raw = (IB.enDict || '').split(' ');
+    dictWords = raw;
+    dictRank = new Map();
+    dictByFirst = new Map();
+    for (let i = 0; i < raw.length; i++) {
+      const w = raw[i];
+      if (!w) continue;
+      dictRank.set(w, i);
+      const c = w.charCodeAt(0) - 97;
+      if (!dictByFirst.has(c)) dictByFirst.set(c, []);
+      dictByFirst.get(c).push(i);
+    }
+  }
+
+  H.loadDict = function (cb) {
+    if (dictWords) { if (cb) cb(true); return; }
+    if (dictLoading) { if (cb) dictLoading.push(cb); return; }
+    dictLoading = cb ? [cb] : [];
+    const done = function (ok) {
+      for (const f of dictLoading) { try { f(ok); } catch (e) {} }
+      dictLoading = null;
+    };
+    const inject = function () {
+      try { buildDict(); done(true); } catch (e) { done(false); }
+    };
+    if (IB.enDict) { inject(); return; }
+    const sc = document.createElement('script');
+    sc.src = 'js/en-dict.js';
+    sc.onload = inject;
+    sc.onerror = function () { done(false); };
+    document.head.appendChild(sc);
+  };
+
+  H.dictReady = function () { return !!dictWords; };
+  H.dictCount = function () { return dictWords ? dictWords.length : 0; };
+
+  function subCost(a, b) {
+    if (a === b) return 0;
+    const c = CONF[a + b];
+    return c == null ? 1 : c;
+  }
+
+  /* 加权 Damerau-Levenshtein，带上限剪枝。超过 cap 立刻返回 cap+1。 */
+  function wdist(a, b, cap) {
+    const n = a.length, m = b.length;
+    if (Math.abs(n - m) > 2) return cap + 1;
+    let prev2 = null, prev = new Float32Array(m + 1);
+    for (let j = 0; j <= m; j++) prev[j] = j;
+    for (let i = 1; i <= n; i++) {
+      const cur = new Float32Array(m + 1);
+      cur[0] = i;
+      let rowMin = i;
+      for (let j = 1; j <= m; j++) {
+        const cost = subCost(a.charCodeAt(i - 1), b.charCodeAt(j - 1));
+        let v = prev[j - 1] + cost;
+        if (prev[j] + 1 < v) v = prev[j] + 1;
+        if (cur[j - 1] + 1 < v) v = cur[j - 1] + 1;
+        if (prev2 && i > 1 && j > 1 &&
+            a.charCodeAt(i - 1) === b.charCodeAt(j - 2) &&
+            a.charCodeAt(i - 2) === b.charCodeAt(j - 1)) {
+          const t = prev2[j - 2] + 0.75;      // 相邻字母写反了（teh / hte）
+          if (t < v) v = t;
+        }
+        cur[j] = v;
+        if (v < rowMin) rowMin = v;
+      }
+      if (rowMin > cap) return cap + 1;
+      prev2 = prev; prev = cur;
+    }
+    return prev[m];
+  }
+
+  const fixCache = new Map();
+
+  /* 返回 {word, dist, was} 或 null（null = 不建议改）。
+     规则：
+       1) 常见词（前 6000）一律不动 —— 别把对的改坏
+       2) 词典里有但很生僻：只接受极近的修正（≤0.8）
+       3) 词典里没有：多半是专名（Renaissance / Habsburg），距离远就原样保留 */
+  H.correctWord = function (word) {
+    if (!dictWords) return null;
+    const key = word;
+    if (fixCache.has(key)) return fixCache.get(key);
+    const low = word.toLowerCase();
+    if (low.length < 2) { fixCache.set(key, null); return null; }
+    const rank = dictRank.get(low);
+    if (rank != null && rank < 6000) { fixCache.set(key, null); return null; }
+
+    const cap = (rank != null) ? 0.9 : (low.length <= 4 ? 1.7 : 1.4);
+    const c0 = low.charCodeAt(0) - 97;
+    const groups = [c0];
+    for (const k in CONF) {
+      if (k.charCodeAt(0) - 97 === c0) {
+        const o = k.charCodeAt(1) - 97;
+        if (groups.indexOf(o) < 0) groups.push(o);
+      }
+    }
+
+    let best = null;
+    for (const g of groups) {
+      const list = dictByFirst.get(g);
+      if (!list) continue;
+      for (let k = 0; k < list.length; k++) {
+        const i = list[k];
+        const w = dictWords[i];
+        if (Math.abs(w.length - low.length) > 2) continue;
+        if (best && i > 40000) continue;
+        const d = wdist(low, w, cap);
+        if (d > cap) continue;
+        // 距离为主，词频为辅：距离差 0.1 能顶掉词频上一大截
+        const score = d * 4 + Math.log(i + 2) * 0.34;
+        if (!best || score < best.score) best = { word: w, dist: d, score: score };
+      }
+    }
+    if (!best) { fixCache.set(key, null); return null; }
+    // 大小写跟着原词走：用户写 Goverment 就还他 Government
+    let out = best.word;
+    if (word[0] === word[0].toUpperCase() && word[0] !== word[0].toLowerCase()) {
+      out = out[0].toUpperCase() + out.slice(1);
+    }
+    const res = { word: out, dist: best.dist, was: word };
+    fixCache.set(key, res);
+    return res;
+  };
+
+  /* 给一段已经识别出来的文本做逐词纠错（只碰拉丁字母段） */
+  H.correctText = function (text) {
+    if (!dictWords) return text;
+    return String(text).replace(/[A-Za-z]{2,}/g, function (w) {
+      const r = H.correctWord(w);
+      return r ? r.word : w;
+    });
+  };
 
   /* ---------------- 界面 ---------------- */
 
@@ -546,7 +708,8 @@ window.IB = window.IB || {};
       chip.appendChild(t);
       const low = u.top.length < 1 || (u.top[1] && u.top[0].score - u.top[1].score < 0.035);
       if (low) chip.classList.add('low');
-      chip.title = '点开看候选';
+      if (!low && u.fixed) chip.classList.add('fixed');
+      chip.title = u.fixed ? ('纠错过：原来认成「' + u.raw + '」') : '点开看候选';
       chip.addEventListener('click', function () { openCand(i, chip); });
       unitBox.appendChild(chip);
     });
@@ -564,6 +727,20 @@ window.IB = window.IB || {};
     if (old) old.remove();
     if (!u.top.length) { toast('这个字形太简单，认不出来，直接改上面的文字吧'); return; }
     const row = el('div', 'hwr-cands');
+    if (u.fixed && u.raw && u.raw !== u.chars) {
+      const undo = el('button', 'hwr-cand ghost', '原样 ' + u.raw);
+      undo.title = '不改，就按认出来的';
+      undo.addEventListener('click', function () {
+        const old = u.chars;
+        u.chars = u.raw;
+        u.fixed = false;
+        const pos = ta.value.indexOf(old);
+        if (pos >= 0) ta.value = ta.value.slice(0, pos) + u.raw + ta.value.slice(pos + old.length);
+        row.remove();
+        renderUnits(panelRes);
+      });
+      row.appendChild(undo);
+    }
     u.top.forEach(function (c) {
       const b = el('button', 'hwr-cand', c.ch);
       b.title = '相似度 ' + Math.round(c.score * 100) + '%';
@@ -573,10 +750,10 @@ window.IB = window.IB || {};
         // 同步改总文本：把这一处替换掉（按第一次出现的位置，够用且不会误伤别字）
         const pos = ta.value.indexOf(before);
         if (pos >= 0) ta.value = ta.value.slice(0, pos) + c.ch + ta.value.slice(pos + before.length);
-        chip.querySelector('.hwr-chip-t').textContent = c.ch;
-        chip.classList.remove('low');
+        u.fixed = false;
         H.learn(u.vec, c.ch);      // 认过一次就记住，下次这个字形直接排第一
         row.remove();
+        renderUnits(panelRes);
         toast('记住了「' + c.ch + '」，下次会更准');
       });
       row.appendChild(b);
@@ -589,10 +766,10 @@ window.IB = window.IB || {};
         u.chars = v;
         const pos = ta.value.indexOf(before);
         if (pos >= 0) ta.value = ta.value.slice(0, pos) + v + ta.value.slice(pos + before.length);
-        chip.querySelector('.hwr-chip-t').textContent = v;
-        chip.classList.remove('low');
+        u.fixed = false;
         H.learn(u.vec, v);
         row.remove();
+        renderUnits(panelRes);
       }
     });
     row.appendChild(self);
@@ -630,6 +807,26 @@ window.IB = window.IB || {};
   }
 
   /* 主入口：把当前选中的笔迹识别成文字 */
+  /* 词典没就绪时先出结果（不让人干等），等词典到了再把面板刷新一遍 */
+  function ensureDictThenRefix() {
+    if (dictWords) return;
+    H.loadDict(function (ok) {
+      if (!ok || !panelRes || !veil || veil.classList.contains('hidden')) return;
+      if (H.cfg.autocorrect === false) return;
+      let changed = false;
+      panelRes.units.forEach(function (u) {
+        if (!/^[A-Za-z]{2,}$/.test(u.raw || '')) return;
+        const f = H.correctWord(u.raw);
+        const w = f ? f.word : u.raw;
+        if (w !== u.chars) { u.chars = w; u.fixed = !!f; changed = true; }
+      });
+      if (changed) {
+        ta.value = panelRes.units.map(function (u) { return u.chars; }).join('');
+        renderUnits(panelRes);
+      }
+    });
+  }
+
   H.fromSelection = function () {
     const sel = IB.tools.getSelection && IB.tools.getSelection();
     if (!sel || !sel.strokes || !sel.strokes.length) {
@@ -648,6 +845,7 @@ window.IB = window.IB || {};
       ta.value = res.text;
       renderUnits(res);
       veil.classList.remove('hidden');
+      ensureDictThenRefix();
       setTimeout(function () { ta.focus(); }, 60);
     };
     if (!H.seedReady()) {
@@ -695,6 +893,14 @@ window.IB = window.IB || {};
     } else go();
   };
 
+  H.setAutocorrect = function (on) {
+    H.cfg.autocorrect = !!on;
+    try { localStorage.setItem('inkboard.hwr.autocorrect', on ? '1' : '0'); } catch (e) {}
+    fixCache.clear();
+  };
+
+  H._renderUnits = function (res) { panelRes = res; buildPanel(); renderUnits(res); };
+
   H.setEnabled = function (on) {
     H.cfg.enabled = !!on;
     try { localStorage.setItem('inkboard.hwr.enabled', on ? '1' : '0'); } catch (e) {}
@@ -705,6 +911,8 @@ window.IB = window.IB || {};
     try {
       const v = localStorage.getItem('inkboard.hwr.enabled');
       if (v === '0') H.cfg.enabled = false;
+      const ac = localStorage.getItem('inkboard.hwr.autocorrect');
+      if (ac === '0') H.cfg.autocorrect = false;
     } catch (e) {}
     // 选中工具条的"识别"按钮由 ui.js 挂；这里只保证 Esc 能关面板
     document.addEventListener('keydown', function (e) {
