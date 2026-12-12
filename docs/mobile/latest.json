@@ -1,6 +1,6 @@
 {
-  "version": "1.13.2",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.2/InkBoard-1.13.2-android.apk",
-  "notes": "手写认字之后自动纠错：认错的英文单词会被词典改回来（Goverment→Government、recieve→receive），形近的 i/l、o/0、u/v、c/e 都算，人名地名国名这类专有名词不会被动。识别面板上纠过的字会标成蓝灰色，点一下能反悔回原样。设置 → 输入与手势 → 「英文自动纠错」可关。",
-  "at": "2026-12-12T04:18:31.662Z"
+  "version": "1.13.3",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.3/InkBoard-1.13.3-android.apk",
+  "notes": "插入视频：首帧海报 + 原地播放条（倍速/全屏/静音/进度），八点缩放拖角锁比例；手机端视频缩略图与全屏看片",
+  "at": "2026-12-12T06:08:02.830Z"
 }
