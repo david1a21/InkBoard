@@ -87,12 +87,13 @@ IB.__uitest.step1 = async function () {
     try {
       const reopened = await IB.pdf.open(IB.storage.b64ToBytes(IB.__uitest.pdfB64), function () { });
       ok('导出的 PDF 能被 PDF 解析器打开', reopened.length === 3, { pages: reopened.length });
-      const img = new Image();
-      await new Promise(function (res, rej) { img.onload = res; img.onerror = rej; img.src = reopened[1].src; });
+      /* v1.20 之后页面对象不再带 src（只存 PDF 引用 + 页号），
+         要验“画得出来”就直接按需渲染这一页，再从画布抽像素 */
+      const pageCv = await IB.pdf.renderNow(reopened[1].pdfId, reopened[1].n, 320);
       const c = document.createElement('canvas');
       c.width = 240; c.height = 320;
       const cx = c.getContext('2d');
-      cx.drawImage(img, 0, 0, 240, 320);
+      cx.drawImage(pageCv, 0, 0, 240, 320);
       const data = cx.getImageData(0, 0, 240, 320).data;
       let nonWhite = 0;
       for (let i = 0; i < data.length; i += 4) {
