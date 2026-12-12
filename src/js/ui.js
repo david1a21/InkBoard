@@ -5045,6 +5045,22 @@ window.IB = window.IB || {};
     });
   })();
 
+  /* 整页手写识别：这个函数本来只给手机用（手机没有套索），桌面一直没接按钮，
+     想整页转文字只能一段段圈。工具栏给一个固定入口，套索那条路照样留着。 */
+  (function initHwrPageButton() {
+    const btn = document.getElementById('btnHwrPage');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      if (!IB.hwr) { UI.toast('这个版本没有识别模块'); return; }
+      if (IB.hwr.cfg && IB.hwr.cfg.enabled === false) {
+        UI.toast('手写识别在设置里被关掉了（设置 → 工具 → 手写识别）');
+        return;
+      }
+      if (IB.hwr.init) IB.hwr.init();
+      IB.hwr.fromPage();
+    });
+  })();
+
   /* ---------------- InkBoard Pro：会员中心 ---------------- */
   const PRO_KEY = 'inkboard.pro';
   /* 开通只走兑换码，没有任何在线支付。

@@ -110,6 +110,9 @@
         <button class="tool" data-tool="mind" title="思维导图 · N">
           <svg viewBox="0 0 24 24"><rect x="2.5" y="9.5" width="7" height="5" rx="1.2"/><rect x="14.5" y="3" width="7" height="4.6" rx="1.2"/><rect x="14.5" y="15.4" width="7" height="4.6" rx="1.2"/><path d="M9.5 12h2.4v-6.7h2.6M11.9 12v7.7h2.6"/></svg>
         </button>
+        <button class="tool" id="btnHwrPage" title="把手写认成文字（整页识别，离线）">
+          <svg viewBox="0 0 24 24"><path d="M4 6.5h9M4 11.5h7M4 16.5h5"/><path d="M13.6 12.6l4.6 3.4-4.6 3.4z"/></svg>
+        </button>
         <div class="tb-divider"></div>
 
         <button class="tool" data-tool="pan" title="平移 · 空格">

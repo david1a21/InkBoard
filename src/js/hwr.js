@@ -250,6 +250,16 @@ window.IB = window.IB || {};
 
   let seedChars = null, seedVecs = null, seedNorm = null, seedLoading = null;
 
+  /* 认不出的时候要给出明确落点：以前这里只 toast 一下就 return，
+     面板里的 loading 文案会一直挂着「正在准备字形库」，看着像卡死了。 */
+  function failPanel(msg) {
+    buildPanel();
+    veil.classList.remove('hidden');
+    veil.classList.add('readonly');
+    ta.value = '';
+    unitBox.innerHTML = '<div class="hwr-empty">' + msg + '</div>';
+  }
+
   H.seedReady = function () { return !!seedVecs; };
   H.seedCount = function () { return seedChars ? seedChars.length : 0; };
 
@@ -435,6 +445,7 @@ window.IB = window.IB || {};
 .hwr-hint{font-size:12px;color:#8C8375;line-height:1.5}
 .hwr-units{display:flex;flex-wrap:wrap;gap:6px;max-height:190px;overflow-y:auto}
 .hwr-loading{font-size:13px;color:#8C8375;padding:14px 2px}
+.hwr-empty{font-size:13px;color:#96603A;padding:12px 2px;line-height:1.65}
 .hwr-chip{display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 8px 5px;border-radius:10px;cursor:pointer;border:1px solid #E6DFD0;background:#FFFCF6}
 .hwr-chip:hover{border-color:rgba(200,146,90,.6);background:#FFF8EC}
 .hwr-chip.low{border-color:rgba(200,146,90,.55);background:rgba(200,146,90,.07)}
@@ -836,8 +847,14 @@ window.IB = window.IB || {};
     if (!H.cfg.enabled) { toast('手写识别在设置里被关掉了'); return; }
     const strokes = sel.strokes.slice();
     const go = function () {
-      const res = H.recognizeStrokes(strokes, 8);
-      if (!res.units.length) { toast('圈里的笔迹太淡或太少，认不出'); return; }
+      let res;
+      try { res = H.recognizeStrokes(strokes, 8); }
+      catch (e) { failPanel('识别出错了：' + String((e && e.message) || e)); return; }
+      if (!res.units.length) {
+        failPanel('这几笔没认出字：笔画太淡、几笔连在一起，或者本来就是画的图。分开一点、慢一点会好认。');
+        toast('圈里的笔迹太淡或太少，认不出');
+        return;
+      }
       res.strokes = strokes;
       panelRes = res;
       buildPanel();
@@ -873,8 +890,14 @@ window.IB = window.IB || {};
     if (!strokes.length) { toast('这一页还没有手写'); return; }
     if (strokes.length > 1400) { toast('这一页笔迹太多（' + strokes.length + ' 条），分页认会更准'); return; }
     const go = function () {
-      const res = H.recognizeStrokes(strokes, 8);
-      if (!res.units.length) { toast('没认出东西，换个页试试'); return; }
+      let res;
+      try { res = H.recognizeStrokes(strokes, 8); }
+      catch (e) { failPanel('识别出错了：' + String((e && e.message) || e)); return; }
+      if (!res.units.length) {
+        failPanel('这一页的笔迹没认出字：笔画太淡、太连，或者本来就是画图。分开一点、慢一点会好认。');
+        toast('没认出东西，换个页试试');
+        return;
+      }
       res.strokes = strokes;
       panelRes = res;
       buildPanel();
