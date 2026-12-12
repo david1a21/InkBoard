@@ -15,6 +15,14 @@
   const AGAIN_WAIT = 10 * 60 * 1000;   // 答错：这一轮里 10 分钟后再见
 
   function doc() { return IB.doc && IB.doc.doc; }
+  /* 同一份代码要跑在桌面（IB.ui.toast）和手机壳（IB.mui.toast）上 */
+  function toast(m, ms) {
+    try {
+      if (IB.ui && IB.ui.toast) return toast(m, ms);
+      if (IB.mui && IB.mui.toast) return IB.mui.toast(m);
+    } catch (_) { }
+  }
+  S.toast = toast;
   function store() {
     const d = doc();
     if (!d) return { decks: [] };
@@ -106,6 +114,7 @@
 
   /* ---------- 排期 ---------- */
   S.dueCount = function (deck) {
+    if (!deck || !deck.cards) return 0;
     const now = Date.now();
     let n = 0;
     for (let i = 0; i < deck.cards.length; i++) if (deck.cards[i].due <= now) n++;
@@ -296,7 +305,7 @@
     const cards = mode === 'all' ? deck.cards.slice()
       : S.dueCards(deck);
     if (!cards.length) {
-      IB.ui.toast(deck.cards.length
+      toast(deck.cards.length
         ? '这个卡组今天没有到期的，歇着吧（想全过一遍就点「练习全部」）'
         : '这个卡组还没有卡片：用套索圈住要背的内容，点工具条上的「做成卡片」', 4200);
       return;
@@ -308,6 +317,28 @@
     v.appendChild(veh);
     renderCard(false);
   }
+  /* 跨卡组：手机端没有面板，就一个「复习」按钮 —— 把所有到期的卡汇到一起过。
+     mode='all' 是练习（不看排期）。 */
+  S.startAll = function (mode) {
+    const decks = store().decks;
+    let queue = [];
+    decks.forEach(function (d) {
+      const arr = mode === 'all' ? d.cards.slice() : S.dueCards(d);
+      queue = queue.concat(arr);
+    });
+    if (!queue.length) {
+      if (!decks.length) { toast('这台设备上还没有卡片：卡片在电脑上做（套索圈住 → 「卡片」）', 4200); return; }
+      toast('今天没有到期的卡，歇着吧', 3000);
+      return;
+    }
+    session = { deck: { id: '__all', name: '全部到期的卡', cards: [] }, queue: queue, done: 0, again: 0, hard: 0, good: 0 };
+    const v = buildVeil();
+    v.innerHTML = '';
+    veh = el('div', 'study-card');
+    v.appendChild(veh);
+    renderCard(false);
+  };
+
   S.startReview = function (deckId, mode) {
     const deck = S.findDeck(deckId);
     if (!deck) return;
@@ -368,7 +399,7 @@
       const q = card.querySelector('.maker-q').value.trim();
       const a = card.querySelector('.maker-a').value.trim();
       const deckId = sel.value;
-      if (!q && !a && !(opt && opt.img)) { IB.ui.toast('总得有点内容吧：写个问题，或者先圈一块出来'); return; }
+      if (!q && !a && !(opt && opt.img)) { toast('总得有点内容吧：写个问题，或者先圈一块出来'); return; }
       const deck = S.findDeck(deckId);
       const flip = !!card.querySelector('.maker-flip').checked;
       const img = (opt && opt.img) || '';
@@ -379,9 +410,9 @@
         page: opt && opt.page
       });
       closeMaker();
-      IB.ui.toast('存好了 · 「' + (deck ? deck.name : '卡组') + '」现在 ' +
+      toast('存好了 · 「' + (deck ? deck.name : '卡组') + '」现在 ' +
         (deck ? deck.cards.length : 1) + ' 张', 2600);
-      if (IB.ui && IB.ui.renderStudyPane) IB.ui.renderStudyPane();
+      try { if (IB.ui && IB.ui.renderStudyPane) IB.ui.renderStudyPane(); } catch (_) { }
     });
     maker.appendChild(card);
     document.body.appendChild(maker);   // 少了这一句，窗子造好了却没人挂到页面上
@@ -411,7 +442,7 @@
         ]);
       });
     });
-    if (rows.length <= 1) { IB.ui.toast('还没有卡片可导'); return 0; }
+    if (rows.length <= 1) { toast('还没有卡片可导'); return 0; }
     const csv = rows.map(function (r) {
       return r.map(function (v) {
         const t = String(v == null ? '' : v);
@@ -425,7 +456,7 @@
     document.body.appendChild(a);
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-    IB.ui.toast('导出 ' + (rows.length - 1) + ' 张卡 · 拖进 Anki 或 Excel 都能打开', 3600);
+    toast('导出 ' + (rows.length - 1) + ' 张卡 · 拖进 Anki 或 Excel 都能打开', 3600);
     return rows.length - 1;
   };
 
@@ -434,7 +465,7 @@
     const sel = IB.tools.getSelection && IB.tools.getSelection();
     if (!sel || !sel.bbox) {
       S.openMaker({ img: '', page: IB.doc.pageIndex });
-      IB.ui.toast('先圈一块再点这个，圈住的东西会自动当答案', 3200);
+      toast('先圈一块再点这个，圈住的东西会自动当答案', 3200);
       return;
     }
     const img = S.snap(sel.pageIdx == null ? IB.doc.pageIndex : sel.pageIdx, sel.bbox);

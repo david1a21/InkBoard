@@ -629,3 +629,173 @@ body[data-mode='note'] #dockNote .dk i { font-size: 9.5px; letter-spacing: 0; }
   background: #C8925A;
   box-shadow: 0 0 0 2px var(--dock-bg, #17130F);
 }
+
+/* ---------------- 学习卡（面板列表 + 复习层） ----------------
+   复习层是「全屏、只有一张纸」的思路：卡片本身是纸色，
+   其余压到接近全黑，眼睛只会落在要背的那一块上。 */
+.study-decks { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.study-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 10px 9px 11px; border-radius: 10px;
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.study-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.study-row-main b {
+  font-size: 13px; font-weight: 600; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.study-row-acts { flex: none; display: flex; align-items: center; gap: 4px; }
+.study-all-row { padding: 2px 0 8px; }
+.study-row-meta { font-size: 11.5px; color: var(--muted); }
+.study-row-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.ghost-btn.hot { border-color: rgba(200, 146, 90, 0.55); color: var(--accent-2); background: var(--accent-soft); }
+
+.study-cards { margin: -4px 0 6px; }
+.study-cards > summary {
+  cursor: pointer; list-style: none; font-size: 12px; color: var(--muted);
+  padding: 6px 4px;
+}
+.study-cards > summary::-webkit-details-marker { display: none; }
+.study-cards > summary::before { content: '▸ '; color: var(--accent); }
+.study-cards[open] > summary::before { content: '▾ '; }
+.study-item {
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.028);
+  margin-bottom: 5px;
+}
+.study-item-thumb {
+  width: 54px; height: 42px; border-radius: 6px; overflow: hidden; flex: none;
+  background: #FFFDF7; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; color: #8B7E6C;
+}
+.study-item-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.study-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.study-item-text b { font-size: 12px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.study-item-text span { font-size: 11px; color: var(--muted); }
+
+.study-veil {
+  position: fixed; inset: 0; z-index: 900;
+  background: rgba(10, 9, 8, 0.74);
+  backdrop-filter: blur(14px) saturate(0.9);
+  -webkit-backdrop-filter: blur(14px) saturate(0.9);
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+}
+.study-card {
+  width: min(720px, 100%); max-height: 100%;
+  display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px; box-shadow: var(--shadow); overflow: hidden;
+}
+.study-top {
+  display: flex; align-items: center; gap: 10px;
+  padding: 13px 16px; border-bottom: 1px solid var(--line); flex: none;
+}
+.study-deck { font-size: 12.5px; color: var(--accent-2); font-weight: 600; letter-spacing: 0.2px; }
+.study-prog { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.study-x {
+  border: none; background: none; color: var(--muted); font-size: 12px;
+  cursor: pointer; padding: 4px 6px; border-radius: 7px;
+}
+.study-x:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+
+.study-body {
+  flex: 1; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: 14px; padding: 20px 18px;
+}
+.study-side {
+  background: var(--paper); color: #22252C; border-radius: 13px;
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 8px;
+}
+.study-side.answer { background: #FBF6EA; box-shadow: inset 0 0 0 1px rgba(200, 146, 90, 0.35); }
+.study-tag { font-size: 10.5px; letter-spacing: 1.4px; color: #A08E77; font-weight: 600; }
+.study-text { font-size: 19px; line-height: 1.6; word-break: break-word; }
+.study-text.dim { color: #9A8F7F; font-size: 15px; }
+.study-img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; }
+.study-acts {
+  display: flex; gap: 9px; padding: 14px 16px; flex: none;
+  border-top: 1px solid var(--line); justify-content: flex-end; flex-wrap: wrap;
+}
+.study-btn {
+  border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04);
+  color: var(--text); font-size: 13px; padding: 9px 16px; border-radius: 10px; cursor: pointer;
+  font-family: inherit;
+}
+.study-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.study-btn.primary { background: var(--accent); border-color: transparent; color: #201A14; font-weight: 600; }
+.study-btn.primary:hover { background: var(--accent-2); }
+.study-btn.bad { border-color: rgba(224, 112, 95, 0.55); color: #F0A79A; }
+.study-btn.mid { border-color: rgba(224, 179, 124, 0.4); color: var(--accent-2); }
+
+.study-done { padding: 34px 18px 10px; text-align: center; }
+.study-done-num { font-size: 46px; font-weight: 700; color: var(--accent-2); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.study-done-cap { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.study-done-line { font-size: 13px; color: var(--text); margin-top: 14px; }
+.study-done-hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+/* 做卡片的小窗 */
+.study-card.maker { width: min(820px, 100%); }
+.maker-body { display: flex; gap: 16px; padding: 16px 18px; overflow: auto; }
+.maker-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.maker-lab { font-size: 11.5px; color: var(--muted); letter-spacing: 0.3px; margin-top: 4px; }
+.maker-q, .maker-a, .maker-deck {
+  width: 100%; box-sizing: border-box;
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 9px;
+  padding: 9px 10px; font-size: 13px; font-family: inherit; resize: vertical;
+}
+.maker-q:focus, .maker-a:focus { outline: none; border-color: rgba(200, 146, 90, 0.6); }
+.maker-img {
+  flex: 1; min-height: 150px; border-radius: 10px; overflow: hidden;
+  background: var(--paper); display: flex; align-items: center; justify-content: center;
+}
+.maker-img img { max-width: 100%; max-height: 320px; display: block; }
+.maker-noimg { color: #A08E77; font-size: 12px; padding: 26px; text-align: center; }
+
+/* PDF 目录 */
+.outline-list { display: flex; flex-direction: column; gap: 1px; max-height: 56vh; overflow: auto; }
+.outline-item {
+  display: flex; align-items: center; gap: 10px;
+  text-align: left; border: none; background: none; color: var(--text);
+  font-size: 13px; padding: 8px 12px; border-radius: 8px; cursor: pointer;
+  font-family: inherit;
+}
+.outline-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.outline-p { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0.4px; }
+.outline-item:hover { background: rgba(255, 255, 255, 0.06); }
+.outline-item:disabled { color: var(--muted); cursor: default; }
+.outline-item.lv1 { font-size: 12.5px; color: #D8CEBE; }
+.outline-item.lv2, .outline-item.lv3 { font-size: 12px; color: var(--muted); }
+.modal.wide { width: min(560px, 92vw); }
+.maker-check {
+  display: flex; align-items: flex-start; gap: 7px;
+  font-size: 11.5px; color: var(--muted); line-height: 1.5; margin-top: 10px;
+}
+.maker-check input { margin-top: 2px; accent-color: var(--accent); }
+
+/* 手机：屏幕窄，留白收紧，字号放大一点 */
+.study-veil { padding: 12px; }
+.study-card { width: 100%; max-height: 92vh; border-radius: 16px; }
+.study-body { padding: 14px 13px; gap: 11px; }
+.study-side { padding: 13px 14px; border-radius: 11px; }
+.study-text { font-size: 17px; line-height: 1.65; }
+.study-acts { padding: 11px 12px; gap: 7px; }
+.study-btn { flex: 1; padding: 12px 10px; font-size: 13.5px; }
+.study-img { max-height: 42vh; object-fit: contain; }
+.study-top { padding: 11px 13px; }
+
+/* 手机上不糊背景：一是省电省 GPU（backdrop-filter 在中低端机上很贵），
+   二是它和子元素的合成容易让按钮底色发灰。 */
+.study-veil {
+  /* 手机顶栏/底栏各有自己的层叠上下文，900/9999 都被压不住，直接拉满 */
+  z-index: 2147483000;
+  transform: translateZ(0);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(8, 7, 6, 0.93);
+}
+/* 底栏在 note 模式下有一条 body[data-mode='note'] .primary 的规则
+   （优先级 0,2,1）比 .study-btn.primary（0,2,0）高，会把主按钮压成 0.22 的淡铜色，
+   连字色都换成 #7A4A1E —— 手机上看着就是"按钮是灰的、点不动"。这里正面压回去。 */
+.study-veil .study-btn.primary { background: #E0B37C !important; border-color: transparent !important; color: #221A12 !important; font-weight: 600; }
+.study-veil .study-btn.primary:active { background: #C8925A !important; }

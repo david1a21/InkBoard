@@ -31,6 +31,8 @@
   };
 
   function openSheet(id) {
+    // 「更多」里的学习卡说明行要按当前卡片数重算，不然永远停在上次启动时的数字
+    if (id === 'moreSheet' && typeof syncStudyNote === 'function') syncStudyNote();
     $$('.sheet').forEach(function (s) { if (s.id !== id) s.classList.remove('open'); });
     const el = document.getElementById(id);
     if (el) el.classList.add('open');
@@ -77,6 +79,19 @@
     if (s && msg) { s.textContent = msg; s.style.color = bad ? '#FF9C9C' : '#6F7789'; }
     paintChrome();
   }
+
+  /* 「学习卡」那一行的说明：顺手报一下今天到期多少张，不用点进去才知道 */
+  function syncStudyNote() {
+    const el = $('#studyNote');
+    if (!el || !IB.study) return;
+    let n = 0, total = 0;
+    IB.study.decks().forEach(function (d) { n += IB.study.dueCount(d); total += d.cards.length; });
+    el.textContent = total
+      ? ('共 ' + total + ' 张卡，今天到期 ' + n + ' 张。卡片在电脑上做（套索圈住 → 「卡片」），手机上背。')
+      : '卡片在电脑上做（套索圈住 → 工具条「卡片」），手机上背：只有到期的卡会出来。';
+  }
+  IB.mui = IB.mui || {};
+  IB.mui.syncStudyNote = syncStudyNote;
 
   /* ---------------- 更多面板 ---------------- */
   function buildBrushRow() {
@@ -911,6 +926,14 @@
     }
     $('#btnMore').addEventListener('click', openMore);
     $('#btnMoreNote').addEventListener('click', openMore);
+
+    const bStudy = $('#btnStudyStart');
+    if (bStudy) bStudy.onclick = function () {
+      if (!IB.study) { IB.mui.toast('这个包还没带上学习卡'); return; }
+      closeSheets();
+      IB.study.startAll('smart');
+    };
+    syncStudyNote();
 
     // 5. 更多面板里的控件
     $('#sizeRange').addEventListener('input', function () {
