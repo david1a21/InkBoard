@@ -1,6 +1,6 @@
 {
-  "version": "1.12.9",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.12.9/InkBoard-1.12.9-android.apk",
-  "notes": "学习卡进手机了：手机上直接刷「今天到期的卡」，忘了/有点印象/记住了三键打分，答错的卡自动放回本轮队尾。桌面端还能把套索圈住的内容一键做成卡片、导出 CSV 喂给 Anki。另外 PDF 目录也能跳了。",
-  "at": "2026-12-12T01:39:41.026Z"
+  "version": "1.13.1",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.1/InkBoard-1.13.1-android.apk",
+  "notes": "手写能认字了：电脑上套索圈住手写 → 工具条「识别」→ 候选里点一下 → 原地变成能复制的文字；手机上「更多 → 把手写认成文字」整页认。全程离线，认过的字会记住。",
+  "at": "2026-12-12T03:53:51.187Z"
 }
