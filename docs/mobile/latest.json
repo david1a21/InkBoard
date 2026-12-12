@@ -1,6 +1,6 @@
 {
-  "version": "1.13.6",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.6/InkBoard-1.13.6-android.apk",
-  "notes": "600 页 PDF 秒开；手机端可直接导入 PDF 并先看预览再到画布批注；整本导出可中途取消",
-  "at": "2026-12-12T09:29:52.192Z"
+  "version": "1.13.7",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.7/InkBoard-1.13.7-android.apk",
+  "notes": "删除笔记本不会再自己回来；600 页 PDF 秒开；手机可直接导入 PDF、看预览再到画布批注",
+  "at": "2026-12-12T11:36:15.686Z"
 }
