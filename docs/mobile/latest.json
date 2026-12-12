@@ -1,6 +1,6 @@
 {
-  "version": "1.13.3",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.3/InkBoard-1.13.3-android.apk",
-  "notes": "插入视频：首帧海报 + 原地播放条（倍速/全屏/静音/进度），八点缩放拖角锁比例；手机端视频缩略图与全屏看片",
-  "at": "2026-12-12T06:08:02.830Z"
+  "version": "1.13.4",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.4/InkBoard-1.13.4-android.apk",
+  "notes": "铅笔重做：石墨颗粒透出纸纹、压感定浓淡、边缘带灰晕；选铅笔出现铅笔光标",
+  "at": "2026-12-12T07:51:25.929Z"
 }
