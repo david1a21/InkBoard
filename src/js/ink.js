@@ -154,7 +154,7 @@ window.IB = window.IB || {};
      纹理按颜色缓存，锚在设备像素上（见 pencilPattern 里的 setTransform），
      所以 40% 的整页视图和 400% 的放大视图都是细颗粒，不会糊成一片灰。 */
   const PENCIL_TILE = 128;
-  const PENCIl_SOFT = { halo: 1.22, haloA: 0.16, bodyA: 1.0, core: 0.54, coreA: 0.55 };
+  const PENCIl_SOFT = { halo: 1.20, haloA: 0.14, bodyA: 1.0, core: 0.62, coreA: 0.62 };
   const patCache = new Map();
 
   /* 确定性哈希：同一个像素永远同一个值。重绘、缩放、换页、导出都对得上，
@@ -200,7 +200,7 @@ window.IB = window.IB || {};
         let a = (0.62 + 0.38 * smear) * (0.74 + 0.42 * patch);   // 0.46~1.00
         a = Math.min(1, a * (0.86 + 0.20 * clump));
         /* 针孔：约一成面积完全不着墨，纸从这里透出来 */
-        if (smear < 0.26 && clump < 0.34) a *= 0.28;      // 纸的凹处：浅到几乎没石墨
+        if (smear < 0.22 && clump < 0.30) a *= 0.40;      // 纸的凹处：石墨压不上去
         else if (h2(x, y, 7) < 0.02) a *= 0.45;
         const i = (y * PENCIL_TILE + x) * 4;
         d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
@@ -269,7 +269,7 @@ window.IB = window.IB || {};
     const avg = Math.max(0, Math.min(1, cnt ? sum / cnt : 0.5));
     /* 轻擦 0.35、压重 1.0：铅笔的手感一半在宽度、一半在浓淡，
        只做宽度会变成一支会变粗的钢笔。 */
-    const w = 0.46 + 0.54 * avg;
+    const w = 0.50 + 0.50 * avg;
     return stroke.alpha != null ? w * Math.max(0.15, Math.min(1, stroke.alpha)) : w;
   }
 
