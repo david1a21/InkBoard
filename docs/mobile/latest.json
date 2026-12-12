@@ -1,6 +1,6 @@
 {
-  "version": "1.13.5",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.5/InkBoard-1.13.5-android.apk",
-  "notes": "铅笔重做：石墨颗粒透出纸纹、压感定浓淡、边缘带灰晕；选铅笔会换上铅笔光标",
-  "at": "2026-12-12T07:58:14.347Z"
+  "version": "1.13.6",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.6/InkBoard-1.13.6-android.apk",
+  "notes": "600 页 PDF 秒开；手机端可直接导入 PDF 并先看预览再到画布批注；整本导出可中途取消",
+  "at": "2026-12-12T09:29:52.192Z"
 }
