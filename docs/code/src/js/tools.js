@@ -541,6 +541,8 @@ window.IB = window.IB || {};
     const b = brushDefaults(tool);
     live = ink.create({
       brush: b.brush, color: b.color, size: b.size,
+      /* 只有真正的数位笔才把压感当宽度依据（鼠标的 pressure 恒 0.5） */
+      pen: e.pointerType === 'pen',
       points: [{ x: d.x, y: d.y, p: pressureOf(e), t: 0 }]
     });
     lastDoc = { x: d.x, y: d.y };

@@ -69,9 +69,23 @@ window.IB = window.IB || {};
        以前这里仍然用笔刷自己的 minRatio（钢笔低到 0.16）：手轻一点、抬笔收尾时
        线宽掉到六分之一，看上去就是一根带尖的笔锋——开关明明关了，看着却没关。
        现在关就是真的关：整条线粗细基本一致，只留一点点按压力度。 */
-    let w = fl0 > 0
-      ? base * (cfg.minRatio + (1 - cfg.minRatio) * q)
-      : base * (0.86 + 0.14 * q);
+    /* 压感永远管粗细，flavor 只管速度调制与首尾收锋。
+       以前 flavor=0 时压感被塞进 0.86~1 这 14% 的窄带里——数位板上
+       「HUD 里压感数字在跳、笔迹粗细纹丝不动」就是这么来的，
+       而设置里那句提示明明写着「线宽只听压感」。现在是真的只听压感：
+       轻按到四分之一，重按到满宽（笔刷自己的 minRatio 更极端时退回 0.25，
+       免得一抬笔就收成针尖）。 */
+    const pr = Math.max(0.25, cfg.minRatio);
+    let w;
+    if (stroke.pen === true) {
+      w = base * (pr + (1 - pr) * q);
+    } else if (fl0 > 0) {
+      w = base * (cfg.minRatio + (1 - cfg.minRatio) * q);
+    } else {
+      /* 没有 pen 标记的老笔迹、以及鼠标/手指写的：维持原样，
+         不然打开旧笔记会整页变细。 */
+      w = base * (0.86 + 0.14 * q);
+    }
     if (cfg.grain && i != null) {
       // 确定性伪随机：同一个点索引永远得到同一个宽度，
       // 这样实时增量绘制和整笔重绘的颗粒完全对得上，不会闪。
@@ -553,8 +567,12 @@ window.IB = window.IB || {};
       shape: o.shape || null,
       mode: o.mode || (o.shape ? 'stroke' : 'fill'),
       points: o.points || [],
+      /* 这一笔是不是数位笔写的。宽度模型要据此决定压感算不算数：
+         鼠标/手指的 pressure 恒为 0.5，套强压感公式会把整条线压细。 */
+      pen: o.pen === true ? true : undefined,
       t0: o.t0 != null ? o.t0 : Date.now()
     };
+    if (stroke.pen === undefined) delete stroke.pen;
     ink.recalcBBox(stroke);
     return stroke;
   };
