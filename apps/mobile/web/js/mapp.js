@@ -1094,6 +1094,12 @@
     })();
 
     // 6. 笔记本 / 同步
+    $('#btnHwrPage').addEventListener('click', function () {
+      closeSheets();
+      if (!IB.hwr) { M.toast('这个版本没有识别模块'); return; }
+      if (IB.hwr.init) IB.hwr.init();
+      setTimeout(function () { IB.hwr.fromPage(); }, 120);
+    });
     $('#btnBooks').addEventListener('click', function () { renderBooks(); openSheet('booksSheet'); });
     $('#docTitle').addEventListener('click', function () {
       const cur = IB.doc.doc.title || '未命名笔记';

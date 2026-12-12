@@ -411,6 +411,49 @@ window.IB = window.IB || {};
   };
 
 
+
+  /* ---------------- 样式：跟着脚本走，桌面和手机共用一份 ---------------- */
+
+  const CSS = `
+.hwr-veil{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(26,22,18,.52);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.hwr-veil.hidden{display:none}
+.hwr-card{width:min(560px,calc(100vw - 48px));background:#FFFDF7;border-radius:18px;box-shadow:0 24px 64px rgba(30,22,14,.28);padding:18px 20px 16px;display:flex;flex-direction:column;gap:12px;max-height:86vh;overflow:auto}
+.hwr-head{display:flex;align-items:center;gap:10px}
+.hwr-head b{font-size:15px;color:#2A2620}
+.hwr-meta{font-size:12px;color:#8C8375;font-variant-numeric:tabular-nums}
+.hwr-x{margin-left:auto;width:26px;height:26px;border-radius:8px;border:none;background:rgba(32,26,20,.05);color:#6B6355;cursor:pointer;font-size:13px}
+.hwr-x:hover{background:rgba(32,26,20,.1)}
+.hwr-text{width:100%;min-height:84px;resize:vertical;border:1px solid #E6DFD0;border-radius:12px;padding:12px 13px;font-size:19px;line-height:1.7;color:#23201B;background:#FFFCF6;outline:none;font-family:inherit;box-sizing:border-box}
+.hwr-text:focus{border-color:rgba(200,146,90,.75);box-shadow:0 0 0 3px rgba(200,146,90,.14)}
+.hwr-hint{font-size:12px;color:#8C8375;line-height:1.5}
+.hwr-units{display:flex;flex-wrap:wrap;gap:6px;max-height:190px;overflow-y:auto}
+.hwr-loading{font-size:13px;color:#8C8375;padding:14px 2px}
+.hwr-chip{display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 8px 5px;border-radius:10px;cursor:pointer;border:1px solid #E6DFD0;background:#FFFCF6}
+.hwr-chip:hover{border-color:rgba(200,146,90,.6);background:#FFF8EC}
+.hwr-chip.low{border-color:rgba(200,146,90,.55);background:rgba(200,146,90,.07)}
+.hwr-chip canvas{display:block}
+.hwr-chip-t{font-size:15px;color:#2A2620;line-height:1.15}
+.hwr-cands{display:flex;flex-wrap:wrap;gap:5px;width:100%;margin:4px 0 8px}
+.hwr-cand{min-width:34px;padding:6px 8px;border-radius:9px;cursor:pointer;border:1px solid #E6DFD0;background:#FFFCF6;font-size:16px;color:#2A2620}
+.hwr-cand:hover{border-color:#C8925A;background:#FFF4E3}
+.hwr-cand.ghost{font-size:12px;color:#7C7365}
+.hwr-acts{display:flex;gap:8px;justify-content:flex-end}
+.hwr-btn{padding:9px 16px;border-radius:11px;cursor:pointer;font-size:13px;border:1px solid #E6DFD0;background:#FFFCF6;color:#3A342B;font-family:inherit}
+.hwr-btn:hover{background:#FFF6E8}
+.hwr-btn.primary{background:#C8925A;border-color:#C8925A;color:#1F1811;font-weight:600}
+.hwr-btn.primary:hover{background:#D6A068}
+.hwr-veil.readonly #hwrApply{display:none}
+@media (max-width:560px){.hwr-card{width:calc(100vw - 24px);padding:15px 15px 13px;border-radius:16px}.hwr-text{font-size:18px;min-height:70px}.hwr-btn{flex:1;text-align:center}}
+`;
+
+  function injectStyle() {
+    if (document.getElementById('hwr-style')) return;
+    const st = document.createElement('style');
+    st.id = 'hwr-style';
+    st.textContent = CSS;
+    document.head.appendChild(st);
+  }
+
   /* ---------------- 界面 ---------------- */
 
   let veil = null, ta = null, unitBox = null, metaEl = null, panelRes = null;
@@ -509,7 +552,10 @@ window.IB = window.IB || {};
     });
     const lowN = res.units.filter(function (u) { return u.top.length < 1 || (u.top[1] && u.top[0].score - u.top[1].score < 0.035); }).length;
     if (metaEl) metaEl.textContent = res.units.length + ' 个字' + (lowN ? ' · ' + lowN + ' 个存疑' : '');
-    if (lowN === 0 && res.units.length) veil.querySelector('#hwrHint').textContent = '都挺有把握的，直接替换就行。';
+    if (lowN === 0 && res.units.length) {
+      const ro = veil.classList.contains('readonly');
+      veil.querySelector('#hwrHint').textContent = ro ? '都挺有把握的，直接复制就行。' : '都挺有把握的，直接替换就行。';
+    }
   }
 
   function openCand(i, chip) {
@@ -598,6 +644,7 @@ window.IB = window.IB || {};
       res.strokes = strokes;
       panelRes = res;
       buildPanel();
+      veil.classList.remove('readonly');
       ta.value = res.text;
       renderUnits(res);
       veil.classList.remove('hidden');
@@ -615,12 +662,46 @@ window.IB = window.IB || {};
     } else go();
   };
 
+
+  /* 整页识别：手机没有套索，就整页认。
+     认完只给复制，不提供"替换笔迹"—— 把整页手写删掉换成文本，是没人想要的。 */
+  H.fromPage = function () {
+    if (!H.cfg.enabled) { toast('手写识别在设置里被关掉了'); return; }
+    const idx = (IB.doc.pageIndex != null) ? IB.doc.pageIndex : 0;
+    const pg = IB.doc.page(idx);
+    if (!pg) { toast('没有当前页'); return; }
+    const strokes = [];
+    for (const k in pg.ink) for (const st of pg.ink[k]) strokes.push(st);
+    if (!strokes.length) { toast('这一页还没有手写'); return; }
+    if (strokes.length > 1400) { toast('这一页笔迹太多（' + strokes.length + ' 条），分页认会更准'); return; }
+    const go = function () {
+      const res = H.recognizeStrokes(strokes, 8);
+      if (!res.units.length) { toast('没认出东西，换个页试试'); return; }
+      res.strokes = strokes;
+      panelRes = res;
+      buildPanel();
+      veil.classList.add('readonly');
+      ta.value = res.text;
+      renderUnits(res);
+      veil.classList.remove('hidden');
+    };
+    if (!H.seedReady()) {
+      buildPanel();
+      veil.classList.add('readonly');
+      veil.classList.remove('hidden');
+      ta.value = '';
+      unitBox.innerHTML = '<div class="hwr-loading">正在准备字形库（第一次会慢一点，之后都在本地）…</div>';
+      H.loadSeed(function (ok) { if (!ok) toast('字形库没加载上'); go(); });
+    } else go();
+  };
+
   H.setEnabled = function (on) {
     H.cfg.enabled = !!on;
     try { localStorage.setItem('inkboard.hwr.enabled', on ? '1' : '0'); } catch (e) {}
   };
 
   H.init = function () {
+    injectStyle();
     try {
       const v = localStorage.getItem('inkboard.hwr.enabled');
       if (v === '0') H.cfg.enabled = false;

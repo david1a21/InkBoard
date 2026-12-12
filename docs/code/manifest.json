@@ -1,11 +1,11 @@
 {
-  "version": "1.13.0",
+  "version": "1.13.1",
   "shell": "1.12.0",
-  "builtAt": "2026-12-12T03:47:49.097Z",
+  "builtAt": "2026-12-12T03:50:07.339Z",
   "count": 22,
-  "bytes": 1193200,
+  "bytes": 1194541,
   "files": {
-    "src/css/app.css": "dc595c9224830de5330632e93d8ca69c",
+    "src/css/app.css": "c462cf2c35b14034d254d210f5ffdf4d",
     "src/index.html": "dea0b3d416477304fbc85c0fedf198ae",
     "src/js/app.js": "247763bac5e3bb6c703341d2c4b34361",
     "src/js/cloud.js": "7fc100bb5607b2861a2236377f8a902c",
@@ -13,7 +13,7 @@
     "src/js/docx.js": "e23c5e043e2bac05d6b822e9ba378e5b",
     "src/js/export.js": "7eededff4093b45d5da53949cc27f8c2",
     "src/js/hwr-seed.js": "abcf4a4b8f5753c847b201f1d4f5c42a",
-    "src/js/hwr.js": "751c707c59d6a1b20dc56ce018374d5c",
+    "src/js/hwr.js": "c4a611d210e993738a3f617576586e13",
     "src/js/ink.js": "e5e7760c0258cf9612adf624813991eb",
     "src/js/office.js": "d95ea328ee6a8b380b15c7a792784a96",
     "src/js/pdf.js": "a241bcf4f0ed5d197e3cfac41b9bec4a",
@@ -29,7 +29,7 @@
     "src/sync.js": "9f6a6aba28e22a3fe691a21b22f9eaa7"
   },
   "sizes": {
-    "src/css/app.css": 150316,
+    "src/css/app.css": 146975,
     "src/index.html": 36197,
     "src/js/app.js": 5064,
     "src/js/cloud.js": 4866,
@@ -37,7 +37,7 @@
     "src/js/docx.js": 24955,
     "src/js/export.js": 11551,
     "src/js/hwr-seed.js": 348669,
-    "src/js/hwr.js": 24470,
+    "src/js/hwr.js": 29152,
     "src/js/ink.js": 21122,
     "src/js/office.js": 9131,
     "src/js/pdf.js": 5603,

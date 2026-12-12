@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const CORE = ['util.js', 'ink.js', 'text.js', 'shapes.js', 'render.js', 'doc.js', 'storage.js', 'study.js'];
+const CORE = ['util.js', 'ink.js', 'text.js', 'shapes.js', 'render.js', 'doc.js', 'storage.js', 'study.js', 'hwr.js'];
 const SRC = path.join(ROOT, 'src', 'js');
 const WEB = path.join(ROOT, 'apps', 'mobile', 'web');
 const OUT = path.join(ROOT, 'apps', 'mobile', 'www');
@@ -42,6 +42,9 @@ for (const f of CORE) {
   fs.copyFileSync(from, path.join(OUT, 'js', f));
 }
 copyDir(path.join(WEB, 'js'), path.join(OUT, 'js'));
+// 手写识别的字形库不常驻，但要跟着包走：手机离线也要能认字
+const seed = path.join(SRC, 'hwr-seed.js');
+if (fs.existsSync(seed)) fs.copyFileSync(seed, path.join(OUT, 'js', 'hwr-seed.js'));
 copyDir(path.join(WEB, 'css'), path.join(OUT, 'css'));
 fs.copyFileSync(path.join(WEB, 'index.html'), path.join(OUT, 'index.html'));
 
