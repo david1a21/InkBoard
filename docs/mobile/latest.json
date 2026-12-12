@@ -1,6 +1,6 @@
 {
-  "version": "1.13.1",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.1/InkBoard-1.13.1-android.apk",
-  "notes": "手写能认字了：电脑上套索圈住手写 → 工具条「识别」→ 候选里点一下 → 原地变成能复制的文字；手机上「更多 → 把手写认成文字」整页认。全程离线，认过的字会记住。",
-  "at": "2026-12-12T03:53:51.187Z"
+  "version": "1.13.2",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.2/InkBoard-1.13.2-android.apk",
+  "notes": "手写认字之后自动纠错：认错的英文单词会被词典改回来（Goverment→Government、recieve→receive），形近的 i/l、o/0、u/v、c/e 都算，人名地名国名这类专有名词不会被动。识别面板上纠过的字会标成蓝灰色，点一下能反悔回原样。设置 → 输入与手势 → 「英文自动纠错」可关。",
+  "at": "2026-12-12T04:18:31.662Z"
 }
