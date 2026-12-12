@@ -409,6 +409,11 @@
               <span class="label">允许触控手势<small>默认关闭，防止手掌误触</small></span>
             </label>
             <label class="switch">
+              <input type="checkbox" id="hwrToggle" />
+              <span class="track"></span>
+              <span class="label">手写识别<small>套索圈住手写笔迹，工具条上会多一个「识别」，把它转成能复制、能搜索的文字。全程离线，笔迹不上传</small></span>
+            </label>
+            <label class="switch">
               <input type="checkbox" id="edgeToggle" />
               <span class="track"></span>
               <span class="label">鼠标贴边唤出面板<small>上边缘唤工具条、左/下边缘唤选页、右边缘唤笔记本；移开自动收回</small></span>
@@ -636,6 +641,7 @@
   <script src="js/office.js"></script>
   <script src="js/cloud.js"></script>
   <script src="js/study.js"></script>
+  <script src="js/hwr.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/app.js"></script>
 </body>

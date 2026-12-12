@@ -102,6 +102,7 @@ window.IB = window.IB || {};
       '<button class="selbar-btn" data-act="thick" title="把选中的笔迹调粗一点">＋</button>' +
       '<span class="selbar-sep"></span>' +
       '<button class="selbar-btn" data-act="copy" title="复制一份（⌘C 也行）">复制</button>' +
+      '<button class="selbar-btn" data-act="rec" title="把手写笔迹认成文字（设置里可关）">识别</button>' +
       '<button class="selbar-btn" data-act="card" title="把圈住的这块做成学习卡">卡片</button>' +
       '<button class="selbar-btn danger" data-act="del" title="删掉（Delete 也行）">删除</button>';
     const box = document.getElementById('board') || document.getElementById('stage');
@@ -131,12 +132,23 @@ window.IB = window.IB || {};
       if (act === 'thin') IB.tools.resizeSelection(0.8);
       else if (act === 'thick') IB.tools.resizeSelection(1.25);
       else if (act === 'copy') { if (IB.tools.copySelection()) { IB.tools.paste(); UI.toast('复制了一份，拖到想要的位置'); } }
+      else if (act === 'rec') {
+        if (IB.hwr) IB.hwr.fromSelection();
+      }
       else if (act === 'card') {
         if (IB.study) IB.study.makeFromSelection();
       }
       else if (act === 'del') { IB.tools.deleteSelection(); }
     });
     return selBar;
+  }
+
+  function syncRecBtn() {
+    if (!selBar) return;
+    const b = selBar.querySelector('[data-act="rec"]');
+    if (!b) return;
+    const on = !!(IB.hwr && IB.hwr.cfg && IB.hwr.cfg.enabled);
+    b.classList.toggle('hidden', !on);
   }
 
   function placeSelBar() {
@@ -180,6 +192,7 @@ window.IB = window.IB || {};
         return;
       }
       selBar.classList.remove('hidden');
+      syncRecBtn();
       syncSelColors(sel);
       placeSelBar();
       if (!selRAF) selRAF = requestAnimationFrame(loopSelBar);
@@ -1283,6 +1296,11 @@ window.IB = window.IB || {};
     $('#touchToggle').addEventListener('change', function (e) { IB.doc.setSetting('touchGestures', e.target.checked); });
     $('#shapeToggle').addEventListener('change', function (e) { IB.doc.setSetting('shapeRecognize', e.target.checked); });
     $('#edgeToggle').addEventListener('change', function (e) { UI.setEdgeHover(e.target.checked); });
+    $('#hwrToggle').addEventListener('change', function (e) {
+      if (IB.hwr) IB.hwr.setEnabled(e.target.checked);
+      syncRecBtn();
+      UI.toast(e.target.checked ? '手写识别开了，套索圈住笔迹就能认字' : '手写识别关了');
+    });
     $('#btnKeys').addEventListener('click', function () { UI.showShortcuts(); });
     $('#hudToggle').addEventListener('change', function (e) {
       IB.doc.setSetting('showHud', e.target.checked);
@@ -1394,6 +1412,7 @@ window.IB = window.IB || {};
     $('#touchToggle').checked = !!s.touchGestures;
     $('#shapeToggle').checked = !!s.shapeRecognize;
     $('#hudToggle').checked = !!s.showHud;
+    if ($('#hwrToggle') && IB.hwr) $('#hwrToggle').checked = !!IB.hwr.cfg.enabled;
     $('#hud').classList.toggle('hidden', !s.showHud);
     const pc = $('#paperColor');
     if (pc && IB.doc.doc.paper.color) pc.value = IB.doc.doc.paper.color;
