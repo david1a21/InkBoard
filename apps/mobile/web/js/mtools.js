@@ -42,8 +42,16 @@
   }
   T.refreshPageY = function () { pageY = activePageY(); };
 
+  /* 压感是否可信：有些笔/板子被报成 mouse，但 pressure 仍是真实 0~1。
+     只认 'pen' 的话，那种设备写出来的线会一根粗细。 */
+  function hasRealPressure(e) {
+    const p = e.pressure;
+    if (p == null) return false;
+    if (e.pointerType === 'pen' || e.pointerType === undefined) return true;
+    return p > 0 && p < 1 && Math.abs(p - 0.5) > 0.03;
+  }
   function pressureOf(e) {
-    if (e.pointerType === 'pen') {
+    if (hasRealPressure(e)) {
       const p = e.pressure;
       if (p == null || p === 0) return 0.35;
       return Math.round(p * 2048) / 2048;
@@ -98,6 +106,7 @@
     const b = brushDefaults(T.tool);
     live = ink.create({
       brush: b.brush, color: b.color, size: b.size,
+      pen: hasRealPressure(e),
       points: [{ x: d.x, y: d.y, p: pressureOf(e), t: 0 }]
     });
     lastDoc = { x: d.x, y: d.y };
@@ -111,6 +120,7 @@
     if (!live) return;
     const raw = docPos(e);
     const p = pressureOf(e);
+    if (live && live.pen !== true && hasRealPressure(e)) { live.pen = true; ink.invalidate(live); }
     const dt = Math.max(1, now - lastT);
     const v = Math.hypot(raw.x - lastDoc.x, raw.y - lastDoc.y) / dt;
 

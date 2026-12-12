@@ -151,14 +151,31 @@ window.IB = window.IB || {};
     return { x: d.x, y: d.y - oy };
   }
 
-  function pressureOf(e) {
+  /* 这一笔的压感可信吗。
+     以前只认 pointerType === 'pen'：有些数位板（部分 Wacom / 国产板在特定驱动下）
+     在 Chromium 里被报成 'mouse'，pressure 仍然是真实的 0~1。
+     结果就是「试笔板上压感范围明明在变，写出来的线却一根粗细」——
+     因为这里直接返回了 0.5，整条笔迹的 p 全被抹平成中点。
+     现在多认一种情况：pressure 不在 0.5 上、也不在两端，就当成真压感。 */
+  function realPressure(e) {
+    const p = e.pressure;
+    if (p == null) return 0.5;
     if (e.pointerType === 'pen' || e.pointerType === undefined) {
-      const p = e.pressure;
-      if (p == null || p === 0) return 0.25;
-      return Math.round(p * 2048) / 2048;   // 2048 级
+      return p === 0 ? 0.25 : Math.round(p * 2048) / 2048;
     }
+    if (p > 0 && p < 1 && Math.abs(p - 0.5) > 0.03) return Math.round(p * 2048) / 2048;
     return 0.5;
   }
+  function hasRealPressure(e) {
+    const p = e.pressure;
+    if (p == null) return false;
+    if (e.pointerType === 'pen' || e.pointerType === undefined) return true;
+    return p > 0 && p < 1 && Math.abs(p - 0.5) > 0.03;
+  }
+
+  function pressureOf(e) { return realPressure(e); }
+  T.hasRealPressure = hasRealPressure;
+  T.realPressure = realPressure;
 
   /* ---------------- 工具选择 ---------------- */
   /* 只要工具的 brush 字段能落到 BRUSH 表里，就是「落笔写字」类工具 */
@@ -541,8 +558,8 @@ window.IB = window.IB || {};
     const b = brushDefaults(tool);
     live = ink.create({
       brush: b.brush, color: b.color, size: b.size,
-      /* 只有真正的数位笔才把压感当宽度依据（鼠标的 pressure 恒 0.5） */
-      pen: e.pointerType === 'pen',
+      /* 只有压感可信的笔才把压力当宽度依据（普通鼠标的 pressure 恒 0.5） */
+      pen: hasRealPressure(e),
       points: [{ x: d.x, y: d.y, p: pressureOf(e), t: 0 }]
     });
     lastDoc = { x: d.x, y: d.y };
@@ -568,6 +585,12 @@ window.IB = window.IB || {};
     // 与 startStroke 用同一套页面局部坐标，否则抬笔后整条笔迹会被按页原点再平移一次
     const raw = docPos(e, gesturePageY);
     const p = pressureOf(e);
+    /* 落笔那一下常常还报不出真压感（有的板子第一个事件是 0.5），
+       后面一旦出现可信压力就把这一笔升级成「带压感」，否则整笔都按等宽画。 */
+    if (live && live.pen !== true && hasRealPressure(e)) {
+      live.pen = true;
+      ink.invalidate(live);
+    }
     // 速度（doc px / ms）
     const dt = Math.max(1, now - lastT);
     const v = Math.hypot(raw.x - lastDoc.x, raw.y - lastDoc.y) / dt;

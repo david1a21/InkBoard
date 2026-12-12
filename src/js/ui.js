@@ -5472,6 +5472,7 @@ window.IB = window.IB || {};
       '<div class="pentest-stats">' +
       '<span>当前笔刷 <b id="ptBrush">—</b></span>' +
       '<span>压感 <b id="ptP">—</b></span>' +
+      '<span>设备 <b id="ptDev">—</b></span>' +
       '<span>最细 / 最粗 <b id="ptW">—</b></span>' +
       '<span>笔速峰值 <b id="ptV">—</b></span>' +
       '</div>' +
@@ -5495,7 +5496,7 @@ window.IB = window.IB || {};
     if ($('#ptBrush')) $('#ptBrush').textContent = brushName;
 
     const done = [];          // 已完成的笔划
-    let cur = null, raf = 0, peakV = 0, pMin = 1, pMax = 0;
+    let cur = null, raf = 0, peakV = 0, pMin = 1, pMax = 0, devType = '—';
 
     function paintBase() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -5527,6 +5528,11 @@ window.IB = window.IB || {};
     }
     function stats() {
       if ($('#ptP')) $('#ptP').textContent = pMax ? (pMin.toFixed(2) + ' – ' + pMax.toFixed(2)) : '—';
+      if ($('#ptDev')) {
+        /* 设备类型是压感问题的第一现场：报 mouse 却带 0~1 压力，
+           说明驱动把笔伪装成鼠标了——以前这种情况整条笔迹会被抹成等宽。 */
+        $('#ptDev').textContent = devType + (cur && cur.pen === false ? '（压力不参与）' : '');
+      }
       if ($('#ptV')) $('#ptV').textContent = peakV ? Math.round(peakV) + ' px/s' : '—';
       if ($('#ptW')) {
         const ws = [];
@@ -5549,8 +5555,12 @@ window.IB = window.IB || {};
       last = { x: p.x, y: p.y, t: performance.now() };
       cur = {
         brush: st.brush, color: st.color, size: (st.sizes && st.sizes[st.brush]) || 5,
+        /* 试笔板上也要打这个标记：它和笔记走同一套宽度算法，
+           不打标记就永远是「等粗」，看起来像压感没生效。 */
+        pen: !!(IB.tools.hasRealPressure && IB.tools.hasRealPressure(e)),
         points: [{ x: p.x, y: p.y, p: e.pressure || 0.5, t: 0 }]
       };
+      devType = String(e.pointerType || '未知');
       peakV = 0; pMin = 1; pMax = 0;
       schedule();
     });
