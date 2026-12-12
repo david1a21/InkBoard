@@ -164,8 +164,20 @@
       row.querySelector('.bk-name').textContent = b.title || '未命名笔记';
       row.onclick = async function (e) {
         if (e.target.closest('.bk-del')) {
-          if (b.id === IB.doc.doc.id) { M.toast('正在用的笔记不能删，先换一本'); return; }
+          const cur = b.id === IB.doc.doc.id;
+          /* 删之前先告诉云同步「这本是删了」，否则下一轮同步会把远端那份搬回来 */
+          if (IB.msync && IB.msync.tombAdd) IB.msync.tombAdd(b.id);
+          /* 删的正好是眼前这本：先让它「死」掉，避免紧接着切本时 saveNow 把它写回 */
+          if (cur && IB.doc.markGone) IB.doc.markGone();
           await IB.storage.remove(b.id);
+          try {
+            if (localStorage.getItem('inkboard.lastId') === b.id) localStorage.removeItem('inkboard.lastId');
+          } catch (_) { }
+          if (cur) {
+            const rest = await IB.storage.list();
+            if (rest && rest.length) await openBook(rest[0].id);
+            else { closeSheets(); setMode('note'); IB.doc.create({ title: '未命名笔记' }); await IB.doc.saveNow('create'); loadNote(); }
+          }
           renderBooks();
           M.toast('已删除');
           return;

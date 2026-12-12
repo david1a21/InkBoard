@@ -15,6 +15,9 @@ contextBridge.exposeInMainWorld('inkboard', {
   list: () => ipcRenderer.invoke('storage:list'),
   load: (id) => ipcRenderer.invoke('storage:load', id),
   remove: (id) => ipcRenderer.invoke('storage:delete', id),
+  /* 删除记录（墓碑）：给「云同步别把删掉的搬回来」用，也给删除链路的自检用 */
+  deletedList: () => ipcRenderer.invoke('storage:deleted'),
+  syncDryRun: (payload) => ipcRenderer.invoke('sync:dry', payload),
   backups: (id) => ipcRenderer.invoke('storage:backups', id),
   backupsTrim: (id, keep) => ipcRenderer.invoke('storage:backupsTrim', { id, keep }),
   backupsPurge: (id) => ipcRenderer.invoke('storage:backupsPurge', id),

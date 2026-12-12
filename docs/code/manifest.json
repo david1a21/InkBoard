@@ -1,15 +1,15 @@
 {
-  "version": "1.13.6",
-  "shell": "1.12.0",
-  "builtAt": "2026-12-12T09:04:10.163Z",
+  "version": "1.13.7",
+  "shell": "1.13.7",
+  "builtAt": "2026-12-12T11:23:56.502Z",
   "count": 24,
-  "bytes": 1440654,
+  "bytes": 1444409,
   "files": {
     "src/css/app.css": "4ded3752f29a313444057138457a53b8",
     "src/index.html": "f1805e226225bbb90cfeb753ff151425",
     "src/js/app.js": "e71f3c82a420ae045c44b91307558eee",
     "src/js/cloud.js": "7fc100bb5607b2861a2236377f8a902c",
-    "src/js/doc.js": "245c0c9af191c67b97d90f5e5d98f6a8",
+    "src/js/doc.js": "b85ee99a193ab85d3d0c03911e741c8f",
     "src/js/docx.js": "801af05ab948ee5169b3af7220d661c0",
     "src/js/en-dict.js": "a0e69a41193238d307a4d4247156f2c7",
     "src/js/export.js": "03787c4c9b5f932a849df1a52ebd3d3b",
@@ -22,20 +22,20 @@
     "src/js/pptx.js": "1e4e9aeb139baa35758fdaec2dba7a8a",
     "src/js/render.js": "f8d90dfb19509d37028259e54e026ad6",
     "src/js/shapes.js": "b09d9187ba5ef1a752eb4f4c5669fcc6",
-    "src/js/storage.js": "8569cb7b00a9e05ccf1e3bd46584d2b8",
+    "src/js/storage.js": "7dbc768235c976ea4679eb01dd4afeae",
     "src/js/study.js": "54787df7600f5e710d404f29487b1574",
     "src/js/text.js": "8c75e62070bd51c10b0b600620f09fd0",
     "src/js/tools.js": "ac39a275a4469f928ca02673f6cb1c70",
-    "src/js/ui.js": "816005da03e70d58a85ce362440b6294",
+    "src/js/ui.js": "51d7ddaf360adda6de436801c65a7169",
     "src/js/util.js": "46eae72294af8d378b223812aaf5ca68",
-    "src/sync.js": "9f6a6aba28e22a3fe691a21b22f9eaa7"
+    "src/sync.js": "85f8ac004ff3aa3d69f97a4f62fc962c"
   },
   "sizes": {
     "src/css/app.css": 148117,
     "src/index.html": 37057,
     "src/js/app.js": 5099,
     "src/js/cloud.js": 4866,
-    "src/js/doc.js": 36938,
+    "src/js/doc.js": 37659,
     "src/js/docx.js": 25013,
     "src/js/en-dict.js": 155667,
     "src/js/export.js": 12190,
@@ -48,13 +48,13 @@
     "src/js/pptx.js": 15436,
     "src/js/render.js": 67590,
     "src/js/shapes.js": 72868,
-    "src/js/storage.js": 11466,
+    "src/js/storage.js": 11705,
     "src/js/study.js": 18760,
     "src/js/text.js": 7080,
     "src/js/tools.js": 78424,
-    "src/js/ui.js": 242206,
+    "src/js/ui.js": 243001,
     "src/js/util.js": 10562,
-    "src/sync.js": 15279
+    "src/sync.js": 17279
   },
   "urls": {
     "src/index.html": "src/index.html.txt"

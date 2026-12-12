@@ -2260,6 +2260,31 @@ window.IB = window.IB || {};
     });
   }
 
+  /* 真正干活的一半单独抽出来：确认弹窗只负责「问」，
+     删除动作（切断保存 → 删文件 → 登记墓碑 → 切到下一本）必须只有一份实现，
+     测试和手机端都调这一个，避免哪天只修了其中一处。 */
+  async function deleteBookNow(b) {
+    const cur = !!(IB.doc.doc && b.id === IB.doc.doc.id);
+    /* 删的正好是眼前这本：先让它「死」掉，再删文件。
+       不然紧接着的「切到下一本」会先 saveNow 一次，把刚删的文件原样写回去。 */
+    if (cur && IB.doc.markGone) IB.doc.markGone();
+    await IB.storage.remove(b.id);
+    UI.booksInvalidate();
+    try {
+      if (localStorage.getItem('inkboard.lastId') === b.id) localStorage.removeItem('inkboard.lastId');
+    } catch (_) { }
+    if (cur) {
+      const rest = await IB.storage.list();
+      if (rest && rest.length) await IB.app.openNotebook(rest[0].id);
+      else await IB.app.newNotebook();
+    } else {
+      UI.renderPages();
+      UI.refreshBooks();
+    }
+    return true;
+  }
+  UI.deleteBookNow = deleteBookNow;
+
   function deleteBook(b) {
     const cur = b.id === IB.doc.doc.id;
     const prune = IB.storage.canPruneBackups && IB.storage.canPruneBackups();
@@ -2272,17 +2297,8 @@ window.IB = window.IB || {};
       btn.onclick = async function () {
         closeModal();
         if (btn.dataset.del !== 'yes') return;
-        await IB.storage.remove(b.id);
-        UI.booksInvalidate();
         UI.toast('已删除「' + (b.title || '未命名笔记') + '」');
-        if (cur) {
-          const rest = await IB.storage.list();
-          if (rest && rest.length) await IB.app.openNotebook(rest[0].id);
-          else IB.app.newNotebook();
-        } else {
-          UI.renderPages();
-          UI.refreshBooks();
-        }
+        await deleteBookNow(b);
       };
     });
   }

@@ -72,6 +72,9 @@ window.IB = window.IB || {};
   S.remove = async function (id) {
     if (S.native) return window.inkboard.remove(id);
     localStorage.removeItem(LS_KEY + id);
+    /* 浏览器模式下备份也在这台机器的 localStorage 里，
+       主档删了备份还留着，等于「删了还占着地方」，一起清掉 */
+    try { localStorage.removeItem(LS_KEY + 'backups.' + id); } catch (_) { }
     return true;
   };
 

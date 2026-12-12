@@ -204,6 +204,7 @@ window.IB = window.IB || {};
       else if (pages > 25) wait = 2600;
     }
     saveTimer = setTimeout(function () {
+      if (D.doc && D.doc.__gone) return;      // 这本已经删了，别再写回磁盘
       if (typeof requestIdleCallback === 'function') {
         requestIdleCallback(function () { D.saveNow('auto'); }, { timeout: 2500 });
       } else {
@@ -224,10 +225,21 @@ window.IB = window.IB || {};
     };
   };
 
+  /* 删除笔记本时打一个「已删除」标记：
+     删当前这本之后界面要切到别的本，而切本第一件事就是 saveNow——
+     那一下会把刚删掉的文件原样写回去，用户看到的就是「删了还在」。
+     所以删除前先 markGone()，之后任何保存（自动/切本/退出 flush）都直接跳过。 */
+  D.markGone = function () {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (D.doc) D.doc.__gone = true;
+  };
+
   D.saveNow = function (reason) {
     clearTimeout(saveTimer);
     saveTimer = null;
     if (!D.doc) return Promise.resolve(false);
+    if (D.doc.__gone) return Promise.resolve(false);
     D.rememberView();
     const data = D.serialize();
     emit('saving', reason);
@@ -376,6 +388,7 @@ window.IB = window.IB || {};
       return page;
     });
     if (!d.pages.length) d.pages.push(newPage(d));
+    delete d.__gone;          // 新落地的一本永远是「活着」的
     D.doc = d;
     /* 回到上次停的那一页。视图（缩放/平移）留到 layout 之后由 app 应用，
        这里的 viewIsSane 会兜住「换了分辨率、纸全跑出屏幕」的情况。 */
@@ -428,6 +441,7 @@ window.IB = window.IB || {};
     };
     d.pages.push(newPage(d));
     D.doc = d;
+    delete d.__gone;
     D.pageIndex = 0;
     D.activeLayerId = d.layers[0].id;
     D.history.clear();

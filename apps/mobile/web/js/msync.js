@@ -168,7 +168,8 @@
         put: function (name, text) {
           return cfFetch(c, 'PUT', cfBase(c) + '/' + encodeURIComponent(name), text,
             { 'Content-Type': 'application/json; charset=utf-8' });
-        }
+        },
+        del: function (name) { return cfFetch(c, 'DELETE', cfBase(c) + '/' + encodeURIComponent(name), null); }
       };
     }
     return {
@@ -178,7 +179,8 @@
       put: function (name, text) {
         return dav(c, 'PUT', dirUrl(c) + '/' + encodeURIComponent(name), text,
           { 'Content-Type': 'application/json; charset=utf-8' });
-      }
+      },
+      del: function (name) { return dav(c, 'DELETE', dirUrl(c) + '/' + encodeURIComponent(name), null); }
     };
   }
 
@@ -207,6 +209,31 @@
     }
   };
 
+  /* ---------- 删除记录（墓碑）----------
+     手机上删掉一本，如果只删本地，同步下一轮会把远端那份当新笔记下载回来，
+     表现就是「删了还在」。所以删除时记一笔，同步时先删远端、并且不再下载它。 */
+  const TOMB_KEY = 'inkboard.deleted';
+  const TOMB_MS = 30 * 864e5;
+  function tombRead() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(TOMB_KEY) || '[]');
+      const cut = Date.now() - TOMB_MS;
+      return (Array.isArray(arr) ? arr : []).filter(function (t) { return t && t.id && Number(t.at) > cut; });
+    } catch (_) { return []; }
+  }
+  function tombWrite(arr) {
+    try { localStorage.setItem(TOMB_KEY, JSON.stringify(arr || [])); } catch (_) { }
+  }
+  M.tombAdd = function (id) {
+    const arr = tombRead();
+    const sid = String(id);
+    const i = arr.findIndex(function (t) { return String(t.id) === sid; });
+    const rec = { id: sid, at: Date.now() };
+    if (i >= 0) arr[i] = rec; else arr.push(rec);
+    tombWrite(arr);
+  };
+  M.tombList = tombRead;
+
   M.run = async function (cfg) {
     const c = cfg || M.cfg();
     const isCf = c.provider === 'cf';
@@ -221,6 +248,24 @@
       remote.forEach(function (r) { rmap.set(String(r.id), r); });
 
       const locals = await IB.storage.list();
+
+      /* 先按墓碑把远端删干净，再从清单里剔除——不然后面「远端独有 → 下载」
+         会把刚删的这本又搬回手机里 */
+      const tomb = tombRead();
+      const tombIds = new Set(tomb.map(function (t) { return String(t.id); }));
+      if (tombIds.size && api.del) {
+        const alive = [];
+        for (const id of tombIds) {
+          if (!rmap.has(id)) continue;
+          try { await api.del(id + TAG); } catch (_) { }
+        }
+      }
+      for (let i = remote.length - 1; i >= 0; i--) {
+        const rid = String(remote[i].id);
+        if (!tombIds.has(rid)) continue;
+        remote.splice(i, 1);
+        rmap.delete(rid);
+      }
 
       for (let i = 0; i < locals.length; i++) {
         const meta = locals[i];
@@ -270,6 +315,7 @@
       for (let i = 0; i < remote.length; i++) {
         const r = remote[i];
         if (localIds.has(String(r.id))) continue;
+        if (tombIds.has(String(r.id))) continue;
         const got = await api.get(r.name);
         if (got.status === 404) continue;   // 已被删、清单索引没跟上，跳过
         if (got.status >= 400) { stats.errors.push('下载 ' + r.name + ' 失败 ' + got.status); continue; }

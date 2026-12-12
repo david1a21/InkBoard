@@ -138,6 +138,24 @@ async function run(cfg, localDocs, opts) {
   const localById = new Map();
   localDocs.forEach((d) => localById.set(String(d.id), d));
 
+  /* 0) 先处理墓碑：本地删掉的，远端也要删。
+     不做这一步的话，第 2 步看到「远端有、本地没有」会当成新笔记下载回来，
+     用户刚删掉的笔记本就又出现在列表里了。 */
+  const tomb = Array.isArray(opts.tomb) ? opts.tomb : [];
+  const tombIds = new Map();
+  tomb.forEach((t) => tombIds.set(String(t.id), Number(t.at) || 0));
+  stats.tombDone = [];
+  if (tombIds.size) {
+    for (const id of tombIds.keys()) {
+      if (!remoteById.has(id)) { stats.tombDone.push(id); continue; }
+      const del = await dav(cfg, 'DELETE', joinUrl(cfg.dirUrl, id + TAG), null);
+      if (del.status >= 400 && del.status !== 404) { stats.errors.push('删除远端 ' + id + ' 失败 HTTP ' + del.status); continue; }
+      stats.tombDone.push(id);
+      remoteById.delete(id);
+    }
+    for (let i = remote.length - 1; i >= 0; i--) if (tombIds.has(String(remote[i].id))) remote.splice(i, 1);
+  }
+
   // 1) 本地 → 远端
   for (const d of localDocs) {
     const r = remoteById.get(String(d.id));
@@ -177,6 +195,7 @@ async function run(cfg, localDocs, opts) {
   // 2) 远端有、本地没有 → 下载
   for (const r of remote) {
     if (localById.has(String(r.id))) continue;
+    if (tombIds.has(String(r.id))) { stats.deletedSkip = (stats.deletedSkip || 0) + 1; continue; }
     const got = await dav(cfg, 'GET', joinUrl(cfg.dirUrl, r.id + TAG), null);
     if (got.status >= 400) { stats.errors.push('下载 ' + r.name + ' 失败 HTTP ' + got.status); continue; }
     let ok = true;
@@ -268,6 +287,22 @@ async function runCF(cfg, localDocs, opts) {
   const localById = new Map();
   localDocs.forEach(function (d) { localById.set(String(d.id), d); });
 
+  /* 墓碑：先删远端，再挡下载。CF 版本要单独走一遍，因为它的清单来自 R2 索引 */
+  const tomb = Array.isArray(opts.tomb) ? opts.tomb : [];
+  const tombIds = new Map();
+  tomb.forEach(function (t) { tombIds.set(String(t.id), Number(t.at) || 0); });
+  stats.tombDone = [];
+  if (tombIds.size) {
+    for (const id of tombIds.keys()) {
+      if (!remoteById.has(id)) { stats.tombDone.push(id); continue; }
+      const del = await cfFetch(cfg, 'DELETE', cfBase(cfg) + '/' + encodeURIComponent(id + CF_TAG), null);
+      if (del.status >= 400 && del.status !== 404) { stats.errors.push('删除远端 ' + id + ' 失败 HTTP ' + del.status); continue; }
+      stats.tombDone.push(id);
+      remoteById.delete(id);
+    }
+    for (let i = remote.length - 1; i >= 0; i--) if (tombIds.has(String(remote[i].id))) remote.splice(i, 1);
+  }
+
   const putDoc = async function (d) {
     const url = cfBase(cfg) + '/' + encodeURIComponent(String(d.id) + CF_TAG);
     const res = await cfFetch(cfg, 'PUT', url, Buffer.from(d.json, 'utf8'), { 'Content-Type': 'application/json; charset=utf-8' });
@@ -313,6 +348,7 @@ async function runCF(cfg, localDocs, opts) {
   // 2) 远端有、本地没有 → 下载
   for (const r of remote) {
     if (localById.has(String(r.id))) continue;
+    if (tombIds.has(String(r.id))) { stats.deletedSkip = (stats.deletedSkip || 0) + 1; continue; }
     const got = await cfFetch(cfg, 'GET', cfBase(cfg) + '/' + encodeURIComponent(String(r.id) + CF_TAG), null);
     /* 404 = 这本其实已经被删了，只是 KV 的清单索引还没跟上；不是错误，静静跳过 */
     if (got.status === 404) { stats.stale = (stats.stale || 0) + 1; continue; }

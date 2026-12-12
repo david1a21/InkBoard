@@ -117,6 +117,28 @@ function ok(name, pass, extra) { checks.push({ name, pass: !!pass, extra }); }
   r = await sync.runCF(cfg, docs, opts);
   ok('远端坏文件被跳过并记一笔', r.errors.length >= 1 && written.indexOf('d4.json') < 0, r.errors);
 
+  /* 7) 删除墓碑：
+     a) 先复现老 bug——本地删了但没墓碑，远端那份会被当成新笔记拉回来；
+     b) 再验修复——有墓碑时，远端要删掉，而且坚决不再下载。 */
+  store.set('a1' + TAG, { body: Buffer.from(docs[0].json), mtime: Date.now() });
+  const docsNoA = docs.filter((d) => d.id !== 'a1');
+  written.length = 0;
+  r = await sync.runCF(cfg, docsNoA, opts);
+  ok('没有墓碑时确实会被拉回来（老 bug 复现）', r.down >= 1 && written.indexOf('a1.json') >= 0, { down: r.down, written: written.slice() });
+
+  store.set('a1' + TAG, { body: Buffer.from(docs[0].json), mtime: Date.now() });
+  written.length = 0;
+  r = await sync.runCF(cfg, docsNoA, Object.assign({ tomb: [{ id: 'a1', at: Date.now() }] }, opts));
+  ok('有墓碑时远端那本被删掉', !store.has('a1' + TAG), [...store.keys()]);
+  /* 注意 down 里可能还有别的笔记（b2/c3 在这组用例前就被改成「远端有、本地没有」），
+     这里只看关键点：a1 一定不能被写回本地 */
+  ok('有墓碑时不会再下载回来', written.indexOf('a1.json') < 0, { down: r.down, written: written.slice() });
+  ok('墓碑处理完会回报，方便清理记录', Array.isArray(r.tombDone) && r.tombDone.indexOf('a1') >= 0, r.tombDone);
+
+  // 8) 远端本来就没有这本：墓碑也要结算掉，不能一直挂着
+  r = await sync.runCF(cfg, docsNoA, Object.assign({ tomb: [{ id: 'zzz', at: Date.now() }] }, opts));
+  ok('远端本来没有的墓碑也会结算', Array.isArray(r.tombDone) && r.tombDone.indexOf('zzz') >= 0, r.tombDone);
+
   // 7) test()：正常情况返回远端数量
   const t = await sync.cfTest(cfg);
   ok('测试连接能报出远端笔记数', t.ok === true && t.remoteCount >= 3, { n: t.remoteCount });

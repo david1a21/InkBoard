@@ -48,6 +48,43 @@ function safeId(id) {
   return String(id || 'doc').replace(/[^\w\-.]/g, '_').slice(0, 80);
 }
 
+/* ---------------- 删除记录（tombstone） ----------------
+   删掉的笔记本如果只是本地没了，云同步下一轮就会把远端那份「当成新笔记」下载回来，
+   表现就是「删了还在」。所以删除要在本地留一张墓碑：同步时按它删远端，
+   并且在远端清单里见到这个 id 时坚决不再下载。
+   墓碑本身有寿命（30 天），过期就当远端也已经干净了。 */
+const TOMB_DAYS = 30;
+function tombFile() { return path.join(dataRoot(), 'deleted.json'); }
+async function readTomb() {
+  try {
+    const arr = JSON.parse(await fsp.readFile(tombFile(), 'utf8'));
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) { return []; }
+}
+async function writeTomb(arr) {
+  const cut = Date.now() - TOMB_DAYS * 864e5;
+  const keep = (arr || []).filter((t) => t && t.id && Number(t.at) > cut);
+  try {
+    await fsp.mkdir(dataRoot(), { recursive: true });
+    await fsp.writeFile(tombFile(), JSON.stringify(keep), 'utf8');
+  } catch (_) { }
+  return keep;
+}
+async function tombAdd(id) {
+  const arr = await readTomb();
+  const sid = String(id);
+  const i = arr.findIndex((t) => String(t.id) === sid);
+  const rec = { id: sid, at: Date.now() };
+  if (i >= 0) arr[i] = rec; else arr.push(rec);
+  return writeTomb(arr);
+}
+async function tombDrop(ids) {
+  const set = new Set((ids || []).map(String));
+  if (!set.size) return readTomb();
+  const arr = await readTomb();
+  return writeTomb(arr.filter((t) => !set.has(String(t.id))));
+}
+
 /* ---------------- 创建窗口 ---------------- */
 function createWindow() {
   // 开发用：INKBOARD_WINDOW=390x844 可以把窗口开成手机尺寸做适配检查
@@ -273,6 +310,21 @@ function createWindow() {
         console.error('PDFTEST_ERR', e && e.stack || e);
       }
       setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 600);
+    });
+  }
+
+  // 删除笔记本回归：--deltest（删了又冒出来的那个 bug）
+  if (process.argv.includes('--deltest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1800));
+      try {
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'deltest.js'), 'utf8');
+        const res = await win.webContents.executeJavaScript(code, true);
+        console.log('DELTEST_RESULT ' + JSON.stringify(res, null, 2));
+      } catch (e) {
+        console.error('DELTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 400);
     });
   }
 
@@ -700,8 +752,12 @@ ipcMain.handle('storage:list', async () => {
 
 ipcMain.handle('storage:load', async (_e, id) => {
   const file = path.join(docsDir(), safeId(id) + '.json');
-  const txt = await fsp.readFile(file, 'utf8');
-  return JSON.parse(txt);
+  /* 文件可能刚被删掉（列表还是旧的、云同步刚清过），
+     这种情况返回 null，别把 ENOENT 甩到界面上炸一片红 */
+  try {
+    const txt = await fsp.readFile(file, 'utf8');
+    return JSON.parse(txt);
+  } catch (_) { return null; }
 });
 
 ipcMain.handle('storage:delete', async (_e, id) => {
@@ -712,7 +768,24 @@ ipcMain.handle('storage:delete', async (_e, id) => {
   lastBackupHash.delete(sid);
   /* 备份跟着本子一起走：删掉的笔记没人会去翻它的快照，留着只是占盘 */
   try { await fsp.rm(path.join(backupsDir(), sid), { recursive: true, force: true }); } catch (_) { }
+  /* 记一笔：让云同步知道这本是「被删了」，不是「这台机器上还没有」 */
+  try { await tombAdd(sid); } catch (_) { }
   return true;
+});
+
+ipcMain.handle('storage:deleted', async () => readTomb());
+
+/* 干跑的同步判定：只回答「这份远端清单里，哪些会被下载回来」。
+   删除链路和它的自检都要靠这个，避免真去连一次网。 */
+ipcMain.handle('sync:dry', async (_e, payload) => {
+  const p = payload || {};
+  const tomb = new Set(((p.tomb && p.tomb.length ? p.tomb : await readTomb()) || []).map((t) => String(t.id)));
+  const remote = Array.isArray(p.remote) ? p.remote : [];
+  const files = (await fsp.readdir(docsDir())).filter((f) => f.endsWith('.json'));
+  const localIds = new Set(files.map((f) => path.basename(f, '.json')));
+  const pick = remote.filter((r) => !localIds.has(String(r.id)) && !tomb.has(String(r.id)));
+  const blocked = remote.filter((r) => tomb.has(String(r.id))).map((r) => String(r.id));
+  return { wouldDownload: pick.length > 0, picks: pick.map((r) => String(r.id)), blocked: blocked };
 });
 
 ipcMain.handle('storage:backups', async (_e, id) => {
@@ -809,9 +882,11 @@ ipcMain.handle('sync:run', async (_e, raw) => {
       localDocs.push({ id: String(d.id), title: d.title || '未命名', updatedAt: d.updatedAt || 0, json: txt });
     } catch (_) { }
   }
+  const tomb = await readTomb();
   const res = await syncMod.run(cfg, localDocs, {
     docsDir: docsDir(),
     backupsDir: backupsDir(),
+    tomb: tomb,
     writeLocal: async function (name, text) {
       const target = path.join(docsDir(), name);
       const tmp = target + '.tmp';
@@ -819,6 +894,10 @@ ipcMain.handle('sync:run', async (_e, raw) => {
       await fsp.rename(tmp, target);
     }
   });
+  /* 远端已经清干净、或者远端本来就没有的那些墓碑，可以退场了 */
+  if (res && Array.isArray(res.tombDone) && res.tombDone.length) {
+    try { await tombDrop(res.tombDone); } catch (_) { }
+  }
   res.list = await (async () => {
     const out = [];
     const names = (await fsp.readdir(docsDir())).filter((f) => f.endsWith('.json'));
