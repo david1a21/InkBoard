@@ -1,6 +1,6 @@
 {
-  "version": "1.13.4",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.4/InkBoard-1.13.4-android.apk",
-  "notes": "铅笔重做：石墨颗粒透出纸纹、压感定浓淡、边缘带灰晕；选铅笔出现铅笔光标",
-  "at": "2026-12-12T07:51:25.929Z"
+  "version": "1.13.5",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.13.5/InkBoard-1.13.5-android.apk",
+  "notes": "铅笔重做：石墨颗粒透出纸纹、压感定浓淡、边缘带灰晕；选铅笔会换上铅笔光标",
+  "at": "2026-12-12T07:58:14.347Z"
 }
