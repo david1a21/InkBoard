@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const CORE = ['util.js', 'ink.js', 'text.js', 'shapes.js', 'render.js', 'doc.js', 'storage.js', 'study.js', 'hwr.js'];
+const CORE = ['util.js', 'ink.js', 'text.js', 'media.js', 'shapes.js', 'render.js', 'doc.js', 'storage.js', 'study.js', 'hwr.js'];
 const SRC = path.join(ROOT, 'src', 'js');
 const WEB = path.join(ROOT, 'apps', 'mobile', 'web');
 const OUT = path.join(ROOT, 'apps', 'mobile', 'www');

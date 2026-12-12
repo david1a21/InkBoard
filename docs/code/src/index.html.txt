@@ -104,6 +104,9 @@
         <button class="tool" id="btnImage" title="插入图片（也可以直接粘贴、或把图拖进来）">
           <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.6" cy="10.2" r="1.7"/><path d="M4 17.4l5-5 3.4 3.2 2.6-2.6L20 17.6"/></svg>
         </button>
+        <button class="tool" id="btnVideo" title="插入视频（也可以直接把视频拖进来）">
+          <svg viewBox="0 0 24 24"><rect x="2.6" y="5.4" width="13.2" height="13.2" rx="2.4"/><path d="M15.8 10.4l5.2-3.1v9.4l-5.2-3.1z"/></svg>
+        </button>
         <button class="tool" data-tool="mind" title="思维导图 · N">
           <svg viewBox="0 0 24 24"><rect x="2.5" y="9.5" width="7" height="5" rx="1.2"/><rect x="14.5" y="3" width="7" height="4.6" rx="1.2"/><rect x="14.5" y="15.4" width="7" height="4.6" rx="1.2"/><path d="M9.5 12h2.4v-6.7h2.6M11.9 12v7.7h2.6"/></svg>
         </button>
@@ -635,6 +638,7 @@
   <script src="js/ink.js"></script>
   <script src="js/text.js"></script>
   <script src="js/shapes.js"></script>
+  <script src="js/media.js"></script>
   <script src="js/doc.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/render.js"></script>

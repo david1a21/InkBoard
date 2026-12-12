@@ -86,7 +86,8 @@ window.IB = window.IB || {};
       if (hit && hit.type === 'node') IB.ui.openCtxMenu(e.clientX, e.clientY, 'mind', hit);
       else if (hit && (hit.type === 'collapse') && hit.node) IB.ui.openCtxMenu(e.clientX, e.clientY, 'mind', hit);
       else if (hit && hit.type === 'shape') {
-        IB.ui.openCtxMenu(e.clientX, e.clientY, hit.shape && hit.shape.kind === 'image' ? 'image' : 'shape', hit);
+        const sk = hit.shape && hit.shape.kind;
+        IB.ui.openCtxMenu(e.clientX, e.clientY, sk === 'image' ? 'image' : (sk === 'video' ? 'video' : 'shape'), hit);
       } else {
         /* 点空白也给一个菜单：贴图、撤销、新建页这些不用再去翻顶栏 */
         IB.ui.openCtxMenu(e.clientX, e.clientY, 'blank', { pageIdx: idx, x: pt.x, y: pt.y });

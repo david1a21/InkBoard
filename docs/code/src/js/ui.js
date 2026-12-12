@@ -4178,8 +4178,10 @@ window.IB = window.IB || {};
       const hit = IB.shapes.hitAt(pr.page, local);
       if (hit && hit.type === 'shape') {
         IB.shapes.select(pr.index, hit);
-        /* 图片没有文字可编辑，双击只当选中，避免弹出一个空输入框 */
-        if (hit.shape.kind !== 'image') UI.editShapeText(hit.shape, pr.index);
+        /* 图片没有文字可编辑，双击只当选中，避免弹出一个空输入框；
+           视频双击是「播」，这是所有人对一块视频的第一反应。 */
+        if (hit.shape.kind === 'video') { if (IB.media) IB.media.play(hit.shape, pr.index); }
+        else if (hit.shape.kind !== 'image') UI.editShapeText(hit.shape, pr.index);
         e.preventDefault();
       } else if (hit && hit.type === 'node') {
         IB.shapes.select(pr.index, hit);
@@ -4292,6 +4294,89 @@ window.IB = window.IB || {};
       sep.className = 'ctx-sep';
       el.appendChild(sep);
       el.appendChild(ctxItem('删除图形', 'Del', function () { IB.shapes.removeSelected(); }, true));
+    } else if (kind === 'video' && hit.shape) {
+      const sh = hit.shape;
+      const at = IB.shapes.pageOfShape(IB.doc.pageIndex, sh);
+      const pi = at ? at.idx : IB.doc.pageIndex;
+      IB.shapes.select(pi, { type: 'shape', shape: sh });
+      const playing = IB.media && IB.media.current() === sh;
+
+      el.appendChild(ctxItem(playing ? '暂停' : '播放', '双击', function () {
+        if (IB.media) IB.media.play(sh, pi);
+      }));
+      el.appendChild(ctxItem('从开头重播', '', function () {
+        sh.t = 0;
+        if (IB.media) IB.media.play(sh, pi);
+      }));
+      el.appendChild(ctxItem('全屏播放', 'F', function () {
+        if (!IB.media) return;
+        IB.media.play(sh, pi);
+        setTimeout(function () { IB.media.fullscreen(); }, 260);
+      }));
+
+      /* 倍速：直接摊成一行小胶囊，比套一层二级菜单快得多 */
+      const spr = document.createElement('div');
+      spr.className = 'ctx-chips';
+      [0.5, 0.75, 1, 1.25, 1.5, 2].forEach(function (r) {
+        const b = document.createElement('button');
+        b.className = 'ctx-chip' + (Math.abs((sh.speed || 1) - r) < 0.001 ? ' on' : '');
+        b.textContent = r === 1 ? '1×' : (r + '×');
+        b.title = r === 1 ? '正常速度' : ('用 ' + r + ' 倍速播放');
+        b.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          sh.speed = r;
+          if (IB.media) {
+            if (playing) IB.media.setRate(r);
+            else { IB.doc.touch(); IB.doc.scheduleSave(600); }
+          }
+          spr.querySelectorAll('.ctx-chip').forEach(function (x) { x.classList.remove('on'); });
+          b.classList.add('on');
+        });
+        spr.appendChild(b);
+      });
+      el.appendChild(spr);
+
+      el.appendChild(ctxItem(sh.mute ? '取消静音' : '静音播放', '', function () {
+        sh.mute = !sh.mute;
+        const cur = IB.media && IB.media.current();
+        if (playing && cur === sh) {
+          /* 正在播就立刻生效，不用重开一次 */
+          IB.media.setMute(sh.mute);
+        } else {
+          IB.doc.touch(); IB.doc.scheduleSave(600);
+        }
+      }));
+      el.appendChild(ctxItem(sh.loop ? '关闭循环' : '循环播放', '', function () {
+        sh.loop = !sh.loop;
+        if (playing) IB.media.setLoop(sh.loop);
+        else { IB.doc.touch(); IB.doc.scheduleSave(600); }
+      }));
+
+      const sp2 = document.createElement('div'); sp2.className = 'ctx-sep'; el.appendChild(sp2);
+      el.appendChild(ctxItem('铺满纸宽', '', function () { IB.shapes.imageFitWidth(pi, sh); }));
+      el.appendChild(ctxItem('原始大小', '', function () { IB.shapes.imageActualSize(pi, sh); }));
+      const pgv = IB.doc.doc.pages[pi];
+      if (pgv && (sh.x < 0 || sh.y < 0 || sh.x + sh.w > pgv.w || sh.y + sh.h > pgv.h)) {
+        el.appendChild(ctxItem('移回纸内', '', function () { IB.shapes.moveIntoPage(pi, sh); }));
+      }
+      el.appendChild(ctxItem('居中到纸面', '', function () {
+        const p = IB.doc.doc.pages[pi];
+        if (!p) return;
+        sh.x = Math.round((p.w - sh.w) / 2);
+        sh.y = Math.round(Math.max(80, sh.y));
+        IB.doc.touch(); IB.doc.scheduleSave(500);
+        IB.render.invalidate();
+      }));
+
+      let spv = document.createElement('div'); spv.className = 'ctx-sep'; el.appendChild(spv);
+      el.appendChild(ctxItem('置顶', '', function () { IB.shapes.bringToFront(pi, sh); }));
+      el.appendChild(ctxItem('置底', '', function () { IB.shapes.bringToBack(pi, sh); }));
+      el.appendChild(ctxItem('复制一份', 'Ctrl D', function () { IB.shapes.duplicateShape(pi, sh); }));
+      spv = document.createElement('div'); spv.className = 'ctx-sep'; el.appendChild(spv);
+      el.appendChild(ctxItem('删除视频', 'Del', function () {
+        if (IB.media) IB.media.stop(false);
+        IB.shapes.removeSelected();
+      }, true));
     } else if (kind === 'image' && hit.shape) {
       const sh = hit.shape;
       const at = IB.shapes.pageOfShape(IB.doc.pageIndex, sh);
@@ -4322,6 +4407,26 @@ window.IB = window.IB || {};
       const cx = clientX, cy = clientY;
       el.appendChild(ctxItem('插入图片…', '', function () {
         pickImageFile(function (f) { UI.insertImageBlob(f, cx, cy); });
+      }));
+      el.appendChild(ctxItem('插入视频…', '', function () {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = 'video/*';
+        inp.style.display = 'none';
+        document.body.appendChild(inp);
+        inp.addEventListener('change', function () {
+          const f = inp.files && inp.files[0];
+          document.body.removeChild(inp);
+          if (f && IB.media) {
+            /* 右键那一刻的落点要换算成屏幕坐标，视频才落在鼠标处 */
+            const r = document.getElementById('board').getBoundingClientRect();
+            const v = IB.render.view;
+            const oy = IB.render.pageOriginY(IB.doc.pageIndex);
+            IB.media.insert(f, (cx - r.left - v.x) / v.scale,
+              (cy - r.top - v.y) / v.scale - oy);
+          }
+        });
+        inp.click();
       }));
       el.appendChild(ctxItem('粘贴', 'Ctrl V', function () { UI.pasteSmart(cx, cy); }));
       const sp1 = document.createElement('div'); sp1.className = 'ctx-sep'; el.appendChild(sp1);
@@ -4799,6 +4904,10 @@ window.IB = window.IB || {};
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       if (/^image\//.test(f.type)) { UI.insertImageBlob(f, e.clientX, e.clientY); n++; }
+      else if (/^video\//.test(f.type)) {
+        /* 视频直接拖进来就落在这里，不用先点按钮 */
+        if (IB.media) { IB.media.insert(f, e.clientX, e.clientY); n++; }
+      }
       else if (IB.office && IB.office.isOfficeFile(f.name) && !office) office = f;
     }
     if (office) {
@@ -4806,7 +4915,7 @@ window.IB = window.IB || {};
       fileToB64(office).then(function (b64) { UI.officeImportFile(office.name, b64); });
       n++;
     }
-    if (!n && UI.toast) UI.toast('只认图片（png / jpg / webp）和 Office 文档（docx / pptx / xlsx）');
+    if (!n && UI.toast) UI.toast('只认图片、视频和 Office 文档（docx / pptx / xlsx）');
   });
 
   (function initImageButton() {
@@ -4821,6 +4930,24 @@ window.IB = window.IB || {};
     input.addEventListener('change', function () {
       const f = input.files && input.files[0];
       if (f) UI.insertImageBlob(f);
+      input.value = '';
+    });
+  })();
+
+  /* 插入视频：走同一个思路，但文件不进存档——IB.media 会把它收进本地文件仓，
+     只把「钥匙 + 首帧海报」写进笔记本。 */
+  (function initVideoButton() {
+    const btn = document.getElementById('btnVideo');
+    if (!btn) return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'video/*';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    btn.addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', function () {
+      const f = input.files && input.files[0];
+      if (f && IB.media) IB.media.insert(f);
       input.value = '';
     });
   })();

@@ -83,6 +83,25 @@ window.IB = window.IB || {};
 
   S.createShape = function (kind, cx, cy, opts) {
     opts = opts || {};
+    if (kind === 'video') {
+      /* 视频跟图片一样是「对象」：拖动、缩放、置顶、删除、撤销全复用图形那一套。
+         和图片唯一的区别是内容不在 src 里——文件躺在 IndexedDB（vid 是钥匙），
+         画布上画的是首帧海报，真正播放交给 IB.media 那层 <video>。 */
+      const vw = opts.w || 480, vh = opts.h || 270;
+      return {
+        id: U.uid('sh'),
+        kind: 'video',
+        x: Math.round(cx - vw / 2), y: Math.round(cy - vh / 2),
+        w: Math.round(vw), h: Math.round(vh),
+        vid: opts.vid || '',
+        poster: opts.poster || '',
+        dur: opts.dur || 0,
+        vw: opts.vw || 0, vh: opts.vh || 0,
+        speed: 1, loop: false, mute: false, t: 0,
+        stroke: 'none', fill: 'none', width: 0, dash: 0,
+        text: '', size: 28, color: '#2B2A26'
+      };
+    }
     if (kind === 'image') {
       /* 图片也当「对象」存：拖动、缩放、置顶、删除、撤销全都复用图形那一套 */
       const iw = opts.w || 400, ih = opts.h || 300;
@@ -261,8 +280,48 @@ window.IB = window.IB || {};
     ctx.restore();
   }
 
+  /* 视频：画的是「首帧海报 + 播放徽标」。
+     为什么不在画布上画真正在播的那一帧：画布每帧重绘的成本跟整屏内容成正比，
+     把解码帧塞进去，缩放和滚动就会变成持续解码，手感直接崩。
+     真正播放的那一层由 IB.media 浮在上面，只在播放时存在。 */
+  function drawVideoShape(ctx, sh) {
+    const b = S.box(sh);
+    const s = (IB.render.view && IB.render.view.scale) || 1;
+    const r = Math.min(10, Math.min(b.w, b.h) * 0.07);
+    ctx.save();
+    /* 圆角裁切：视频是有自己的画面的，直角边看着像贴了张表格 */
+    ctx.beginPath();
+    roundRectPath(ctx, b.x, b.y, b.w, b.h, r);
+    ctx.clip();
+    const img = sh.poster ? IB.render.getImage(sh.poster, function () { IB.render.invalidate(); }) : null;
+    if (img && (img.complete || img.getContext) && (img.naturalWidth || img.width)) {
+      ctx.drawImage(img, b.x, b.y, b.w, b.h);
+    } else {
+      /* 没海报（极少：某些编码抽不出帧）：一块深色底 + 中间一个胶片记号 */
+      ctx.fillStyle = '#171310';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      const R = Math.max(10, Math.min(b.w, b.h) * 0.12);
+      ctx.strokeStyle = 'rgba(255,253,247,0.34)';
+      ctx.lineWidth = 2 / s;
+      ctx.strokeRect(b.x + b.w / 2 - R, b.y + b.h / 2 - R * 0.72, R * 2, R * 1.44);
+    }
+    ctx.restore();
+
+    /* 一圈极淡的内描边，压在照片边上才不像「贴图」 */
+    ctx.save();
+    ctx.beginPath();
+    roundRectPath(ctx, b.x + 0.5 / s, b.y + 0.5 / s, Math.max(1, b.w - 1 / s), Math.max(1, b.h - 1 / s), r);
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 1 / s;
+    ctx.stroke();
+    ctx.restore();
+
+    if (IB.media && IB.media.drawBadge) IB.media.drawBadge(ctx, sh);
+  }
+
   S.drawShape = function (ctx, sh) {
     const b = S.box(sh);
+    if (sh.kind === 'video') { drawVideoShape(ctx, sh); return; }
     if (sh.kind === 'image') { drawImageShape(ctx, sh); return; }
     const isLine = sh.kind === 'line' || sh.kind === 'arrow';
     ctx.save();
@@ -838,6 +897,22 @@ window.IB = window.IB || {};
     return sh;
   };
 
+  /* 往页里放一段视频（文件已经在 IB.media 里存好了，这里只拿它的钥匙和海报） */
+  S.addVideo = function (pageIdx, cx, cy, opts) {
+    const page = pageOf(pageIdx);
+    if (!page) return null;
+    if (!page.shapes) page.shapes = [];
+    const before = snapOf(page);
+    const sh = S.createShape('video', cx, cy, opts);
+    page.shapes.push(sh);
+    S.commitChange(pageIdx, before, '插入视频');
+    S.select(pageIdx, { type: 'shape', shape: sh });
+    IB.doc.touch();
+    IB.doc.scheduleSave();
+    IB.render.invalidate();
+    return sh;
+  };
+
   S.addMind = function (pageIdx, cx, cy) {
     const page = pageOf(pageIdx);
     if (!page.minds) page.minds = [];
@@ -880,20 +955,29 @@ window.IB = window.IB || {};
   S.setImageSrc = function (pageIdx, sh, src) {
     return editShapeAt(pageIdx, sh, '换图', function () { sh.src = src; });
   };
-  /* 铺满纸宽：截图贴上来最常用的一件事 */
+  /* 铺满纸宽：截图贴上来最常用的一件事。
+     视频同样适用——一段竖拍的手机视频默认只占半屏，铺开看要方便得多。 */
   S.imageFitWidth = function (pageIdx, sh) {
-    return editShapeAt(pageIdx, sh, '图片铺满纸宽', function (page, o) {
+    const isVid = sh.kind === 'video';
+    return editShapeAt(pageIdx, sh, isVid ? '视频铺满纸宽' : '图片铺满纸宽', function (page, o) {
       const w = Math.round(page.w * 0.92);
-      const r = o.h / (o.w || 1);
+      /* 有原始比例就按原始比例，没有就按当前框（图片走这条） */
+      let r;
+      if (isVid && o.vw && o.vh) r = o.vh / o.vw; else r = o.h / (o.w || 1);
       o.w = w; o.h = Math.max(40, Math.round(w * r));
       o.x = Math.round((page.w - o.w) / 2);
     });
   };
   /* 原始像素大小（长边不超过纸宽，免得一张大图直接铺满三屏） */
   S.imageActualSize = function (pageIdx, sh) {
-    return editShapeAt(pageIdx, sh, '图片原始大小', function (page, o) {
-      const img = IB.render.getImage(o.src);
-      const nw = (img && img.naturalWidth) || o.w, nh = (img && img.naturalHeight) || o.h;
+    const isVid = sh.kind === 'video';
+    return editShapeAt(pageIdx, sh, isVid ? '视频原始大小' : '图片原始大小', function (page, o) {
+      let nw, nh;
+      if (isVid && o.vw && o.vh) { nw = o.vw; nh = o.vh; }
+      else {
+        const img = IB.render.getImage(o.src);
+        nw = (img && img.naturalWidth) || o.w; nh = (img && img.naturalHeight) || o.h;
+      }
       const k = Math.min(1, (page.w * 0.92) / Math.max(1, nw));
       o.w = Math.max(40, Math.round(nw * k));
       o.h = Math.max(24, Math.round(nh * k));
@@ -1032,6 +1116,9 @@ window.IB = window.IB || {};
       const page = pageOf(sel.pageIdx);
       const before = snapOf(page);
       const sh = sel.shape;
+      /* 正在播的那块被删掉，浮在上面的播放层也得撤——否则屏幕上会剩一块
+         没有主人的视频，点哪儿都不对劲 */
+      if (IB.media && IB.media.current && IB.media.current() === sh) IB.media.stop(false);
       page.shapes = (page.shapes || []).filter(function (x) { return x !== sh; });
       S.commitChange(sel.pageIdx, before, '删除图形');
       S.clear();
@@ -1104,6 +1191,12 @@ window.IB = window.IB || {};
     const s = IB.render.view.scale;
     const idx = pageIdx == null ? IB.doc.pageIndex : pageIdx;
     const penMode = !!(opt && opt.penMode);
+    /* 视频中间那个播放圆点：不管手里拿的是什么工具，点上去就是「播」。
+       少了这一条，单点徽标只会把对象选中，用户会以为按钮是坏的。 */
+    if (!cropMode && IB.media && IB.media.hitBadge) {
+      const vb = IB.media.hitBadge(pageOf(idx), pt);
+      if (vb) { IB.media.play(vb, idx); return true; }
+    }
     /* 1) 已选中形状的控制点 */
     if (cropMode && sel.type === 'shape' && sel.shape) {
       const hh = S.hitHandle(pt, s);
@@ -1208,7 +1301,10 @@ window.IB = window.IB || {};
       return;
     }
     if (drag.kind === 'scale') {
-      applyScale(dx, dy, e.shiftKey);
+      /* 视频拖四角锁比例：画面被拉扁是最刺眼的一件事。
+         拖四条边仍然可以单独改宽或改高（想让人物瘦一点，那是创作者的自由）。 */
+      const corner = drag.handle.length === 2;
+      applyScale(dx, dy, e.shiftKey || (sel.shape.kind === 'video' && corner));
       liveRepaintShape();
     }
   };
@@ -1591,6 +1687,9 @@ window.IB = window.IB || {};
   /* 图片的 dataURL 只在「存档」里写一遍；撤销快照只存 id 引用，
      否则拖一次就复制一张几 MB 的图，内存会飞。 */
   const imgStore = new Map();
+  /* 视频的首帧海报（一张 300px 的小 JPEG）也是同样的处理：
+     撤销快照里只写 id，不然每拖一次视频就复制一份海报。 */
+  const posterStore = new Map();
 
   S.cleanShape = function (sh) {
     const o = {
@@ -1612,12 +1711,26 @@ window.IB = window.IB || {};
         ];
       }
     }
+    if (sh.kind === 'video') {
+      /* 文件本身不在这里：o.vid 只是 IndexedDB 的钥匙，几十字节 */
+      if (sh.poster) posterStore.set(sh.id, sh.poster);
+      o.vid = sh.vid || null;
+      o.pid = sh.id;
+      o.vdur = U.round(sh.dur || 0, 2);
+      o.vw = Math.round(sh.vw || 0);
+      o.vh = Math.round(sh.vh || 0);
+      o.sp = U.round(sh.speed || 1, 2);
+      if (sh.loop) o.lp = 1;
+      if (sh.mute) o.mu = 1;
+      if (sh.t) o.vt = U.round(sh.t, 2);
+    }
     return o;
   };
   /* 存档用：图片数据真写进去，不然重开就只剩个灰框 */
   S.cleanShapeForSave = function (sh) {
     const o = S.cleanShape(sh);
     if (sh.kind === 'image') o.src = sh.src || '';
+    if (sh.kind === 'video') o.poster = sh.poster || '';
     return o;
   };
   S.fromCleanShape = function (o) {
@@ -1631,6 +1744,17 @@ window.IB = window.IB || {};
       sh.src = o.src || imgStore.get(o.img || sh.id) || '';
       if (sh.src) imgStore.set(sh.id, sh.src);
       if (o.cr && o.cr.length === 4) sh.crop = { x: o.cr[0], y: o.cr[1], w: o.cr[2], h: o.cr[3] };
+    }
+    if (sh.kind === 'video') {
+      sh.vid = o.vid || '';
+      sh.poster = o.poster || posterStore.get(o.pid || sh.id) || '';
+      if (sh.poster) posterStore.set(sh.id, sh.poster);
+      sh.dur = o.vdur || 0;
+      sh.vw = o.vw || 0; sh.vh = o.vh || 0;
+      sh.speed = o.sp || 1;
+      sh.loop = !!o.lp;
+      sh.mute = !!o.mu;
+      sh.t = o.vt || 0;
     }
     return sh;
   };

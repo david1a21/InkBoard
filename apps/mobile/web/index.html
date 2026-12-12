@@ -38,6 +38,7 @@
         <textarea id="noteInput" rows="1" spellcheck="false" autocapitalize="sentences"
           autocorrect="off" placeholder="点这里开始写…"></textarea>
         <div class="note-imgs" id="noteImgs" hidden></div>
+        <div class="note-vids" id="noteVids" hidden></div>
       </div>
       <div class="note-foot">
         <span id="noteWords">0 字</span>
@@ -135,6 +136,13 @@
         <button class="ghost" id="btnImgPick">插入图片</button>
       </div>
       <div class="note">从相册或文件里选，先压到 1500 像素以内再放进来；这一页在电脑上打开时，图也在。</div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">视频</div>
+      <div class="btnrow">
+        <button class="ghost" id="btnVideoPick">插入视频</button>
+      </div>
+      <div class="note">视频文件存在手机本地，不随笔记本走。手写模式里点画面中间那个圆点就能播，倍速和全屏都在播放条上；笔记模式里点缩略图放大看。</div>
     </div>
     <div class="sec">
       <div class="sec-t">页面</div>
@@ -237,6 +245,7 @@
   <script src="js/util.js"></script>
   <script src="js/ink.js"></script>
   <script src="js/text.js"></script>
+  <script src="js/media.js"></script>
   <script src="js/shapes.js"></script>
   <script src="js/render.js"></script>
   <script src="js/doc.js"></script>

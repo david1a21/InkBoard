@@ -490,7 +490,13 @@
   function paintNoteImgs() {
     const box = $('#noteImgs');
     if (!box) return;
-    if (M.mode !== 'note') { box.hidden = true; return; }
+    if (M.mode !== 'note') {
+      box.hidden = true;
+      const vb0 = $('#noteVids'); if (vb0) vb0.hidden = true;
+      return;
+    }
+    /* 视频缩略图和图片缩略图是同一块区域里的两行，一起刷才不会一前一后 */
+    paintNoteVideos();
     const imgs = M.pageImages();
     const paperEl = $('#notePaper');
     const has = imgs.length > 0;
@@ -531,6 +537,9 @@
   M.paintNoteImgs = paintNoteImgs;
 
   function pickImages() {
+    const vb = $('#btnVideoPick');
+    if (vb) vb.addEventListener('click', function () { closeSheets(); pickVideo(); });
+
     const inp = $('#imgPick');
     if (!inp) return;
     inp.value = '';
@@ -787,6 +796,153 @@
     }
   }
 
+  /* ============================ 视频 ============================
+     和图片不一样的地方：视频文件不进笔记本。
+     一段 30 秒的手机视频几十 MB，base64 之后再塞进存档，光是自动保存那一次
+     stringify 就够卡半秒，笔记本也会涨到几百 MB。所以文件收进手机本地仓
+     （IndexedDB），笔记本里只留「钥匙 + 首帧海报 + 时长」。
+     换设备打开时只会看到一个说明它不是坏了的占位——这是明确的取舍。
+     ============================================================ */
+  function pageVideos(page) {
+    const arr = (page && page.shapes) || [];
+    return arr.filter(function (sh) { return sh && sh.kind === 'video'; });
+  }
+  M.pageVideos = function () { return pageVideos(IB.doc.doc.pages[IB.doc.pageIndex]); };
+
+  function fmtDur(t) {
+    t = Number(t) || 0;
+    const m = Math.floor(t / 60), sec = Math.floor(t % 60);
+    return m + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+
+  /* 笔记模式里视频只能缩略图——笔记模式的纸是一个 textarea，塞不进画面。
+     点开就是全屏看，倍速单独给一排，因为手机原生的播放器不带你自定义的倍速。 */
+  function paintNoteVideos() {
+    const box = $('#noteVids');
+    if (!box) return;
+    if (M.mode !== 'note') { box.hidden = true; return; }
+    const list = M.pageVideos();
+    if (!list.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.className = 'note-vids' + (list.length === 1 ? ' one' : '');
+    box.innerHTML = '';
+    list.forEach(function (sh, i) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nv';
+      b.setAttribute('aria-label', '播放第 ' + (i + 1) + ' 段视频');
+      if (sh.poster) {
+        const im = document.createElement('img');
+        im.src = sh.poster;
+        im.alt = '';
+        b.appendChild(im);
+      }
+      const pl = document.createElement('span');
+      pl.className = 'nv-play';
+      pl.textContent = '▶';
+      const t = document.createElement('span');
+      t.className = 'nv-t';
+      t.textContent = fmtDur(sh.dur);
+      b.appendChild(pl); b.appendChild(t);
+      b.addEventListener('click', function () { openVideoModal(sh); });
+      box.appendChild(b);
+    });
+  }
+
+  /* 全屏看片：一个覆盖整个屏幕的层，视频 + 一排倍速 + 关闭。
+     不用自绘控制条：手机上原生的那套（拖动进度、音量、锁屏画中画）比自己造的稳得多。 */
+  let vModal = null, vModalVideo = null, vModalShape = null;
+  async function openVideoModal(sh) {
+    if (!sh) return;
+    const url = await IB.media.url(sh.vid);
+    if (!url) { M.toast('这段视频不在这台手机上——文件只存在插入它的那台设备'); return; }
+
+    if (!vModal) {
+      vModal = document.createElement('div');
+      vModal.className = 'vmodal';
+      vModal.innerHTML =
+        '<video id="vModalVideo" playsinline webkit-playsinline controls></video>' +
+        '<div class="vmodal-bar">' +
+        '<button class="vr" data-r="0.5">0.5×</button>' +
+        '<button class="vr" data-r="0.75">0.75×</button>' +
+        '<button class="vr on" data-r="1">1×</button>' +
+        '<button class="vr" data-r="1.5">1.5×</button>' +
+        '<button class="vr" data-r="2">2×</button>' +
+        '<button class="vr vclose" data-r="close">关闭</button>' +
+        '</div>';
+      document.body.appendChild(vModal);
+      vModalVideo = vModal.querySelector('#vModalVideo');
+      vModal.addEventListener('click', function (e) {
+        const b = e.target.closest('.vr');
+        if (!b) return;
+        e.stopPropagation();
+        const r = b.dataset.r;
+        if (r === 'close') { closeVideoModal(); return; }
+        vModalVideo.playbackRate = Number(r);
+        if (vModalShape) { vModalShape.speed = Number(r); IB.doc.touch(); IB.doc.scheduleSave(700); }
+        vModal.querySelectorAll('.vr').forEach(function (x) {
+          if (x.dataset.r !== 'close') x.classList.toggle('on', x === b);
+        });
+      });
+      vModal.addEventListener('click', function (e) {
+        if (e.target === vModal) closeVideoModal();
+      });
+    }
+    vModalShape = sh;
+    vModal.hidden = false;
+    vModalVideo.src = url;
+    try { vModalVideo.currentTime = Math.max(0, sh.t || 0); } catch (_) { }
+    const rate = Number(sh.speed) || 1;
+    vModalVideo.playbackRate = rate;
+    vModal.querySelectorAll('.vr').forEach(function (x) {
+      if (x.dataset.r !== 'close') x.classList.toggle('on', Math.abs(Number(x.dataset.r) - rate) < 0.001);
+    });
+    try { await vModalVideo.play(); } catch (_) { }
+  }
+
+  function closeVideoModal() {
+    if (!vModal) return;
+    try {
+      if (vModalShape && vModalVideo) {
+        vModalShape.t = vModalVideo.currentTime || 0;
+        IB.doc.touch(); IB.doc.scheduleSave(600);
+      }
+      vModalVideo.pause();
+      vModalVideo.removeAttribute('src');
+      vModalVideo.load();
+    } catch (_) { }
+    vModal.hidden = true;
+    vModalShape = null;
+  }
+  M.closeVideoModal = closeVideoModal;
+
+  function pickVideo() {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'video/*';
+    inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.addEventListener('change', function () {
+      const f = inp.files && inp.files[0];
+      document.body.removeChild(inp);
+      if (!f) return;
+      M.toast('正在读视频…', 1600);
+      const wasInk = M.mode === 'ink';
+      IB.media.insert(f).then(function (sh) {
+        if (!sh) return;
+        if (wasInk) {
+          try { IB.render.layout(); IB.render.fitPage(IB.doc.pageIndex); } catch (_) { }
+        } else {
+          paintNoteImgs();
+          /* 笔记模式下画布是藏起来的，插完先给个能点开的地方 */
+          M.toast('视频放上去了，点缩略图就能看', 2200);
+        }
+      });
+    });
+    inp.click();
+  }
+  M.pickVideo = pickVideo;
+
   /* ---------------- 同步 ---------------- */
   async function doSync(manual) {
     const c = IB.msync.cfg();
@@ -868,6 +1024,7 @@
     // 2. 渲染与输入
     IB.render.init(document.getElementById('base'), document.getElementById('live'));
     IB.tools.init(document.getElementById('stage'));
+    if (IB.media) IB.media.init();
     restoreWhereYouLeft();
     IB.tools.refreshPageY();
 

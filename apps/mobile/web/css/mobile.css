@@ -799,3 +799,99 @@ body[data-mode='note'] #dockNote .dk i { font-size: 9.5px; letter-spacing: 0; }
    连字色都换成 #7A4A1E —— 手机上看着就是"按钮是灰的、点不动"。这里正面压回去。 */
 .study-veil .study-btn.primary { background: #E0B37C !important; border-color: transparent !important; color: #221A12 !important; font-weight: 600; }
 .study-veil .study-btn.primary:active { background: #C8925A !important; }
+
+/* ------------- 视频：笔记模式里的缩略图 + 全屏看片层 ------------- */
+.note-vids {
+  margin: 14px 0 2px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.note-vids.one { grid-template-columns: 1fr; }
+.nv {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #17130F;
+  aspect-ratio: 16 / 9;
+  box-shadow: 0 1px 0 rgba(90, 76, 56, 0.12), 0 2px 8px rgba(90, 76, 56, 0.08);
+  -webkit-tap-highlight-color: transparent;
+}
+.nv img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.nv:active { transform: scale(0.985); }
+.nv-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border-radius: 50%;
+  background: rgba(18, 14, 11, 0.56);
+  border: 1.4px solid rgba(255, 255, 255, 0.8);
+  color: #FFFDF7;
+  font-size: 13px;
+  line-height: 37px;
+  text-align: center;
+  padding-left: 3px;
+  box-sizing: border-box;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.nv-t {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #FFFDF7;
+  background: rgba(18, 14, 11, 0.58);
+}
+.vmodal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483100;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: rgba(6, 5, 4, 0.97);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: vIn 0.18s ease;
+}
+@keyframes vIn { from { opacity: 0 } to { opacity: 1 } }
+.vmodal video { width: 100%; max-height: 64vh; background: #000; }
+.vmodal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 16px 14px calc(18px + env(safe-area-inset-bottom));
+}
+.vmodal-bar .vr {
+  min-width: 50px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 253, 247, 0.16);
+  background: rgba(255, 253, 247, 0.07);
+  color: #F1E8DC;
+  font: 600 12.5px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.vmodal-bar .vr.on {
+  background: #E0B37C;
+  border-color: #E0B37C;
+  color: #241B12;
+}
+.vmodal-bar .vclose {
+  background: rgba(255, 253, 247, 0.14);
+  color: #FFFDF7;
+}

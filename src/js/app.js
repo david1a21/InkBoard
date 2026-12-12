@@ -26,6 +26,7 @@
     IB.tools.init(document.getElementById('board') || document.getElementById('stage'));
     IB.ui.init();
     if (IB.hwr) IB.hwr.init();
+    if (IB.media) IB.media.init();
     restoreWhereYouLeft();
     IB.ui.refreshAll();
 
