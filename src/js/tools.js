@@ -226,6 +226,9 @@ window.IB = window.IB || {};
     if (IB.render.flushPreview) IB.render.flushPreview();
 
     if (onUI(e)) return;          // 点在界面上：交给按钮/滑块自己处理
+    /* 鼠标右键：既不撤销也不落笔，整个交给 contextmenu。
+       笔（pointerType === 'pen'）的 button 2 是侧键，走下面的 sideAction。 */
+    if (e.button === 2 && e.pointerType !== 'pen') return;
 
     if (e.pointerType === 'touch') { handleTouchDown(e); return; }
 
@@ -511,7 +514,11 @@ window.IB = window.IB || {};
     } else {
       if (e.button === 3) key = 'sideKeyPrimary';
       else if (e.button === 4) key = 'sideKeySecondary';
-      else if (e.button === 2) key = 'sideKeySecondary';
+      /* 鼠标右键（button 2）不算「副键」。
+         以前这里把右键当副键，副键默认动作是撤销——于是「写完一笔点右键」
+         会先把这一笔撤掉，再弹出菜单，看起来就是「右键把字吃了」。
+         右键在桌面软件里的含义只有一个：叫出右键菜单。
+         笔的侧键仍然有效：pen 的 button 2 / buttons&32，以及鼠标的 3/4。 */
     }
     if (!key) return null;
     const v = s[key];
