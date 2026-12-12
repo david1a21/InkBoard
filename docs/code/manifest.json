@@ -1,9 +1,9 @@
 {
   "version": "1.13.7",
   "shell": "1.13.7",
-  "builtAt": "2026-12-12T13:08:27.483Z",
+  "builtAt": "2026-12-12T13:24:33.932Z",
   "count": 24,
-  "bytes": 1450158,
+  "bytes": 1452588,
   "files": {
     "src/css/app.css": "4ded3752f29a313444057138457a53b8",
     "src/index.html": "1fbf71f09299870746f45cf9afdf55fb",
@@ -15,7 +15,7 @@
     "src/js/export.js": "03787c4c9b5f932a849df1a52ebd3d3b",
     "src/js/hwr-seed.js": "abcf4a4b8f5753c847b201f1d4f5c42a",
     "src/js/hwr.js": "4d638a8af52b6e04267a65bc50b08a18",
-    "src/js/ink.js": "757ef4ffe99ca2e9cb017befc7bcde57",
+    "src/js/ink.js": "e5ad7c9d0bfd21b090c1974e1abd5790",
     "src/js/media.js": "e9be02f62106d443ae240df700490acd",
     "src/js/office.js": "9f40e31c12a56aa0b0d37e6ae6f10396",
     "src/js/pdf.js": "1f3f831f212202261246b9a70d9c61aa",
@@ -25,7 +25,7 @@
     "src/js/storage.js": "7dbc768235c976ea4679eb01dd4afeae",
     "src/js/study.js": "54787df7600f5e710d404f29487b1574",
     "src/js/text.js": "8c75e62070bd51c10b0b600620f09fd0",
-    "src/js/tools.js": "b3954736fe110467f1bb6dc5368736bb",
+    "src/js/tools.js": "5b3d1f2f082d013856d9be3e302481fa",
     "src/js/ui.js": "0cd83c3b7f3622fe75b41611e74d8f70",
     "src/js/util.js": "46eae72294af8d378b223812aaf5ca68",
     "src/sync.js": "85f8ac004ff3aa3d69f97a4f62fc962c"
@@ -41,7 +41,7 @@
     "src/js/export.js": 12190,
     "src/js/hwr-seed.js": 348669,
     "src/js/hwr.js": 38264,
-    "src/js/ink.js": 30166,
+    "src/js/ink.js": 30703,
     "src/js/media.js": 32762,
     "src/js/office.js": 9255,
     "src/js/pdf.js": 19031,
@@ -51,7 +51,7 @@
     "src/js/storage.js": 11705,
     "src/js/study.js": 18760,
     "src/js/text.js": 7080,
-    "src/js/tools.js": 80416,
+    "src/js/tools.js": 82309,
     "src/js/ui.js": 244407,
     "src/js/util.js": 10562,
     "src/sync.js": 17279

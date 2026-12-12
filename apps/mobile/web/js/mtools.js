@@ -48,7 +48,8 @@
     const p = e.pressure;
     if (p == null) return false;
     if (e.pointerType === 'pen' || e.pointerType === undefined) return true;
-    return p > 0 && p < 1 && Math.abs(p - 0.5) > 0.03;
+    if (e.pointerType === 'touch') return false;
+    return p > 0 && p < 1 && Math.abs(p - 0.5) > 0.08;
   }
   function pressureOf(e) {
     if (hasRealPressure(e)) {

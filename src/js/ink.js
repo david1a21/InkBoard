@@ -79,6 +79,14 @@ window.IB = window.IB || {};
     let w;
     if (stroke.pen === true) {
       w = base * (pr + (1 - pr) * q);
+      /* 这一笔是写到一半才认出「原来是支笔」的：起笔那几个点原本按等宽画过，
+   直接换成压感模型会看到一截突然变细。这里用 4 个点的长度从旧宽度过渡到新宽度，
+      抬笔整笔重绘时也平滑，不会「写完才变样」。 */
+      if (stroke.penFrom != null && i != null && i < stroke.penFrom) {
+        const w0 = base * (0.86 + 0.14 * q);
+        const t = Math.max(0, Math.min(1, (i - (stroke.penFrom - 4)) / 4));
+        w = w0 * (1 - t) + w * t;
+      }
     } else if (fl0 > 0) {
       w = base * (cfg.minRatio + (1 - cfg.minRatio) * q);
     } else {

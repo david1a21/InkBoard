@@ -163,15 +163,41 @@ window.IB = window.IB || {};
     if (e.pointerType === 'pen' || e.pointerType === undefined) {
       return p === 0 ? 0.25 : Math.round(p * 2048) / 2048;
     }
-    if (p > 0 && p < 1 && Math.abs(p - 0.5) > 0.03) return Math.round(p * 2048) / 2048;
+    /* 触摸屏的手指压力恒在 0.55 上下、而且不随力度变，不能当成压感；
+       真正的主动笔会报 'pen'，走上面的分支。 */
+    if (e.pointerType === 'touch') return 0.5;
+    if (p > 0 && p < 1 && Math.abs(p - 0.5) > 0.08) return Math.round(p * 2048) / 2048;
     return 0.5;
   }
   function hasRealPressure(e) {
     const p = e.pressure;
     if (p == null) return false;
     if (e.pointerType === 'pen' || e.pointerType === undefined) return true;
-    return p > 0 && p < 1 && Math.abs(p - 0.5) > 0.03;
+    if (e.pointerType === 'touch') return false;
+    return p > 0 && p < 1 && Math.abs(p - 0.5) > 0.08;
   }
+
+  /* 「这台机器上的笔是笔」这件事要记住。
+     有的驱动把笔报成 mouse，落笔第一个事件的压力又常常正好是 0.5，
+     于是每一笔都要写到一半才认出「这是支笔」——中途换宽度模型，
+     看起来就是字一抽一抽的。认出一次就记住，之后每一笔从第一个点就按笔来画。 */
+  const PEN_KEY = 'inkboard.devicePen';
+  let devicePen = null;
+  function penDevice() {
+    if (devicePen !== null) return devicePen;
+    try { devicePen = localStorage.getItem(PEN_KEY) === '1'; } catch (_) { devicePen = false; }
+    return devicePen;
+  }
+  function markPenDevice() {
+    if (devicePen === true) return;
+    devicePen = true;
+    try { localStorage.setItem(PEN_KEY, '1'); } catch (_) { }
+  }
+  T.isPenDevice = penDevice;
+  T.resetPenDevice = function () {
+    devicePen = false;
+    try { localStorage.removeItem(PEN_KEY); } catch (_) { }
+  };
 
   function pressureOf(e) { return realPressure(e); }
   T.hasRealPressure = hasRealPressure;
@@ -566,7 +592,7 @@ window.IB = window.IB || {};
     live = ink.create({
       brush: b.brush, color: b.color, size: b.size,
       /* 只有压感可信的笔才把压力当宽度依据（普通鼠标的 pressure 恒 0.5） */
-      pen: hasRealPressure(e),
+      pen: penDevice() || hasRealPressure(e),
       points: [{ x: d.x, y: d.y, p: pressureOf(e), t: 0 }]
     });
     lastDoc = { x: d.x, y: d.y };
@@ -596,8 +622,11 @@ window.IB = window.IB || {};
        后面一旦出现可信压力就把这一笔升级成「带压感」，否则整笔都按等宽画。 */
     if (live && live.pen !== true && hasRealPressure(e)) {
       live.pen = true;
+      live.penFrom = live.points.length;
+      markPenDevice();
       ink.invalidate(live);
     }
+    if (live && live.pen === true && e.pointerType === 'pen') markPenDevice();
     // 速度（doc px / ms）
     const dt = Math.max(1, now - lastT);
     const v = Math.hypot(raw.x - lastDoc.x, raw.y - lastDoc.y) / dt;
@@ -830,6 +859,18 @@ window.IB = window.IB || {};
         IB.render.invalidateLive();
         return;
       }
+    }
+
+    /* 兜底：记住「这台机器有笔」之后，鼠标画的线压力会是恒 0.5，
+       那种笔迹不该套强压感模型（否则整条会细掉三分之一）。
+       真实的手写笔极少整笔都压在正中间。 */
+    if (stroke.pen === true && stroke.points.length > 4) {
+      let flat = true;
+      for (let i = 0; i < stroke.points.length; i++) {
+        const pv = stroke.points[i].p;
+        if (pv == null || Math.abs(pv - 0.5) > 0.005) { flat = false; break; }
+      }
+      if (flat) delete stroke.pen;
     }
 
     ink.recalcBBox(stroke);
