@@ -1,6 +1,6 @@
 {
-  "version": "1.12.7",
-  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.12.7/InkBoard-1.12.7-android.apk",
-  "notes": "套索圈选：跨图层、文字也能选中；复制出来的东西自己就被选中，可以直接拖。PDF/图片可以自由拖动，右键「裁剪图片…」裁掉白边。",
-  "at": "2026-12-11T17:50:56.345Z"
+  "version": "1.12.8",
+  "apk": "https://github.com/david1a21/InkBoard/releases/download/v1.12.8/InkBoard-1.12.8-android.apk",
+  "notes": "学习卡来了：套索圈住要背的那段，点工具条「卡片」，按间隔重复帮你复习；导入的 PDF 能按自带目录跳章节。",
+  "at": "2026-12-12T01:28:37.348Z"
 }
