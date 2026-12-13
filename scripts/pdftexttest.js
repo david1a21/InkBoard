@@ -94,6 +94,21 @@ IB.__ptt = {};
       ok('命中行亮了一下', !!document.querySelector('#pdfTextLayer .pt-flash'));
     }
 
+    /* 双页并排：同屏两页都得能选字，不能只有「当前页」是活的 */
+    IB.doc.pageIndex = 0;
+    IB.render.setCols(2);
+    IB.render.fitPage(0);
+    await wait(700);
+    ok('双页时两页都铺了文字层', IB.pdftext.pages().join(',') === '0,1', IB.pdftext.pages());
+    ok('两页各自的字都在（≥6 块）', IB.pdftext.count() >= 6, IB.pdftext.count());
+    const blocks = Array.prototype.slice.call(document.querySelectorAll('#pdfTextLayer .pt-page'));
+    ok('两页各有一个容器', blocks.length === 2, blocks.length);
+    const leftX = parseFloat(blocks[0].style.left), rightX = parseFloat(blocks[1].style.left);
+    ok('右页的容器排在右边', rightX > leftX, { left: leftX, right: rightX });
+
+    IB.render.setCols(1);
+    await wait(300);
+
     /* 切回笔：这层要立刻放手 */
     IB.tools.setTool('pen');
     await wait(120);

@@ -26,7 +26,7 @@
   let strokeSeq = 0;
   let smoother = null;
   let strokeStart = 0, lastT = 0, lastDoc = null, lastRawPt = null;
-  let pageY = 0;            // 当前页在文档坐标里的原点 y
+  let pageX = 0, pageY = 0; // 当前页在文档坐标里的原点（并排时 x 不为 0）
   let lastPtAt = 0, lastPenAt = 0;
   const latSamples = [];
 
@@ -36,11 +36,14 @@
   let suppressUntil = 0;    // 双指结束后短暂忽略，避免手掌落下画出一条线
   let swipe = null;         // 单指快速滑动翻页
 
-  function activePageY() {
+  function activeRect() {
     const r = IB.render.pageRects[IB.doc.pageIndex];
-    return r ? r.y : 0;
+    return r || { x: 0, y: 0 };
   }
-  T.refreshPageY = function () { pageY = activePageY(); };
+  T.refreshPageY = function () {
+    const r = activeRect();
+    pageX = r.x; pageY = r.y;
+  };
 
   /* 压感是否可信：有些笔/板子被报成 mouse，但 pressure 仍是真实 0~1。
      只认 'pen' 的话，那种设备写出来的线会一根粗细。 */
@@ -68,7 +71,7 @@
   function docPos(e) {
     const c = cssPos(e);
     const d = IB.render.screenToDoc(c.x, c.y);
-    return { x: d.x, y: d.y - pageY };
+    return { x: d.x - pageX, y: d.y - pageY };
   }
 
   /* ---------------- 画笔参数 ---------------- */
@@ -233,13 +236,13 @@
   T.drawLiveSegment = function (ctx, i) {
     if (!live) return;
     ctx.save();
-    ctx.translate(0, pageY);
+    ctx.translate(pageX, pageY);
     ink.drawTail(ctx, live, i);
     ctx.restore();
   };
   T.drawOverlay = function (ctx) {
     ctx.save();
-    ctx.translate(0, pageY);
+    ctx.translate(pageX, pageY);
     if (live) {
       if (live.brush === 'eraser') ink.drawEraserPreview(ctx, live);
       else ink.draw(ctx, live);

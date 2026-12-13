@@ -277,6 +277,12 @@
               <span class="label">无限画布（整片都能写）<small>不翻页、也没有纸边：整块画面都是纸，写到哪儿内容就在哪儿，往四个方向都行；导出时按你实际写到的范围切页</small></span>
             </label>
 
+            <label class="switch">
+              <input type="checkbox" id="spreadToggle" />
+              <span class="track"></span>
+              <span class="label">双页并排<small>像摊开的课本：第 1、2 页左右并着，第 3、4 页并着。字号不用缩也能一眼看两页，对答案最省事；笔记本里单独记着，换回单页随时切</small></span>
+            </label>
+
             <h3 class="sec">页面模板</h3>
             <div class="template-grid" id="templateGrid">
               <button data-tpl="blank" class="tpl active"><i class="tpl-blank"></i><span>空白</span></button>

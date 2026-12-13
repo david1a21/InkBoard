@@ -414,6 +414,29 @@ function createWindow() {
     });
   }
 
+  // 双页并排验收：--spreadtest（仅开发用）
+  if (process.argv.includes('--spreadtest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1600));
+      try {
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'spreadtest.js'), 'utf8');
+        await win.webContents.executeJavaScript(code, true);
+        const res = await win.webContents.executeJavaScript('IB.__spt.run()', true);
+        /* 回到双页再截一张：这张才是要看的画面 */
+        await win.webContents.executeJavaScript(
+          'IB.render.setCols(2); IB.render.fitPage(0); IB.doc.pageIndex = 0; IB.render.centerOnPage(0); true', true);
+        await new Promise((r) => setTimeout(r, 420));
+        const shot = path.join(os.tmpdir(), 'ink-spreadtest.png');
+        fs.writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
+        console.log('SPREADTEST_SHOT ' + shot);
+        console.log('SPREADTEST_RESULT ' + JSON.stringify(res, null, 2));
+      } catch (e) {
+        console.error('SPREADTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 700);
+    });
+  }
+
   // PDF 文字层 / 链接验收：--pdftexttest [file.pdf]（仅开发用，截图文字层）
   if (process.argv.includes('--pdftexttest')) {
     win.webContents.once('did-finish-load', async () => {
@@ -426,6 +449,16 @@ function createWindow() {
         await win.webContents.executeJavaScript(code, true);
         const res = await win.webContents.executeJavaScript(
           'IB.__ptt.run(' + JSON.stringify(b64) + ')', true);
+        /* 截一张「双页并排 + 右页选中一段」的画面 */
+        await win.webContents.executeJavaScript('(async()=>{' +
+          'IB.render.setCols(2); IB.tools.setTool("hand"); IB.render.fitPage(0);' +
+          'await new Promise(r=>setTimeout(r,900));' +
+          'const pg=document.querySelectorAll("#pdfTextLayer .pt-page")[1];' +
+          'const sp=pg&&pg.querySelectorAll(".pt-s")[1];' +
+          'if(sp){const s=getSelection();s.removeAllRanges();const rg=document.createRange();' +
+          'rg.selectNodeContents(sp);s.addRange(rg);}' +
+          'return true;})()', true);
+        await new Promise((r) => setTimeout(r, 400));
         const img = await win.webContents.capturePage();
         const shot = path.join(os.tmpdir(), 'ink-pdftexttest.png');
         fs.writeFileSync(shot, img.toPNG());

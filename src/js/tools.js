@@ -32,7 +32,7 @@ window.IB = window.IB || {};
   let lastRawPt = null;      // 最后一个原始采样点：收笔时把笔迹补到真实落点
   // 笔迹统一存「页面局部坐标」（与 render 的 translate(0, rect.y) 一致）。
   // gesturePageY = 这一笔落在哪一页（该页在文档里的 y 原点）；overlayPageY = 光标所在页。
-  let gesturePageY = 0, overlayPageY = 0;
+  let gesturePageX = 0, gesturePageY = 0, overlayPageX = 0, overlayPageY = 0;
   let spaceDown = false, tempTool = null;
   /* sideTemp：这次按下是「笔侧键临时切成某个工具」，抬笔就要还原。
      以前侧键把 tempTool 设成橡皮之后就再也没还回去，按一次就永久变成橡皮了。 */
@@ -79,7 +79,7 @@ window.IB = window.IB || {};
       e.preventDefault();
       if (!IB.shapes || !IB.ui || !IB.ui.openCtxMenu) return;
       const hp = pageYAt(e);
-      const pt = docPos(e, hp ? hp.y : gesturePageY);
+      const pt = docPos(e, hp);
       const idx = hp ? hp.index : IB.doc.pageIndex;
       const page = IB.doc.page(idx);
       const hit = page ? IB.shapes.hitAt(page, pt) : null;
@@ -110,8 +110,9 @@ window.IB = window.IB || {};
   T.refreshRect = function () { stageRect = null; };
   /* 翻页 / 切页后让 overlay 立刻对齐到当前页 */
   T.syncPage = function () {
-    gesturePageY = activePageY();
-    overlayPageY = gesturePageY;
+    const r = activeRect();
+    gesturePageX = r.x; gesturePageY = r.y;
+    overlayPageX = gesturePageX; overlayPageY = gesturePageY;
     T.hover = null;
     IB.render.invalidateLive();
   };
@@ -133,22 +134,24 @@ window.IB = window.IB || {};
     }
     const c = cssPos(e);
     const d = IB.render.screenToDoc(c.x, c.y);
-    const pr = IB.render.pageRectAt(d.y);
-    return pr ? pr : null;
+    return IB.render.pageRectAtPoint ? IB.render.pageRectAtPoint(d.x, d.y) : IB.render.pageRectAt(d.y);
   }
 
-  function activePageY() {
+  function activeRect() {
     const rects = IB.render.pageRects.length ? IB.render.pageRects : IB.render.layout();
     const r = rects[IB.doc.pageIndex];
-    return r ? r.y : 0;
+    return r || { x: 0, y: 0, w: 0, h: 0, index: IB.doc.pageIndex };
   }
 
   /* 页面局部坐标（笔迹、文字、命中测试全用这一套） */
-  function docPos(e, pageY) {
+  /* pageRect：这一笔落在哪一页（含 x/y 原点）。并排时两页的 x 不同，
+     所以不能只减 y —— 否则写在右页的字会跑到左页去。 */
+  function docPos(e, pageRect) {
     const c = cssPos(e);
     const d = IB.render.screenToDoc(c.x, c.y);
-    const oy = pageY == null ? gesturePageY : pageY;
-    return { x: d.x, y: d.y - oy };
+    const ox = pageRect ? pageRect.x : gesturePageX;
+    const oy = pageRect ? pageRect.y : gesturePageY;
+    return { x: d.x - ox, y: d.y - oy };
   }
 
   /* 这一笔的压感可信吗。
@@ -268,8 +271,9 @@ window.IB = window.IB || {};
       IB.ui && IB.ui.updatePageInfo && IB.ui.updatePageInfo();
       IB.doc.emit('change', { reason: 'page' });
     }
-    gesturePageY = hp ? hp.y : activePageY();
-    overlayPageY = gesturePageY;
+    const gr = hp || activeRect();
+    gesturePageX = gr.x; gesturePageY = gr.y;
+    overlayPageX = gesturePageX; overlayPageY = gesturePageY;
 
     const side = sideAction(e);
     if (side === 'pan' || e.button === 1 || spaceDown) {
@@ -528,8 +532,9 @@ window.IB = window.IB || {};
   }
   function updateHover(e) {
     const pr = pageYAt(e);
-    overlayPageY = pr ? pr.y : activePageY();
-    T.hover = pr ? docPos(e, pr.y) : null;
+    if (pr) { overlayPageX = pr.x; overlayPageY = pr.y; }
+    else { const ar = activeRect(); overlayPageX = ar.x; overlayPageY = ar.y; }
+    T.hover = pr ? docPos(e, pr) : null;
     IB.render.invalidateLive();
     /* 鼠标悬停在「能拖的东西」上时换个抓手，省得靠猜：
        以前拖不动的时候光标一直是箭头，根本不知道是没生效还是没点到。 */
@@ -636,7 +641,7 @@ window.IB = window.IB || {};
 
   function addPoint(e, now) {
     // 与 startStroke 用同一套页面局部坐标，否则抬笔后整条笔迹会被按页原点再平移一次
-    const raw = docPos(e, gesturePageY);
+    const raw = docPos(e);
     const p = pressureOf(e);
     /* 落笔那一下常常还报不出真压感（有的板子第一个事件是 0.5），
        后面一旦出现可信压力就把这一笔升级成「带压感」，否则整笔都按等宽画。 */
@@ -820,7 +825,7 @@ window.IB = window.IB || {};
   T.drawLiveSegment = function (ctx, i) {
     if (!live) return;
     ctx.save();
-    ctx.translate(0, gesturePageY);
+    ctx.translate(gesturePageX, gesturePageY);
     ink.drawTail(ctx, live, i);
     ctx.restore();
   };
@@ -1008,7 +1013,10 @@ window.IB = window.IB || {};
   T.textAtClient = function (cx, cy) {
     const r = rect();
     const p = IB.render.screenToDoc(cx - r.left, cy - r.top);
-    return hitTextAt({ x: p.x, y: p.y - IB.render.pageOriginY(IB.doc.pageIndex) });
+    const pr = IB.render.pageRectAtPoint(p.x, p.y);
+    const pi = pr ? pr.index : IB.doc.pageIndex;
+    const ox = IB.render.pageOriginX(pi), oy = IB.render.pageOriginY(pi);
+    return hitTextAt({ x: p.x - ox, y: p.y - oy });
   };
 
   function startTextTouch(e) {
@@ -1908,6 +1916,7 @@ window.IB = window.IB || {};
       if (x < x0) x0 = x; if (y < y0) y0 = y;
       if (x + w > x1) x1 = x + w; if (y + h > y1) y1 = y + h;
     };
+    const pageX = live ? gesturePageX : overlayPageX;
     const pageY = live ? gesturePageY : overlayPageY;
     const PAD = 64;
     if (live) {
@@ -1920,7 +1929,7 @@ window.IB = window.IB || {};
         if (p.y < b) b = p.y; if (p.y > d) d = p.y;
       }
       const r = (live.size || 3) * 0.9 + PAD;
-      add(a - r, b - r + pageY, (c - a) + r * 2, (d - b) + r * 2);
+      add(a - r + pageX, b - r + pageY, (c - a) + r * 2, (d - b) + r * 2);
     }
     if (lasso && lasso.points.length > 1) {
       const pts = lasso.points;
@@ -1930,22 +1939,22 @@ window.IB = window.IB || {};
         if (p.x < a) a = p.x; if (p.x > c) c = p.x;
         if (p.y < b) b = p.y; if (p.y > d) d = p.y;
       }
-      add(a - PAD, b - PAD + pageY, (c - a) + PAD * 2, (d - b) + PAD * 2);
+      add(a - PAD + pageX, b - PAD + pageY, (c - a) + PAD * 2, (d - b) + PAD * 2);
     }
     if (selection && selection.bbox) {
       const b = selection.bbox;
-      add(b.x - PAD, b.y - PAD + pageY, b.w + PAD * 2, b.h + PAD * 2);
+      add(b.x - PAD + pageX, b.y - PAD + pageY, b.w + PAD * 2, b.h + PAD * 2);
     }
     if (IB.shapes && IB.shapes.overlayBoxDoc) {
       const sb = IB.shapes.overlayBoxDoc();
-      if (sb) add(sb.x, sb.y + pageY, sb.w, sb.h);
+      if (sb) add(sb.x, sb.y, sb.w, sb.h);   /* 已经是文档坐标 */
     }
     const tool = T.effectiveTool();
     if (T.hover && T.isInkTool(tool) && !live) {
       const s = IB.doc.doc.settings;
       const size = tool === 'eraser' ? (s.sizes.eraser || 20) : (s.sizes[tool] || 3);
       const r = size / 2 + PAD;
-      add(T.hover.x - r, T.hover.y - r + pageY, r * 2, r * 2);
+      add(T.hover.x - r + pageX, T.hover.y - r + pageY, r * 2, r * 2);
     }
     if (x0 === Infinity) return { x: 0, y: 0, w: 0, h: 0 };
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -1954,7 +1963,7 @@ window.IB = window.IB || {};
   T.drawOverlay = function (ctx, scale) {
     // 笔迹/套索/选择框/光标全部是页面局部坐标，这里统一补上页面原点
     ctx.save();
-    ctx.translate(0, live ? gesturePageY : overlayPageY);
+    ctx.translate(live ? gesturePageX : overlayPageX, live ? gesturePageY : overlayPageY);
     // 正在写的笔划
     if (live) {
       if (live.brush === 'eraser') ink.drawEraserPreview(ctx, live);
@@ -1997,8 +2006,8 @@ window.IB = window.IB || {};
       });
       ctx.restore();
     }
-    // 图形 / 导图的选中框与控制点
-    if (IB.shapes) IB.shapes.drawOverlay(ctx, scale);
+    // 图形 / 导图的选中框与控制点（可能挂在同屏的另一页上，自己补偿原点差）
+    if (IB.shapes) IB.shapes.drawOverlay(ctx, scale, { x: live ? gesturePageX : overlayPageX, y: live ? gesturePageY : overlayPageY });
     // 笔尖光标
     const tool = T.effectiveTool();
     if (T.hover && T.isInkTool(tool) && !live) {

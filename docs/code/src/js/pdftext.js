@@ -18,6 +18,9 @@
  *
  * ③ 字体度量对不上时横向拉一把。PDF 里的字宽是嵌入字体算出来的，浏览器用系统字体
  *    排同样一串字，宽度经常差 5~8%。不校正的话，选中高亮会盖到旁边一行去。
+ *
+ * ④ 双页并排时，同屏的两页各建一层。以前只铺「当前页」，摊开课本时右页永远选不了字；
+ *    现在一层容器里按页分组，谁在屏幕上就给谁铺。
  */
 window.IB = window.IB || {};
 (function (IB) {
@@ -36,6 +39,9 @@ window.IB = window.IB || {};
   const CACHE = new Map();
   let lastErr = '';
 
+  /* 现在铺出来的页：[{ rect, el, pageIndex }]。el 是每页自己的 div，页内坐标互不干扰。 */
+  let blocks = [];
+
   function toast(msg, ms) {
     if (IB.ui && IB.ui.toast) IB.ui.toast(msg, ms || 2200);
   }
@@ -48,16 +54,17 @@ window.IB = window.IB || {};
       '#pdfTextLayer{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;z-index:4}',
       '#pdfTextLayer[hidden]{display:none}',
       '#pdfTextLayer.on{pointer-events:auto;cursor:text;-webkit-user-select:text;user-select:text}',
+      '#pdfTextLayer .pt-page{position:absolute;left:0;top:0}',
       '#pdfTextLayer .pt-s{position:absolute;color:transparent;white-space:pre;transform-origin:0 0;',
       'line-height:1;cursor:text;-webkit-user-select:text;user-select:text}',
       '#pdfTextLayer .pt-s::selection{background:rgba(200,146,90,.34)}',
       '#pdfTextLayer .pt-link{position:absolute;border-radius:3px;cursor:pointer}',
+      '#pdfTextLayer.on .pt-link:hover{background:rgba(200,146,90,.13);box-shadow:inset 0 -1px 0 rgba(200,146,90,.7)}',
       '#pdfTextLayer .pt-flash{position:absolute;pointer-events:none;border-radius:3px;',
       'background:rgba(200,146,90,.22);box-shadow:0 0 0 1.5px rgba(200,146,90,.75);',
       'animation:ptflash 1.7s ease-out forwards}',
       '@keyframes ptflash{0%{opacity:0;transform:scaleX(.96)}12%{opacity:1;transform:none}',
-      '70%{opacity:1}100%{opacity:0}}',
-      '#pdfTextLayer.on .pt-link:hover{background:rgba(200,146,90,.13);box-shadow:inset 0 -1px 0 rgba(200,146,90,.7)}'
+      '70%{opacity:1}100%{opacity:0}}'
     ].join('');
     document.head.appendChild(st);
   }
@@ -147,30 +154,29 @@ window.IB = window.IB || {};
   }
 
   /* ---------------- 铺层 ---------------- */
-  function build(cont, page) {
-    layer.textContent = '';
-    const k = page.w / cont.w;          // PDF pt → 文档单位
+  function build(cont, rect, el, k) {
+    el.textContent = '';
     const frag = document.createDocumentFragment();
 
     for (let i = 0; i < cont.items.length; i++) {
       const it = cont.items[i];
       const fs = it.fs * k;
       if (!fs || fs < 1) continue;
-      const el = document.createElement('span');
-      el.className = 'pt-s';
-      el.textContent = it.s;
-      el.style.left = (it.x * k).toFixed(2) + 'px';
-      el.style.top = (it.y * k).toFixed(2) + 'px';
-      el.style.fontSize = fs.toFixed(2) + 'px';
+      const sp = document.createElement('span');
+      sp.className = 'pt-s';
+      sp.textContent = it.s;
+      sp.style.left = (it.x * k).toFixed(2) + 'px';
+      sp.style.top = (it.y * k).toFixed(2) + 'px';
+      sp.style.fontSize = fs.toFixed(2) + 'px';
       if (measure) {
         measure.font = fs.toFixed(2) + 'px ' + FONT;
         const mw = measure.measureText(it.s).width || 0;
         const tw = it.w * k;
         if (mw > 0.5 && tw > 0.5 && Math.abs(tw / mw - 1) > 0.02) {
-          el.style.transform = 'scaleX(' + (tw / mw).toFixed(3) + ')';
+          sp.style.transform = 'scaleX(' + (tw / mw).toFixed(3) + ')';
         }
       }
-      frag.appendChild(el);
+      frag.appendChild(sp);
     }
 
     for (let i = 0; i < cont.links.length; i++) {
@@ -189,7 +195,7 @@ window.IB = window.IB || {};
       });
       frag.appendChild(a);
     }
-    layer.appendChild(frag);
+    el.appendChild(frag);
   }
 
   function openLink(l) {
@@ -225,49 +231,90 @@ window.IB = window.IB || {};
   function hide() {
     if (layer) layer.hidden = true;
     curKey = '';
+    blocks = [];
     if (layer) layer.textContent = '';
   }
 
-  function place() {
-    const rects = IB.render.pageRects && IB.render.pageRects.length
-      ? IB.render.pageRects : (IB.render.layout ? IB.render.layout() : []);
-    const r = rects[IB.doc.pageIndex];
-    if (!r) { if (layer) layer.hidden = true; return; }
+  /* 每个页块摆到它在整块里的相对位置，整块再跟视图走 */
+  function position() {
+    if (!blocks.length) { if (layer) layer.hidden = true; return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < blocks.length; i++) {
+      const r = blocks[i].rect;
+      x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
+      x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
+    }
+    for (let i = 0; i < blocks.length; i++) {
+      blocks[i].el.style.left = (blocks[i].rect.x - x0) + 'px';
+      blocks[i].el.style.top = (blocks[i].rect.y - y0) + 'px';
+    }
     const s = IB.render.view.scale;
-    const x = IB.render.view.x + r.x * s;
-    const y = IB.render.view.y + r.y * s;
     layer.hidden = false;
-    layer.style.width = r.w + 'px';
-    layer.style.height = r.h + 'px';
-    layer.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scale(' + s.toFixed(4) + ')';
+    layer.style.width = (x1 - x0) + 'px';
+    layer.style.height = (y1 - y0) + 'px';
+    layer.style.transform = 'translate3d(' + (IB.render.view.x + x0 * s).toFixed(2) + 'px,' +
+      (IB.render.view.y + y0 * s).toFixed(2) + 'px,0) scale(' + s.toFixed(4) + ')';
   }
 
-  /* 每帧调一次：位置便宜、重建 DRY（只在换页/换 PDF 时发生） */
+  /* 该铺哪几页：单页 = 当前页；双页 = 这一行的两页 */
+  function pagesToLay() {
+    const d = IB.doc.doc;
+    const cols = IB.render.colsNow ? IB.render.colsNow() : 1;
+    const out = [];
+    if (cols > 1) {
+      const i0 = Math.floor(IB.doc.pageIndex / cols) * cols;
+      for (let k = 0; k < cols; k++) {
+        const i = i0 + k;
+        if (i < d.pages.length) out.push(i);
+      }
+    } else {
+      out.push(Math.min(IB.doc.pageIndex, d.pages.length - 1));
+    }
+    /* 只有底图是 PDF 页的那些才有字可读 */
+    return out.filter(function (i) {
+      const bg = d.pages[i] && d.pages[i].bg;
+      return bg && bg.type === 'pdfpage';
+    });
+  }
+
+  /* 每帧调一次：位置便宜、重建 DRY（只在换页 / 换 PDF / 切并排时发生） */
   X.sync = function () {
     if (!active) return;
     if (!layer) mount();
     const d = IB.doc && IB.doc.doc;
     if (!d || !d.pages) { hide(); return; }
-    const idx = Math.min(IB.doc.pageIndex, d.pages.length - 1);
-    const p = d.pages[idx];
-    if (!p) { hide(); return; }
-    /* 只有底图是「PDF 页」的页面才有字可读；空白页、模板页直接放手 */
-    const bg = p.bg;
-    if (!bg || bg.type !== 'pdfpage') { hide(); return; }
-    const key = bg.pdf + '|' + bg.n;
+    const idxs = pagesToLay();
+    if (!idxs.length) { hide(); return; }
+    const key = idxs.map(function (i) { return d.pages[i].bg.pdf + '|' + d.pages[i].bg.n; }).join(',');
     if (key !== curKey) {
       curKey = key;
+      blocks = [];
       layer.textContent = '';
-      place();
-      contentOf(bg.pdf, bg.n).then(function (cont) {
-        if (key !== curKey) return;
-        if (!cont) { hide(); return; }
-        build(cont, p);
-        place();
+      const rects = IB.render.pageRects.length ? IB.render.pageRects : IB.render.layout();
+      /* 先把每页的壳建好，字异步解出来再塞；页与页之间互不等待 */
+      idxs.forEach(function (i) {
+        const r = rects[i];
+        if (!r) return;
+        const el = document.createElement('div');
+        el.className = 'pt-page';
+        el.style.width = r.w + 'px';
+        el.style.height = r.h + 'px';
+        layer.appendChild(el);
+        const bg = d.pages[i].bg;
+        blocks.push({ rect: r, el: el, pageIndex: i });
+        contentOf(bg.pdf, bg.n).then(function (cont) {
+          if (key !== curKey || !cont) return;
+          /* PDF 的 pt → 文档单位：页面可能被缩过，不能只按 cont.w 算 */
+          const k = r.w / cont.w;
+          build(cont, r, el, k);
+          el.dataset.k = String(k);
+          position();
+        });
       });
+      position();
       return;
     }
-    place();
+    position();
   };
 
   X.setActive = function (on) {
@@ -315,8 +362,10 @@ window.IB = window.IB || {};
               const sig = idx + '|' + it.s + '|' + Math.round(it.y);
               if (seen.has(sig)) continue;   /* 同一行被切成几个 item 时别报重复 */
               seen.add(sig);
-              out.push({ index: idx, page: idx, text: it.s, x: it.x, y: it.y, w: it.w, h: it.fs,
-                kx: (p.w / cont.w) || 1 });
+              out.push({
+                index: idx, page: idx, text: it.s, x: it.x, y: it.y, w: it.w, h: it.fs,
+                kx: (p.w / cont.w) || 1
+              });
               if (o.onHit) { try { o.onHit(out[out.length - 1]); } catch (_) { } }
             }
           }
@@ -328,7 +377,7 @@ window.IB = window.IB || {};
     });
   };
 
-  /* 跳到某一页并让命中的那一行亮一下（用暖铜描边，1.6 秒后自己退场） */
+  /* 跳到某一页并让命中的那一行亮一下（暖铜描边，1.6 秒后自己退场） */
   X.flash = function (hit) {
     if (!hit) return;
     const d = IB.doc.doc;
@@ -342,20 +391,24 @@ window.IB = window.IB || {};
     X.setActive(true);
     setTimeout(function () {
       if (!layer) return;
-      const k = hit.kx || 1;
+      const b = blocks.filter(function (x) { return x.pageIndex === idx; })[0] || blocks[0];
+      if (!b) return;
+      const k = parseFloat(b.el.dataset.k) || hit.kx || 1;
       const box = document.createElement('div');
       box.className = 'pt-flash';
       box.style.left = (hit.x * k).toFixed(1) + 'px';
       box.style.top = ((hit.y * k) - 2).toFixed(1) + 'px';
       box.style.width = Math.max(24, (hit.w || 80) * k).toFixed(1) + 'px';
       box.style.height = ((hit.h || 12) * k + 4).toFixed(1) + 'px';
-      layer.appendChild(box);
+      b.el.appendChild(box);
       setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 1700);
     }, 120);
   };
+
   /* 给验收脚本用：拿当前铺了多少个可选的文字块 */
   X.count = function () { return layer ? layer.querySelectorAll('.pt-s').length : 0; };
   X.links = function () { return layer ? layer.querySelectorAll('.pt-link').length : 0; };
+  X.pages = function () { return blocks.map(function (b) { return b.pageIndex; }); };
   X.mount = mount;
   X.lastError = function () { return lastErr; };
 })(window.IB);

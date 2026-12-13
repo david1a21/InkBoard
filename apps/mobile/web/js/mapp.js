@@ -1268,6 +1268,17 @@
       IB.tools.refreshPageY();
       closeSheets();
     });
+    /* 双页并排：手机上屏幕窄，字会小一点，但对答案、看左右页很省事 */
+    $('#btnSpread').addEventListener('click', function () {
+      if (IB.doc.isCanvas && IB.doc.isCanvas()) { M.toast('无限画布里没有「页」，先切回分页'); return; }
+      const two = !(IB.render.colsNow && IB.render.colsNow() === 2);
+      IB.render.setCols(two ? 2 : 1);
+      IB.render.fitPage(IB.doc.pageIndex);
+      IB.tools.refreshPageY();
+      this.textContent = two ? '回到单页' : '双页并排';
+      M.toast(two ? '双页并排：一次看两页' : '回到单页');
+      closeSheets();
+    });
 
     /* ---- 导出：手机没有「另存为」，靠系统长按保存 ---- */
     function showSaveImg(dataUrl, title) {

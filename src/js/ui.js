@@ -619,8 +619,8 @@ window.IB = window.IB || {};
   function bindTopbar() {
     $('#btnUndo').addEventListener('click', function () { IB.doc.history.undo(); });
     $('#btnRedo').addEventListener('click', function () { IB.doc.history.redo(); });
-    $('#btnPrevPage').addEventListener('click', function () { goPage(IB.doc.pageIndex - 1); });
-    $('#btnNextPage').addEventListener('click', function () { goPage(IB.doc.pageIndex + 1); });
+    $('#btnPrevPage').addEventListener('click', function () { goScreen(-1); });
+    $('#btnNextPage').addEventListener('click', function () { goScreen(1); });
     $('#btnPageJump').addEventListener('click', function () { openPanel('page'); });
     $('#btnZoom').addEventListener('click', function (e) {
       e.stopPropagation();
@@ -722,6 +722,17 @@ window.IB = window.IB || {};
     if (!handled) UI.toast(next ? '已进入沉浸模式（浏览器里没有系统全屏）' : '已退出沉浸模式');
     return next;
   };
+
+  /* 翻页按「一屏」走：双页并排时，下一页 = 下一行（+2），
+     否则点一下箭头只从左边那页挪到右边那页，画面一动不动，像按钮坏了。 */
+  function goScreen(dir) {
+    const cols = IB.render.colsNow ? IB.render.colsNow() : 1;
+    if (cols <= 1) return goPage(IB.doc.pageIndex + dir);
+    const maxRow = Math.floor((IB.doc.doc.pages.length - 1) / cols);
+    const row = Math.max(0, Math.min(maxRow, Math.floor(IB.doc.pageIndex / cols) + dir));
+    goPage(row * cols);
+  }
+  UI.goScreen = goScreen;
 
   function goPage(idx) {
     if (idx < 0 || idx >= IB.doc.doc.pages.length) return;
@@ -1256,6 +1267,21 @@ window.IB = window.IB || {};
       });
     }
     /* 无限画布：纸不再有边界，整片画面都是纸，往哪写都行 */
+    const spread = $('#spreadToggle');
+    if (spread) {
+      spread.addEventListener('change', function (e) {
+        const on = !!e.target.checked;
+        if (IB.doc.isCanvas && IB.doc.isCanvas()) {
+          UI.toast('无限画布里没有「页」，先切回分页再开双页', 3200);
+          e.target.checked = false;
+          return;
+        }
+        IB.render.setCols(on ? 2 : 1);
+        UI.renderPages();
+        UI.toast(on ? '双页并排：左页右页摊开，翻页一次走两页' : '回到单页竖排', 2600);
+      });
+    }
+
     const tile = $('#tileToggle');
     if (tile) {
       tile.addEventListener('change', function (e) {
@@ -1406,6 +1432,12 @@ window.IB = window.IB || {};
     if (mg) mg.checked = !!p.showMargin;
     const tt = $('#tileToggle');
     if (tt) tt.checked = !!(IB.doc.isCanvas && IB.doc.isCanvas());
+    const spreadBox = $('#spreadToggle');
+    if (spreadBox) {
+      const isTwo = (IB.render.colsNow ? IB.render.colsNow() : 1) === 2;
+      spreadBox.checked = isTwo && !(IB.doc.isCanvas && IB.doc.isCanvas());
+      spreadBox.disabled = !!(IB.doc.isCanvas && IB.doc.isCanvas());
+    }
   };
 
   UI.syncSettings = function () {
@@ -2372,8 +2404,9 @@ window.IB = window.IB || {};
       IB.shapes.select(hit.index, { type: 'node', mind: f.mind, node: f.node });
     }
     const oy = IB.render.pageOriginY(hit.index);
+    const ox = IB.render.pageOriginX(hit.index);
     const v = IB.render.view;
-    IB.render.setView(v.scale, IB.render.cssW / 2 - x * v.scale, IB.render.cssH / 2 - (oy + y) * v.scale);
+    IB.render.setView(v.scale, IB.render.cssW / 2 - (ox + x) * v.scale, IB.render.cssH / 2 - (oy + y) * v.scale);
   }
 
   function markHtml(text, q) {
@@ -3749,7 +3782,7 @@ window.IB = window.IB || {};
     const wrap = $('#textEditWrap');
     const ta = $('#textEditor');
     const v = IB.render.view;
-    wrap.style.left = (t.x * v.scale + v.x) + 'px';
+    wrap.style.left = ((t.x + IB.render.pageOriginX(IB.doc.pageIndex)) * v.scale + v.x) + 'px';
     wrap.style.top = ((t.y + IB.render.pageOriginY(IB.doc.pageIndex)) * v.scale + v.y) + 'px';
     wrap.style.transform = 'scale(' + v.scale + ')';
     wrap.style.transformOrigin = '0 0';
@@ -3986,6 +4019,17 @@ window.IB = window.IB || {};
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); IB.doc.saveNow('manual').then(function () { UI.toast('已保存'); }); return; }
       if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); $('#bookDrawer').classList.toggle('open'); UI.refreshBooks(); return; }
       if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport(); return; }
+      /* ⌥2：单页 / 双页并排来回切（⌥1 回单页） */
+      if (e.altKey && (e.key === '2' || e.key === '1')) {
+        e.preventDefault();
+        if (IB.doc.isCanvas && IB.doc.isCanvas()) { UI.toast('无限画布里没有「页」，先切回分页', 2600); return; }
+        const two = e.key === '2';
+        IB.render.setCols(two ? 2 : 1);
+        UI.syncSettings();
+        UI.renderPages();
+        UI.toast(two ? '双页并排' : '单页竖排', 1500);
+        return;
+      }
       /* ⌘⇧D：把当前页连内容复制一份，排在这一页后面 */
       if (mod && e.shiftKey && e.key.toLowerCase() === 'd') {
         e.preventDefault();
@@ -4072,8 +4116,8 @@ window.IB = window.IB || {};
           UI.toast('已删除', 1400);
         } else if (IB.tools.deleteSelection()) { UI.renderLayers(); e.preventDefault(); }
       }
-      else if (e.key === 'PageUp') { goPage(IB.doc.pageIndex - 1); e.preventDefault(); }
-      else if (e.key === 'PageDown') { goPage(IB.doc.pageIndex + 1); e.preventDefault(); }
+      else if (e.key === 'PageUp') { goScreen(-1); e.preventDefault(); }
+      else if (e.key === 'PageDown') { goScreen(1); e.preventDefault(); }
       else if (e.key.startsWith('Arrow') && (IB.tools.getSelection() || (IB.shapes && IB.shapes.selection()))) {
         const d = e.shiftKey ? 10 : 1;
         const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0;
@@ -4181,9 +4225,11 @@ window.IB = window.IB || {};
     const sr = stage.getBoundingClientRect();
     const v = IB.render.view;
     const doc = IB.render.screenToDoc(clientX - sr.left, clientY - sr.top);
-    const pageIdx = IB.doc.pageIndex;
-    const oy = IB.render.pageOriginY(pageIdx);
-    ring = { x: clientX, y: clientY, px: doc.x, py: doc.y - oy, pageIdx: pageIdx, active: null };
+    const pr0 = IB.render.pageRectAtPoint(doc.x, doc.y);
+    const pageIdx = pr0 ? pr0.index : IB.doc.pageIndex;
+    const ox = pr0 ? pr0.x : IB.render.pageOriginX(pageIdx);
+    const oy = pr0 ? pr0.y : IB.render.pageOriginY(pageIdx);
+    ring = { x: clientX, y: clientY, px: doc.x - ox, py: doc.y - oy, pageIdx: pageIdx, active: null };
 
     const n = IB.shapes.KINDS.length;
     const R = 90;
@@ -4290,7 +4336,7 @@ window.IB = window.IB || {};
     ta.spellcheck = false;
     ta.placeholder = '写点什么…';
     const size = sh.size || 28;
-    wrap.style.left = (b.x * v.scale + v.x) + 'px';
+    wrap.style.left = ((b.x + IB.render.pageOriginX(pageIdx)) * v.scale + v.x) + 'px';
     wrap.style.top = ((b.y + IB.render.pageOriginY(pageIdx)) * v.scale + v.y) + 'px';
     wrap.style.width = b.w + 'px';
     wrap.style.height = b.h + 'px';
@@ -4332,9 +4378,9 @@ window.IB = window.IB || {};
       if (e.target.closest && e.target.closest(UI_SEL_TXT)) return;
       const r = stage.getBoundingClientRect();
       const d = IB.render.screenToDoc(e.clientX - r.left, e.clientY - r.top);
-      const pr = IB.render.pageRectAt(d.y);
+      const pr = IB.render.pageRectAtPoint(d.x, d.y);
       if (!pr) return;
-      const local = { x: d.x, y: d.y - pr.y };
+      const local = { x: d.x - pr.x, y: d.y - pr.y };
       const hit = IB.shapes.hitAt(pr.page, local);
       if (hit && hit.type === 'shape') {
         IB.shapes.select(pr.index, hit);
@@ -4582,7 +4628,8 @@ window.IB = window.IB || {};
             const r = document.getElementById('board').getBoundingClientRect();
             const v = IB.render.view;
             const oy = IB.render.pageOriginY(IB.doc.pageIndex);
-            IB.media.insert(f, (cx - r.left - v.x) / v.scale,
+            const ox = IB.render.pageOriginX(IB.doc.pageIndex);
+            IB.media.insert(f, (cx - r.left - v.x) / v.scale - ox,
               (cy - r.top - v.y) / v.scale - oy);
           }
         });
@@ -4830,10 +4877,11 @@ window.IB = window.IB || {};
     const cx0 = clientX == null ? r.left + r.width / 2 : clientX;
     const cy0 = clientY == null ? r.top + r.height / 2 : clientY;
     const d = IB.render.screenToDoc(cx0 - r.left, cy0 - r.top);
-    const rect = IB.render.pageRectAt(d.y);
+    const rect = IB.render.pageRectAtPoint(d.x, d.y);
     const pageIdx = rect ? rect.index : idx;
     const originY = rect ? rect.y : IB.render.pageOriginY(pageIdx);
-    const local = { x: d.x, y: d.y - originY };
+    const originX = rect ? rect.x : IB.render.pageOriginX(pageIdx);
+    const local = { x: d.x - originX, y: d.y - originY };
     const sz = imgTargetSize(pxW, pxH);
     const sh = IB.shapes.addImage(pageIdx, local.x, local.y, src, sz.w, sz.h);
     if (sh) {

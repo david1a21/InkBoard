@@ -17,6 +17,10 @@ window.IB = window.IB || {};
     cssH: 0,
     pageRects: [],
     gap: 48,
+    /* 并排：1 = 一页一行（默认）；2 = 双页一行，A4 对开的课本左页右页并着看。
+       只影响排版几何，笔迹坐标永远是「页局部」，所以切来切去不会动到内容。 */
+    cols: 1,
+    gapX: 30,
     minScale: 0.08,
     maxScale: 12,
     fps: 60,
@@ -100,6 +104,29 @@ window.IB = window.IB || {};
   };
 
   /* ---------------- 页面排版：纵向排列 ---------------- */
+  /* 并排列数：唯一来源是文档设置，跟着笔记本一起存盘。
+     R.cols 只是「没有文档时」的兜底。 */
+  function colsNow() {
+    const st = IB.doc && IB.doc.doc && IB.doc.doc.settings;
+    const n = st ? (st.cols | 0) : 0;
+    if (n === 2) return 2;
+    if (n === 1) return 1;
+    return Math.max(1, R.cols | 0);
+  }
+  R.colsNow = colsNow;
+
+  R.setCols = function (n) {
+    const d = IB.doc && IB.doc.doc;
+    if (!d) return;
+    d.settings.cols = (n | 0) === 2 ? 2 : 1;
+    IB.doc.touch();
+    R.layout();
+    R.fitPage(IB.doc.pageIndex);
+    R.invalidate();
+    R.invalidateLive();
+    IB.doc.emit('change', { reason: 'cols' });
+  };
+
   R.layout = function () {
     const doc = IB.doc.doc;
     const out = [];
@@ -112,11 +139,32 @@ window.IB = window.IB || {};
       R.pageRects = out;
       return out;
     }
-    let y = 0;
+    const cols = colsNow();
+    if (cols === 1) {
+      let y = 0;
+      for (let i = 0; i < doc.pages.length; i++) {
+        const p = doc.pages[i];
+        out.push({ page: p, x: 0, y: y, w: IB.doc.pageWidth(p), h: p.h, index: i, row: i });
+        y += p.h + R.gap;
+      }
+      R.pageRects = out;
+      return out;
+    }
+    /* 双页：一行放两页。页宽可能不一样（A4 与 B5 混在一起），
+       所以每页的 x 是累加出来的，不是 2*页宽。行高取本行最高的那页。 */
+    let x = 0, y = 0, rowH = 0, col = 0, row = 0;
     for (let i = 0; i < doc.pages.length; i++) {
       const p = doc.pages[i];
-      out.push({ page: p, x: 0, y: y, w: IB.doc.pageWidth(p), h: p.h, index: i });
-      y += p.h + R.gap;
+      const w = IB.doc.pageWidth(p);
+      out.push({ page: p, x: x, y: y, w: w, h: p.h, index: i, row: row });
+      rowH = Math.max(rowH, p.h);
+      col++;
+      if (col >= cols) {
+        y += rowH + R.gap;
+        x = 0; col = 0; rowH = 0; row++;
+      } else {
+        x += w + R.gapX;
+      }
     }
     R.pageRects = out;
     return out;
@@ -127,6 +175,23 @@ window.IB = window.IB || {};
     const rects = R.pageRects.length ? R.pageRects : R.layout();
     const r = rects[idx == null ? IB.doc.pageIndex : idx];
     return r ? r.y : 0;
+  };
+
+  R.pageOriginX = function (idx) {
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    const r = rects[idx == null ? IB.doc.pageIndex : idx];
+    return r ? r.x : 0;
+  };
+
+  /* 点落在哪一页：并排之后只看 y 会把左右两页认成同一页，
+     所以命中一律走两轴。返回 rect（含 x/y），页内坐标 = 点 - rect.x/y。 */
+  R.pageRectAtPoint = function (docX, docY) {
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (docX >= r.x && docX <= r.x + r.w && docY >= r.y && docY <= r.y + r.h) return r;
+    }
+    return null;
   };
 
   R.pageRectAt = function (docY) {
@@ -353,13 +418,19 @@ window.IB = window.IB || {};
     /* 平铺模式下整条长卷可能有十几屏宽，"适应页面"只按一屏来算，
        否则一按就把字缩成一条线 */
     const tile = IB.doc.isTile && IB.doc.isTile();
-    const w = tile ? r.page.w : r.w;
-    const s = U.clamp(Math.min((R.cssW * m) / w, (availH * m) / r.h), R.minScale, R.maxScale);
+    const cols = colsNow();
+    /* 并排：一屏要装下整行两页，所以量的是行宽、行内最高页 */
+    const i0 = (cols > 1 && !tile) ? Math.floor((idx == null ? IB.doc.pageIndex : idx) / cols) * cols : (idx == null ? IB.doc.pageIndex : idx);
+    const a = (cols > 1 && !tile) ? (rects[i0] || r) : r;
+    const b = (cols > 1 && !tile) ? (rects[Math.min(i0 + cols - 1, rects.length - 1)] || a) : a;
+    const rowW = tile ? r.page.w : (b.x + b.w - a.x);
+    const rowH = Math.max(a.h, b.h);
+    const s = U.clamp(Math.min((R.cssW * m) / rowW, (availH * m) / rowH), R.minScale, R.maxScale);
     R.view.scale = s;
     /* 平铺时纸是横着无限长的：靠"居中"会把纸的左端推到屏幕中间、右边一大片空荡，
        看着像从外面飘进来一张纸。改成把纸的左端贴在视口左边，往右一直延伸出去。 */
-    R.view.x = tile ? Math.round(R.cssW * 0.04) : (R.cssW - r.w * s) / 2;
-    R.view.y = g + (availH - r.h * s) / 2 - r.y * s;
+    R.view.x = tile ? Math.round(R.cssW * 0.04) : ((R.cssW - rowW * s) / 2 - a.x * s);
+    R.view.y = g + (availH - rowH * s) / 2 - a.y * s;
     R.invalidate(); R.invalidateLive();
     IB.doc.emit('view');
   };
@@ -411,10 +482,15 @@ window.IB = window.IB || {};
       IB.doc.emit('view');
       return;
     }
-    const tile = false;
-    const w = r.w;
-    R.view.x = (R.cssW - w * s) / 2;
-    R.view.y = (R.cssH - r.h * s) / 2 - r.y * s;
+    /* 并排时居中的是「这一行」而不是单独一页 —— 否则翻页时画面会左右跳。 */
+    const cols = colsNow();
+    const i0 = cols > 1 ? Math.floor(idx / cols) * cols : idx;
+    const a = rects[i0] || r;
+    const b = cols > 1 ? (rects[Math.min(i0 + cols - 1, rects.length - 1)] || a) : a;
+    const bx = a.x, bw = (b.x + b.w) - a.x;
+    const bh = Math.max(a.h, b.h);
+    R.view.x = (R.cssW - bw * s) / 2 - bx * s;
+    R.view.y = (R.cssH - bh * s) / 2 - a.y * s;
     R.invalidate(); R.invalidateLive();
     IB.doc.emit('view');
   };
@@ -787,10 +863,10 @@ window.IB = window.IB || {};
       if (!t || !t.text) continue;
       if (skipId && t.id === skipId) continue;   // 正在编辑：由 DOM 输入框显示，画布不再重复画
       const bb = IB.text.bbox(t);
-      const moved = { x: bb.x, y: bb.y + rect.y, w: bb.w, h: bb.h };
+      const moved = { x: bb.x + rect.x, y: bb.y + rect.y, w: bb.w, h: bb.h };
       if (!U.bboxIntersects(viewRect, moved)) continue;
       ctx.save();
-      ctx.translate(0, rect.y);
+      ctx.translate(rect.x, rect.y);
       IB.text.draw(ctx, t);
       ctx.restore();
     }
@@ -805,11 +881,11 @@ window.IB = window.IB || {};
       const st = arr[i];
       const bb = st.bbox;
       if (bb) {
-        const moved = { x: bb.x, y: bb.y + rect.y, w: bb.w, h: bb.h };
+        const moved = { x: bb.x + rect.x, y: bb.y + rect.y, w: bb.w, h: bb.h };
         if (!U.bboxIntersects(cull, moved)) continue;
       }
       ctx.save();
-      ctx.translate(0, rect.y);
+      ctx.translate(rect.x, rect.y);
       /* 「点哪听哪」点中的那一笔亮一下：一整页密密麻麻的字，
          光有声音没有落点，用户根本不知道刚才点的是哪一行 */
       if (IB.audio && IB.audio.flashStrokeOf && IB.audio.flashStrokeOf(st)) {
@@ -860,7 +936,7 @@ window.IB = window.IB || {};
     return [base.width, base.height, R.view.scale, R.view.x, R.view.y,
       (d.settings && d.settings.bgColor) || '', p.color, p.template,
       p.spacing, p.lineColor, p.margin, p.showMargin, pages,
-      (d.settings && d.settings.flow) || 'paged',
+      (d.settings && d.settings.flow) || 'paged', colsNow(),
       (IB.ui && IB.ui.mode) || 'dark'].join('~');
   }
 

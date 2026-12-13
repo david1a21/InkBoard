@@ -1604,7 +1604,7 @@ window.IB = window.IB || {};
     ta.value = node.text || '';
     ta.spellcheck = false;
     const cssFont = fontOf(e.box.size, e.box.bold);
-    wrap.style.left = ((mind.x + e.x) * v.scale + v.x) + 'px';
+    wrap.style.left = ((mind.x + e.x + IB.render.pageOriginX(pi)) * v.scale + v.x) + 'px';
     wrap.style.top = ((mind.y + e.y + IB.render.pageOriginY(pi)) * v.scale + v.y) + 'px';
     wrap.style.width = (e.w + 24) + 'px';
     ta.style.font = cssFont;
@@ -1633,7 +1633,7 @@ window.IB = window.IB || {};
       const L2 = S.layout(mind);
       const e2 = L2 && L2.map.get(node.id);
       if (e2) {
-        wrap.style.left = ((mind.x + e2.x) * v.scale + v.x) + 'px';
+        wrap.style.left = ((mind.x + e2.x + IB.render.pageOriginX(editPageIdx)) * v.scale + v.x) + 'px';
         wrap.style.top = ((mind.y + e2.y + IB.render.pageOriginY(editPageIdx)) * v.scale + v.y) + 'px';
         wrap.style.width = (e2.w + 24) + 'px';
       }
@@ -1681,7 +1681,7 @@ window.IB = window.IB || {};
     const e = L && L.map.get(editNode.id);
     if (!e) return;
     const v = IB.render.view;
-    editWrap.style.left = ((editMind.x + e.x) * v.scale + v.x) + 'px';
+    editWrap.style.left = ((editMind.x + e.x + IB.render.pageOriginX(editPageIdx)) * v.scale + v.x) + 'px';
     editWrap.style.top = ((editMind.y + e.y + IB.render.pageOriginY(editPageIdx)) * v.scale + v.y) + 'px';
     editWrap.style.width = (e.w + 24) + 'px';
     editWrap.style.transform = 'scale(' + v.scale + ')';
@@ -1689,9 +1689,16 @@ window.IB = window.IB || {};
 
   /* ---------- 叠加层 ---------- */
 
-  S.drawOverlay = function (ctx, scale) {
+  S.drawOverlay = function (ctx, scale, base) {
     if (!sel.type) return;
     ctx.save();
+    /* 调用方是按「当前笔/光标所在页」平移过来的；选中的东西可能在另一页。
+       并排时两页同屏，这个差不能忽略，否则选中框会贴在隔壁那页上。 */
+    if (base && sel.pageIdx >= 0) {
+      const dx = (IB.render.pageOriginX ? IB.render.pageOriginX(sel.pageIdx) : 0) - base.x;
+      const dy = IB.render.pageOriginY(sel.pageIdx) - base.y;
+      if (dx || dy) ctx.translate(dx, dy);
+    }
     const accent = 'rgba(196,150,104,0.98)';
     if (sel.type === 'shape' && sel.shape) {
       const b = S.box(sel.shape);
@@ -1749,7 +1756,17 @@ window.IB = window.IB || {};
   S.overlayActive = function () { return !!drag || !!sel.type; };
 
   /* 叠加层这一帧占的页内范围：render 用它做局部清屏，不然拖动会拖出一条残影 */
+  /* 返回的是「文档坐标」，不是页局部：并排之后选中框可能挂在左页、而光标在右页，
+     由这里统一加页原点，render 那边就不必猜是哪一页。 */
   S.overlayBoxDoc = function () {
+    const b = boxLocal();
+    if (!b) return null;
+    const ox = IB.render.pageOriginX ? IB.render.pageOriginX(sel.pageIdx) : 0;
+    const oy = IB.render.pageOriginY(sel.pageIdx);
+    return { x: b.x + ox, y: b.y + oy, w: b.w, h: b.h };
+  };
+
+  function boxLocal() {
     if (!sel.type) return null;
     if (sel.type === 'shape' && sel.shape) {
       const b = S.box(sel.shape);

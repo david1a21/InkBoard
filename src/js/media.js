@@ -225,8 +225,9 @@ window.IB = window.IB || {};
       cx = pt.x; cy = pt.y;
     } else {
       const vr = IB.render.visibleDocRect();
+      const ox = IB.render.pageOriginX ? IB.render.pageOriginX(pageIdx) : 0;
       const oy = IB.render.pageOriginY(pageIdx);
-      cx = vr.x + vr.w / 2;
+      cx = vr.x + vr.w / 2 - ox;
       cy = vr.y + vr.h / 2 - oy;
     }
     /* 别让落点在纸外面出不来 */
@@ -253,9 +254,10 @@ window.IB = window.IB || {};
 
   function rectOf(shape, pi) {
     const v = IB.render.view;
+    const ox = IB.render.pageOriginX ? IB.render.pageOriginX(pi) : 0;
     const oy = IB.render.pageOriginY(pi);
     return {
-      x: shape.x * v.scale + v.x,
+      x: (shape.x + ox) * v.scale + v.x,
       y: (shape.y + oy) * v.scale + v.y,
       w: Math.max(1, shape.w) * v.scale,
       h: Math.max(1, shape.h) * v.scale,
