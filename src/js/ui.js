@@ -3101,7 +3101,10 @@ window.IB = window.IB || {};
     const card = document.createElement('button');
     card.className = 'page-card';
     card.dataset.pid = p.id;
-    card.draggable = true;
+    /* 必须显式关掉：<button> 一旦 draggable，鼠标按住一拖就会被浏览器的
+       HTML5 原生拖拽接管，紧接着一个 pointercancel 把我们的排序手势掐断
+       （手指没这问题，所以以前只在鼠标上坏）。排序全靠下面 makeSortable。 */
+    card.draggable = false;
     card.innerHTML = '<img alt="">' +
       '<span class="pc-mark" title="这一页有书签"></span>' +
       '<span class="pc-title"></span>' +
@@ -3113,6 +3116,8 @@ window.IB = window.IB || {};
 
   function syncPageCard(card, p, i, doc) {
     card.dataset.idx = i;
+    const im = card.querySelector('img');
+    if (im) im.draggable = false;
     card.classList.toggle('active', i === IB.doc.pageIndex);
     card.title = (p.title || '第 ' + (i + 1) + ' 页') + '（双击改名）';
     const mark = card.querySelector('.pc-mark');
