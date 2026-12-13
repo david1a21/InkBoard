@@ -157,13 +157,19 @@ html, body {
 .stage.panning { cursor: grabbing; }
 
 /* ---------------- 左侧工具栏 ---------------- */
+.toolbar::-webkit-scrollbar { display: none; }
 .toolbar {
   position: absolute;
   left: 16px; top: 50%;
   transform: translateY(-50%);
-  width: 54px;
-  padding: 8px 0;
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  width: 58px;
+  padding: 12px 0;
+  /* 组与组之间留白，不再是一长条等距图标——眼睛能分段，才不觉得挤 */
+  display: flex; flex-direction: column; align-items: center; gap: 13px;
+  /* 上下留出顶栏和页面条的位置：宁可在栏内滚，也不许被裁掉半个按钮 */
+  max-height: calc(100% - 200px);
+  overflow-y: auto; overflow-x: hidden;
+  scrollbar-width: none;
   background: color-mix(in srgb, var(--panel) 88%, transparent);
   backdrop-filter: blur(18px) saturate(160%);
   border: 1px solid var(--line);
@@ -171,6 +177,93 @@ html, body {
   box-shadow: var(--shadow);
   z-index: 20;
 }
+.toolbar .tb-group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+/* 低频工具先收着：默认只留 8 颗常用，点「⋯」展开，展开状态记在本机 */
+body.tools-compact .toolbar .tool[data-rare='1'] { display: none; }
+body.tools-compact .toolbar .tb-group:empty { display: none; }
+.more-btn svg circle { fill: currentColor; stroke: none; }
+.more-btn.hint::after {
+  content: ''; position: absolute; top: 5px; right: 5px;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+/* 「更多」展开时不用整块高亮，只在图标上点一点铜色，免得抢走当前工具的注意力 */
+body:not(.tools-compact) .more-btn {
+  color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+/* 展开「更多」时整体收紧半档，十二颗也塞得进一屏，不用滚 */
+body:not(.tools-compact) .toolbar { gap: 7px; padding: 9px 0; }
+body:not(.tools-compact) .toolbar .tb-group { gap: 0; }
+body:not(.tools-compact) .toolbar .tb-group + .tb-group::before { margin-bottom: 4px; }
+body:not(.tools-compact) .tool { width: 34px; height: 34px; }
+body:not(.tools-compact) .tool svg { width: 18px; height: 18px; }
+body:not(.tools-compact) .size-box { height: 66px; }
+body:not(.tools-compact) .size-box input[type='range'] { height: 40px; }
+.toolbar .tb-group:has(#btnToolMore) + .tb-group::before { margin-top: 2px; }
+/* 每组顶上一条 18px 的极淡短线：眼睛能一眼分段，不会看成一长串图标 */
+.toolbar .tb-group + .tb-group::before {
+  content: '';
+  display: block;
+  width: 18px; height: 1px;
+  margin: 0 auto 7px;
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  border-radius: 1px;
+}
+/* 「看和走」那组压在后面，颜色低半档，高频工具自然浮上来 */
+.toolbar .tb-group.view-group .tool { color: color-mix(in srgb, var(--text) 52%, var(--muted)); }
+.toolbar .tb-group.view-group .tool:hover { color: var(--text); }
+/* 笔记本/窗口矮的时候整条收一档，不至于顶出屏幕 */
+@media (max-height: 820px) {
+  .toolbar { gap: 8px; padding: 8px 0; }
+  .toolbar .tb-group { gap: 0; }
+  .toolbar .tb-group + .tb-group::before { margin-bottom: 5px; }
+  .tool { width: 34px; height: 34px; }
+  .tool svg { width: 18px; height: 18px; }
+  .size-box { height: 66px; }
+  .size-box input[type='range'] { height: 40px; }
+  .color-dot { width: 26px; height: 26px; }
+}
+@media (max-height: 700px) {
+  .toolbar { gap: 5px; padding: 6px 0; }
+  .tool { width: 32px; height: 32px; }
+  .tool svg { width: 17px; height: 17px; }
+  .size-box { height: 52px; }
+  .size-box input[type='range'] { height: 28px; }
+}
+.toolbar .tb-foot { display: flex; flex-direction: column; align-items: center; gap: 9px; }
+
+/* 插入：一颗按钮收三个入口，右下角一个小三角提示「点开还有」 */
+.insert-btn { position: relative; }
+.insert-btn .ins-caret {
+  position: absolute; right: 6px; bottom: 6px;
+  width: 0; height: 0;
+  border-left: 4px solid transparent; border-bottom: 4px solid currentColor;
+  opacity: 0.55;
+}
+.insert-btn.rec-on { color: #E0705F; background: rgba(224, 112, 95, 0.16); }
+.insert-btn.rec-on::after {
+  content: ''; position: absolute; top: 6px; right: 6px;
+  width: 6px; height: 6px; border-radius: 50%; background: #E0705F;
+  box-shadow: 0 0 0 2px rgba(224, 112, 95, 0.25);
+}
+
+/* 插入弹层 */
+.insert-pop { width: 226px; padding: 8px; }
+.insert-pop .pop-head { margin: 2px 4px 6px; }
+.ins-item {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; padding: 8px 8px;
+  border: none; border-radius: 10px; background: transparent;
+  color: var(--text-2); text-align: left; cursor: pointer;
+  transition: background 0.13s ease, color 0.13s ease;
+}
+.ins-item:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text-hi); }
+.ins-item svg { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ins-item span { display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; }
+.ins-item small { font-size: 10.5px; color: var(--muted); }
+
 .tool {
   width: 38px; height: 38px;
   display: grid; place-items: center;
@@ -203,11 +296,11 @@ html, body {
   border: 1.5px solid rgba(var(--hi-rgb), 0.22);
 }
 
-.size-box { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 108px; padding: 4px 0 0; }
+.size-box { display: flex; flex-direction: column; align-items: center; gap: 3px; height: 84px; padding: 2px 0 0; }
 .size-box input[type='range'] {
   writing-mode: vertical-lr;
   direction: rtl;
-  width: 6px; height: 74px;
+  width: 6px; height: 56px;
   -webkit-appearance: none; appearance: none;
   background: transparent;
 }
@@ -1689,6 +1782,16 @@ body.layout-xo .toolbar {
   padding: 7px 9px;
   border-radius: 15px;
 }
+/* 横过来的时候，组也要横过来，组间那条线从「横杠」变「竖杠」 */
+body.layout-xo .toolbar { max-height: none; overflow: visible; }
+body.layout-xo .toolbar .tb-group { flex-direction: row; gap: 2px; }
+body.layout-xo .toolbar .tb-group + .tb-group::before {
+  width: 1px; height: 22px;
+  margin: 0 7px 0 0;
+  background: rgba(var(--hi-rgb), 0.11);
+}
+body.layout-xo .toolbar .tb-foot { flex-direction: row; gap: 8px; }
+
 body.layout-xo .toolbar .tb-divider {
   width: 1px;
   height: 22px;

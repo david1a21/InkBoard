@@ -80,67 +80,97 @@
 
       <!-- 左侧工具栏：全屏时也保留，随时换笔 -->
       <aside class="toolbar" id="toolbar">
-        <button class="tool brush-btn" id="btnBrush" data-tool="pen" title="画笔（点开换笔）· B">
-          <span class="brush-glyph" id="brushGlyph"></span>
-          <span class="brush-dot" id="brushDot"></span>
-        </button>
-        <button class="tool" data-tool="eraser" title="橡皮 · E">
-          <svg viewBox="0 0 24 24"><path d="M7 20h8l4-4-8-8-6 6a2.8 2.8 0 0 0 0 4l2 2z"/><path d="M11 8l6 6"/></svg>
-        </button>
-        <div class="tb-divider"></div>
+        <!-- 笔和橡皮：手一直在用的两个 -->
+        <div class="tb-group">
+          <button class="tool brush-btn" id="btnBrush" data-tool="pen" title="画笔（点开换笔）· B">
+                    <span class="brush-glyph" id="brushGlyph"></span>
+                    <span class="brush-dot" id="brushDot"></span>
+                  </button>
+          <button class="tool" data-tool="eraser" title="橡皮 · E">
+                    <svg viewBox="0 0 24 24"><path d="M7 20h8l4-4-8-8-6 6a2.8 2.8 0 0 0 0 4l2 2z"/><path d="M11 8l6 6"/></svg>
+                  </button>
+        </div>
 
-        <button class="tool" data-tool="text" title="文字 · T">
-          <svg viewBox="0 0 24 24"><path d="M5 6h14"/><path d="M12 6v13"/><path d="M9 19h6"/></svg>
-        </button>
-        <button class="tool" data-tool="hand" title="手：选中 / 复制 PDF 里的字，点链接跳转 · H">
-          <svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 11V4.6a1.5 1.5 0 0 1 3 0V11"/><path d="M15 11V6.4a1.5 1.5 0 0 1 3 0V14c0 3.4-2.2 6-5.6 6h-1.2A5.2 5.2 0 0 1 6 14.8V12a1.5 1.5 0 0 1 3 0"/></svg>
-        </button>
-        <button class="tool" data-tool="lasso" title="套索 · L">
-          <svg viewBox="0 0 24 24"><path d="M12 4c4.4 0 8 2.5 8 5.6 0 3-3.6 5.4-8 5.4-1 0-2-.1-2.9-.4C7.6 16.7 6 18.4 4.6 19.4c.3-1.6.4-3.1.4-4.6C4.4 13.6 4 12.1 4 9.6 4 6.5 7.6 4 12 4z"/></svg>
-        </button>
-        <button class="tool" data-tool="tape" title="胶带（盖住答案自测）· G">
-          <svg viewBox="0 0 24 24"><path d="M3 8h18v8H3z"/><path d="M6 8v8M18 8v8"/><path d="M3 11h18"/></svg>
-        </button>
-        <button class="tool" data-tool="shape" title="图形（长按笔也能叫出来）· S">
-          <svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="10" height="9" rx="1.2"/><circle cx="16.6" cy="14.6" r="4.4"/></svg>
-        </button>
-        <button class="tool" id="btnImage" title="插入图片（也可以直接粘贴、或把图拖进来）">
-          <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.6" cy="10.2" r="1.7"/><path d="M4 17.4l5-5 3.4 3.2 2.6-2.6L20 17.6"/></svg>
-        </button>
-        <button class="tool" id="btnVideo" title="插入视频（也可以直接把视频拖进来）">
-          <svg viewBox="0 0 24 24"><rect x="2.6" y="5.4" width="13.2" height="13.2" rx="2.4"/><path d="M15.8 10.4l5.2-3.1v9.4l-5.2-3.1z"/></svg>
-        </button>
-        <button class="tool" id="btnRec" title="录音（⌥R）：写的时候把声音一起录下来，回头点哪听哪">
-          <svg viewBox="0 0 24 24"><rect x="9" y="2.8" width="6" height="11" rx="3"/><path d="M5.6 11.6a6.4 6.4 0 0 0 12.8 0"/><path d="M12 18v3"/><path d="M9.2 21h5.6"/></svg>
-        </button>
-        <button class="tool" data-tool="play" title="点哪听哪（P）：点到哪一行字，就从那句话开始放">
-          <svg viewBox="0 0 24 24"><path d="M4 14.4v-2.6a8 8 0 0 1 16 0v2.6"/><rect x="2.4" y="13.2" width="4.8" height="7.2" rx="2.3"/><rect x="16.8" y="13.2" width="4.8" height="7.2" rx="2.3"/></svg>
-        </button>
-        <button class="tool" data-tool="mind" title="思维导图 · N">
-          <svg viewBox="0 0 24 24"><rect x="2.5" y="9.5" width="7" height="5" rx="1.2"/><rect x="14.5" y="3" width="7" height="4.6" rx="1.2"/><rect x="14.5" y="15.4" width="7" height="4.6" rx="1.2"/><path d="M9.5 12h2.4v-6.7h2.6M11.9 12v7.7h2.6"/></svg>
-        </button>
-        <button class="tool" id="btnHwrPage" title="把手写认成文字（整页识别，离线）">
-          <svg viewBox="0 0 24 24"><path d="M4 6.5h9M4 11.5h7M4 16.5h5"/><path d="M13.6 12.6l4.6 3.4-4.6 3.4z"/></svg>
-        </button>
-        <div class="tb-divider"></div>
+        <!-- 选择和框选 -->
+        <div class="tb-group">
+          <button class="tool" data-tool="hand" title="手：选中 / 复制 PDF 里的字，点链接跳转 · H">
+                    <svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 11V4.6a1.5 1.5 0 0 1 3 0V11"/><path d="M15 11V6.4a1.5 1.5 0 0 1 3 0V14c0 3.4-2.2 6-5.6 6h-1.2A5.2 5.2 0 0 1 6 14.8V12a1.5 1.5 0 0 1 3 0"/></svg>
+                  </button>
+          <button class="tool" data-tool="lasso" title="套索 · L">
+                    <svg viewBox="0 0 24 24"><path d="M12 4c4.4 0 8 2.5 8 5.6 0 3-3.6 5.4-8 5.4-1 0-2-.1-2.9-.4C7.6 16.7 6 18.4 4.6 19.4c.3-1.6.4-3.1.4-4.6C4.4 13.6 4 12.1 4 9.6 4 6.5 7.6 4 12 4z"/></svg>
+                  </button>
+        </div>
 
-        <button class="tool" data-tool="pan" title="平移 · 空格">
-          <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg>
-        </button>
+        <!-- 往纸面上加东西 -->
+        <div class="tb-group">
+          <button class="tool" data-tool="text" title="文字 · T">
+                    <svg viewBox="0 0 24 24"><path d="M5 6h14"/><path d="M12 6v13"/><path d="M9 19h6"/></svg>
+                  </button>
+          <button class="tool" data-tool="shape" title="图形（长按笔也能叫出来）· S">
+                    <svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="10" height="9" rx="1.2"/><circle cx="16.6" cy="14.6" r="4.4"/></svg>
+                  </button>
+          <button class="tool" data-rare="1" data-tool="tape" title="胶带（盖住答案自测）· G">
+                    <svg viewBox="0 0 24 24"><path d="M3 8h18v8H3z"/><path d="M6 8v8M18 8v8"/><path d="M3 11h18"/></svg>
+                  </button>
+        </div>
 
-        <div class="tb-divider"></div>
+        <!-- 图片、视频、录音收在一颗按钮里：点开再选，不再各占一格 -->
+        <div class="tb-group">
+          <button class="tool insert-btn" id="btnInsert" title="插入：图片 / 视频 / 录音">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
+            <span class="ins-caret"></span>
+          </button>
+        </div>
 
-        <button class="color-dot" id="btnColor" title="颜色">
-          <span id="colorDot"></span>
-        </button>
+        <!-- 看和走 -->
+        <div class="tb-group view-group">
+          <button class="tool" data-rare="1" data-tool="mind" title="思维导图 · N">
+                    <svg viewBox="0 0 24 24"><rect x="2.5" y="9.5" width="7" height="5" rx="1.2"/><rect x="14.5" y="3" width="7" height="4.6" rx="1.2"/><rect x="14.5" y="15.4" width="7" height="4.6" rx="1.2"/><path d="M9.5 12h2.4v-6.7h2.6M11.9 12v7.7h2.6"/></svg>
+                  </button>
+          <button class="tool" data-rare="1" id="btnHwrPage" title="把手写认成文字（整页识别，离线）">
+                    <svg viewBox="0 0 24 24"><path d="M4 6.5h9M4 11.5h7M4 16.5h5"/><path d="M13.6 12.6l4.6 3.4-4.6 3.4z"/></svg>
+                  </button>
+          <button class="tool" data-rare="1" data-tool="play" title="点哪听哪（P）：点到哪一行字，就从那句话开始放">
+                    <svg viewBox="0 0 24 24"><path d="M4 14.4v-2.6a8 8 0 0 1 16 0v2.6"/><rect x="2.4" y="13.2" width="4.8" height="7.2" rx="2.3"/><rect x="16.8" y="13.2" width="4.8" height="7.2" rx="2.3"/></svg>
+                  </button>
+          <button class="tool" data-tool="pan" title="平移 · 空格">
+                    <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg>
+                  </button>
+        </div>
 
-        <div class="tb-divider"></div>
+        <div class="tb-group">
+          <button class="tool more-btn" id="btnToolMore" title="更多工具：胶带自测、思维导图、手写转文字、点哪听哪">
+            <svg viewBox="0 0 24 24"><circle cx="6.2" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="17.8" cy="12" r="1.5"/></svg>
+          </button>
+        </div>
 
-        <div class="size-box">
-          <input type="range" id="sizeSlider" min="1" max="48" step="0.5" value="3" />
-          <span class="size-val" id="sizeVal">3.0</span>
+        <div class="tb-foot">
+          <button class="color-dot" id="btnColor" title="颜色">
+            <span id="colorDot"></span>
+          </button>
+          <div class="size-box">
+            <input type="range" id="sizeSlider" min="1" max="48" step="0.5" value="3" />
+            <span class="size-val" id="sizeVal">3.0</span>
+          </div>
         </div>
       </aside>
+
+      <!-- 插入弹层：图片 / 视频 / 录音。按钮 id 不变，原来的接线全都还认 -->
+      <div class="popover insert-pop" id="insertPop">
+        <div class="pop-head">插到当前页</div>
+        <button class="ins-item" id="btnImage">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.6" cy="10.2" r="1.7"/><path d="M4 17.4l5-5 3.4 3.2 2.6-2.6L20 17.6"/></svg>
+          <span>图片<small>也能直接粘贴、或把图拖进来</small></span>
+        </button>
+        <button class="ins-item" id="btnVideo">
+          <svg viewBox="0 0 24 24"><rect x="2.6" y="5.4" width="13.2" height="13.2" rx="2.4"/><path d="M15.8 10.4l5.2-3.1v9.4l-5.2-3.1z"/></svg>
+          <span>视频<small>插进来还能改大小、位置、速度</small></span>
+        </button>
+        <button class="ins-item" id="btnRec">
+          <svg viewBox="0 0 24 24"><rect x="9" y="2.8" width="6" height="11" rx="3"/><path d="M5.6 11.6a6.4 6.4 0 0 0 12.8 0"/><path d="M12 18v3"/><path d="M9.2 21h5.6"/></svg>
+          <span>录音<small>边写边录，回头点哪听哪</small></span>
+        </button>
+      </div>
 
       <!-- 形状环：长按笔弹出来的那一圈 -->
       <div class="shape-ring" id="shapeRing" hidden></div>

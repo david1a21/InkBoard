@@ -437,6 +437,35 @@ function createWindow() {
     });
   }
 
+  // 只截一张界面图：--shot（仅开发用）
+  if (process.argv.includes('--shot')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1900));
+      try {
+        const i = process.argv.indexOf('--shot');
+        const name = process.argv[i + 1] || 'ink-shot.png';
+        if (process.argv.includes('--expanded')) {
+          await win.webContents.executeJavaScript('document.getElementById("btnToolMore").click(); true', true);
+          await new Promise((r) => setTimeout(r, 420));
+        }
+        if (process.argv.includes('--xo')) {
+          await win.webContents.executeJavaScript('IB.ui.setLayout("xo"); IB.render.fitPage(0); true', true);
+          await new Promise((r) => setTimeout(r, 520));
+        }
+        if (process.argv.includes('--insertpop')) {
+          await win.webContents.executeJavaScript('document.getElementById("btnInsert").click(); true', true);
+          await new Promise((r) => setTimeout(r, 420));
+        }
+        const shot = path.join(os.tmpdir(), name);
+        fs.writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
+        console.log('SHOT ' + shot);
+      } catch (e) {
+        console.error('SHOT_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 500);
+    });
+  }
+
   // 拖动排序验收：--dragtest（仅开发用）
   if (process.argv.includes('--dragtest')) {
     win.webContents.once('did-finish-load', async () => {

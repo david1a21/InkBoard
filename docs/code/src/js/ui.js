@@ -523,7 +523,7 @@ window.IB = window.IB || {};
 
   function bindTools() {
     $$('.tool').forEach(function (btn) {
-      if (btn.id === 'btnRec') return;      // 录音按钮是开关，不参与「选工具」
+      if (btn.id === 'btnRec' || btn.id === 'btnInsert' || btn.id === 'btnToolMore') return;   // 录音/插入/更多是开关与弹层，不参与「选工具」
       btn.addEventListener('click', function () {
         if (btn.id === 'btnBrush') {
           // 画笔按钮：当前是笔就弹出换笔，否则切回上次用的笔
@@ -534,6 +534,45 @@ window.IB = window.IB || {};
         IB.tools.setTool(btn.dataset.tool);
       });
     });
+    /* 更多工具：默认把胶带、导图、手写识别、点哪听哪收起来，工具栏只留常用的那几颗；
+       点一下展开，选择记在本机，下次开口还是你上次的样子。 */
+    const more = document.getElementById('btnToolMore');
+    const TK = 'inkboard.toolsExpanded';
+    let expanded = false;
+    try { expanded = localStorage.getItem(TK) === '1'; } catch (_) { }
+    function applyToolDensity() {
+      document.body.classList.toggle('tools-compact', !expanded);
+      if (more) more.classList.toggle('on', expanded);
+    }
+    applyToolDensity();
+    if (more) {
+      /* 第一次打开给个小红点：不然「工具怎么少了几个」会让人以为功能没了 */
+      let hinted = false;
+      try { hinted = localStorage.getItem('inkboard.toolsHinted') === '1'; } catch (_) { }
+      if (!hinted && !expanded) more.classList.add('hint');
+      more.addEventListener('click', function (e) {
+        e.stopPropagation();
+        more.classList.remove('hint');
+        try { localStorage.setItem('inkboard.toolsHinted', '1'); } catch (_) { }
+        expanded = !expanded;
+        try { localStorage.setItem(TK, expanded ? '1' : '0'); } catch (_) { }
+        applyToolDensity();
+        UI.toast(expanded ? '都摆出来了' : '低频工具收起来了，点 ⋯ 随时展开', 1500);
+      });
+    }
+    UI.applyToolDensity = applyToolDensity;
+
+    /* 插入：一颗按钮弹出图片 / 视频 / 录音，选完自动收起 */
+    const ins = $('#btnInsert');
+    if (ins) {
+      ins.addEventListener('click', function (e) { e.stopPropagation(); togglePop('#insertPop', this); });
+      const pop = $('#insertPop');
+      if (pop) {
+        pop.addEventListener('click', function (e) {
+          if (e.target.closest('.ins-item')) setTimeout(closePops, 0);
+        });
+      }
+    }
     $('#btnColor').addEventListener('click', function (e) { e.stopPropagation(); togglePop('#colorPop', this); });
     $('#colorInput').addEventListener('input', function (e) { setColor(e.target.value); });
     $('#sizeSlider').addEventListener('input', function (e) {
@@ -565,7 +604,8 @@ window.IB = window.IB || {};
     const tool = IB.tools.effectiveTool();
     const isInk = IB.tools.isInkTool(tool);
     $$('.tool').forEach(function (b) {
-      const on = isInk ? b.id === 'btnBrush' : b.dataset.tool === tool;
+      /* 没有 data-tool 的按钮（插入、更多、手写识别…）不是工具，不能跟着 tool===undefined 一起亮 */
+      const on = isInk ? b.id === 'btnBrush' : (!!b.dataset.tool && b.dataset.tool === tool);
       b.classList.toggle('active', on);
     });
 

@@ -698,6 +698,9 @@ window.IB = window.IB || {};
     if (pill) pill.hidden = !on;
     const btns = document.querySelectorAll('#btnRec, #btnRecM');
     btns.forEach(function (b) { b.classList.toggle('on', on); });
+    /* 录音入口现在收在「插入」弹层里：外圈那颗按钮要替它亮红灯，不然不知道正在录 */
+    const ins = document.getElementById('btnInsert');
+    if (ins) ins.classList.toggle('rec-on', on);
     if (on) runPill();
     else if (pillTimer) { clearInterval(pillTimer); pillTimer = 0; }
   }
