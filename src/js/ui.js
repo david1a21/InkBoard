@@ -2234,6 +2234,18 @@ window.IB = window.IB || {};
   UI.refreshBooks = async function () {
     const box = $('#bookList');
     if (!box) return;
+    /* 抽屉里的本子也能拖着换顺序（只绑一次，行是每次重画的） */
+    if (!box.__rowsSortable) {
+      box.__rowsSortable = true;
+      makeSortable(box, {
+        item: '.book-row',
+        axis: 'y',
+        onDrop: function (from, dest) {
+          const rows = Array.prototype.slice.call(box.querySelectorAll('.book-row'));
+          reorderBooksFrom(from, dest, rows.map(function (el) { return el.dataset.book; }));
+        }
+      });
+    }
     let list = [];
     try { list = await UI.booksList(); } catch (_) { list = []; }
     const curId = IB.doc.doc ? IB.doc.doc.id : '';
@@ -2244,6 +2256,7 @@ window.IB = window.IB || {};
     list.forEach(function (b) {
       const row = document.createElement('div');
       row.className = 'book-row' + (b.id === curId ? ' active' : '');
+      row.dataset.book = b.id;
       const when = b.updatedAt ? relTime(b.updatedAt) : '';
       row.innerHTML = '<span class="bk-ic"></span>' +
         '<span class="bk-main"><span class="bk-name">' + escapeHtml(b.title || '未命名笔记') + '</span>' +
@@ -2572,14 +2585,51 @@ window.IB = window.IB || {};
     box.appendChild(add);
   }
 
+  /* ---------------- 笔记本顺序 ----------------
+     主进程给的是「文件列表」，顺序由文件系统决定，用户改不了。
+     这里在本地记一份自定义顺序（localStorage，跟着这台设备走）：
+     拖动之后保存 id 数组，下次打开就按这个顺序排；没记录的本子排在后面。 */
+  const BOOK_ORDER_KEY = 'inkboard.bookOrder.v1';
+  function bookOrder() {
+    try { return JSON.parse(localStorage.getItem(BOOK_ORDER_KEY)) || []; } catch (_) { return []; }
+  }
+  function saveBookOrder(ids) {
+    try { localStorage.setItem(BOOK_ORDER_KEY, JSON.stringify(ids || [])); } catch (_) { }
+  }
+  function applyBookOrder(list) {
+    const ord = bookOrder();
+    if (!ord.length || !list.length) return list;
+    const at = new Map();
+    ord.forEach(function (id, i) { at.set(id, i); });
+    return list.slice().sort(function (a, b) {
+      const ia = at.has(a.id) ? at.get(a.id) : 1e9;
+      const ib = at.has(b.id) ? at.get(b.id) : 1e9;
+      return ia - ib;
+    });
+  }
+  UI.bookOrder = bookOrder;
+
+  /* 把「第 from 个拖到第 dest 个」的结果存下来，再让两处列表重画 */
+  function reorderBooksFrom(from, dest, idOf) {
+    const list = idOf.slice();
+    const moved = list.splice(from, 1)[0];
+    if (!moved) return;
+    list.splice(dest, 0, moved);
+    saveBookOrder(list);
+    UI.refreshBooks();
+    if (UI.stripMode === 'books') renderBookStrip();
+    UI.toast('笔记本顺序已更新', 1300);
+  }
+  UI.reorderBooksFrom = reorderBooksFrom;
+
   /* 笔记本清单缓存：打开抽屉/切到这个 tab 不必每次都让主进程把每个文件读一遍 */
   let booksCache = { at: 0, data: null };
   UI.booksList = async function (force) {
-    if (!force && booksCache.data && Date.now() - booksCache.at < 3000) return booksCache.data;
+    if (!force && booksCache.data && Date.now() - booksCache.at < 3000) return applyBookOrder(booksCache.data);
     let list = [];
     try { list = await IB.storage.list(); } catch (_) { list = []; }
     booksCache = { at: Date.now(), data: list };
-    return list;
+    return applyBookOrder(list);
   };
   UI.booksInvalidate = function () { booksCache = { at: 0, data: null }; };
 
@@ -2596,61 +2646,126 @@ window.IB = window.IB || {};
     return vertical ? (e.clientY < r.top + r.height / 2) : (e.clientX < r.left + r.width / 2);
   }
 
-  function bindPageDrag(box) {
-    let dragFrom = null;
-    const clearMarks = function () {
-      $$('#pageList .page-card').forEach(function (c) {
-        c.classList.remove('drop-before', 'drop-after');
+  /* ---------------- 通用拖动排序 ----------------
+     为什么不用浏览器自带的 draggable：它只认鼠标，手指在手机或触屏板上一辈子拖不动；
+     而且文本框、图片会先把事件抢走，拖一半变成拖图片文件。
+     这里用指针事件自己算：鼠标、手指、笔都能拖，规则只有一条 —— 拖过一个卡片的
+     中线就插到它前面，松手落位。 */
+  function makeSortable(box, opts) {
+    if (!box) return null;
+    const sel = opts.item;
+    /* 同一个容器里要有两套规则：页面卡一套、笔记本卡一套（页面条两个 tab 共用一块 DOM） */
+    if (!box.__sortables) box.__sortables = new Set();
+    if (box.__sortables.has(sel)) return null;
+    box.__sortables.add(sel);
+    let from = -1, el0 = null, sx = 0, sy = 0, active = false, insertAt = -1, ptr = null;
+    let suppress = false;
+
+    const items = function () {
+      return Array.prototype.slice.call(box.querySelectorAll(sel)).filter(function (el) {
+        return el.getClientRects().length > 0;
       });
     };
-    box.addEventListener('dragstart', function (e) {
-      const card = e.target.closest && e.target.closest('.page-card');
-      if (!card || card.dataset.book) { e.preventDefault(); return; }
-      dragFrom = Number(card.dataset.idx);
-      card.classList.add('dragging');
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move';
-        try { e.dataTransfer.setData('text/plain', 'page'); } catch (_) { }
+    const axisOf = function () {
+      if (typeof opts.axis === 'function') return opts.axis();
+      return opts.axis || 'x';
+    };
+    const clear = function () {
+      items().forEach(function (el) { el.classList.remove('drop-before', 'drop-after'); });
+    };
+
+    function onDown(e) {
+      if (e.button > 0) return;
+      const el = e.target.closest && e.target.closest(sel);
+      if (!el || !box.contains(el)) return;
+      if (e.target.closest('[data-no-drag]')) return;
+      const i = items().indexOf(el);
+      if (i < 0) return;
+      from = i; el0 = el; sx = e.clientX; sy = e.clientY; active = false; ptr = e.pointerId;
+    }
+
+    function onMove(e) {
+      if (from < 0 || (ptr != null && e.pointerId !== ptr)) return;
+      if (!active) {
+        /* 手指轻轻抖一下不算拖：要先走够 7 像素，点击和滚动才不会被抢 */
+        if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) < 7) return;
+        active = true;
+        el0.classList.add('dragging');
+        box.classList.add('sorting');
+        document.body.classList.add('drag-sorting');
+        try { el0.setPointerCapture(e.pointerId); } catch (_) { }
       }
-    });
-    box.addEventListener('dragend', function (e) {
-      const card = e.target.closest && e.target.closest('.page-card');
-      if (card) card.classList.remove('dragging');
-      clearMarks();
-      dragFrom = null;
-    });
-    box.addEventListener('dragover', function (e) {
-      if (dragFrom == null) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-      clearMarks();
-      const card = e.target.closest && e.target.closest('.page-card');
-      if (card && !card.dataset.book && Number(card.dataset.idx) !== dragFrom) {
-        card.classList.add(isBeforeDrop(e, card) ? 'drop-before' : 'drop-after');
+      if (e.cancelable) e.preventDefault();
+      clear();
+      const ax = axisOf();
+      const list = items();
+      insertAt = list.length;
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i].getBoundingClientRect();
+        const mid = ax === 'y' ? r.top + r.height / 2 : r.left + r.width / 2;
+        const v = ax === 'y' ? e.clientY : e.clientX;
+        if (v < mid) {
+          insertAt = i;
+          if (list[i] !== el0) list[i].classList.add('drop-before');
+          break;
+        }
       }
-    });
-    box.addEventListener('drop', function (e) {
-      if (dragFrom == null) return;
-      e.preventDefault();
-      const from = dragFrom;
-      dragFrom = null;
-      const card = e.target.closest && e.target.closest('.page-card');
-      const pages = IB.doc.doc.pages;
-      let insertAt;
-      if (!card || card.dataset.book) {
-        insertAt = pages.length;
+      if (insertAt === list.length && list.length && list[list.length - 1] !== el0) {
+        list[list.length - 1].classList.add('drop-after');
+      }
+      /* 拖到边上自动滚：几百页的笔记不用一边拖一边手动滚 */
+      const br = box.getBoundingClientRect();
+      const edge = 36;
+      if (br.height > br.width * 1.35) {
+        if (e.clientY < br.top + edge) box.scrollTop -= 16;
+        else if (e.clientY > br.bottom - edge) box.scrollTop += 16;
       } else {
-        const idx = Number(card.dataset.idx);
-        insertAt = isBeforeDrop(e, card) ? idx : idx + 1;
-        if (from < insertAt) insertAt -= 1;
+        if (e.clientX < br.left + edge) box.scrollLeft -= 16;
+        else if (e.clientX > br.right - edge) box.scrollLeft += 16;
       }
-      clearMarks();
-      if (insertAt > pages.length - 1) insertAt = pages.length - 1;
-      if (insertAt === from) return;
-      if (IB.doc.movePage(from, insertAt)) {
+    }
+
+    function onUp() {
+      if (from < 0) return;
+      const wasActive = active;
+      const f = from, at = insertAt;
+      from = -1; active = false; insertAt = -1;
+      if (el0) el0.classList.remove('dragging');
+      box.classList.remove('sorting');
+      document.body.classList.remove('drag-sorting');
+      clear();
+      if (!wasActive) return;
+      /* 拖完手指抬起的这一下 click 是「拖拽的尾巴」，不能当成点击去打开什么 */
+      suppress = true;
+      setTimeout(function () { suppress = false; }, 80);
+      if (at < 0) return;
+      let dest = at;
+      if (dest > f) dest -= 1;
+      if (dest === f) return;
+      if (opts.onDrop) opts.onDrop(f, dest);
+    }
+
+    box.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    box.addEventListener('click', function (e) {
+      if (suppress) { suppress = false; e.stopPropagation(); e.preventDefault(); }
+    }, true);
+    return { items: items };
+  }
+
+  /* 页面缩略图：拖动换顺序。原来那套 HTML5 draggable 在触屏上是死的，
+     这里换成指针版，鼠标和手指同一套。 */
+  function bindPageDrag(box) {
+    makeSortable(box, {
+      item: '.page-card:not([data-book])',
+      axis: function () { return document.body.classList.contains('layout-xo') ? 'y' : 'x'; },
+      onDrop: function (from, dest) {
+        if (!IB.doc.movePage(from, dest)) return;
         UI.renderPages();
         UI.updatePageInfo();
-        UI.toast('第 ' + (from + 1) + ' 页挪到第 ' + (insertAt + 1) + ' 位了');
+        UI.toast('第 ' + (from + 1) + ' 页挪到第 ' + (dest + 1) + ' 位了', 1500);
       }
     });
   }
@@ -2659,6 +2774,15 @@ window.IB = window.IB || {};
     if (stripBound) return;
     stripBound = true;
     bindPageDrag(box);
+    /* 笔记本条：拖动换顺序，顺序存本地，下次打开还是这个排法 */
+    makeSortable(box, {
+      item: '.page-card[data-book]',
+      axis: function () { return document.body.classList.contains('layout-xo') ? 'y' : 'x'; },
+      onDrop: function (from, dest) {
+        const els = Array.prototype.slice.call(box.querySelectorAll('.page-card[data-book]'));
+        reorderBooksFrom(from, dest, els.map(function (el) { return el.dataset.book; }));
+      }
+    });
     box.addEventListener('click', function (e) {
       const card = e.target.closest('.page-card');
       if (!card) return;

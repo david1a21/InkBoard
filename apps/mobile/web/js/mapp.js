@@ -146,9 +146,114 @@
   }
 
   /* ---------------- 笔记本 ---------------- */
+  /* 本子的自定义顺序：和桌面共用同一个 key，同一台机器上两边排法一致 */
+  const BKEY = 'inkboard.bookOrder.v1';
+  function bOrder() {
+    try { return JSON.parse(localStorage.getItem(BKEY)) || []; } catch (_) { return []; }
+  }
+  function bSave(list) {
+    try { localStorage.setItem(BKEY, JSON.stringify(list || [])); } catch (_) { }
+  }
+  function bApply(list) {
+    const o = bOrder();
+    if (!o.length) return list;
+    const at = new Map();
+    o.forEach(function (id, i) { at.set(id, i); });
+    return list.slice().sort(function (a, b) {
+      return (at.has(a.id) ? at.get(a.id) : 1e9) - (at.has(b.id) ? at.get(b.id) : 1e9);
+    });
+  }
+
+  /* 手机上的拖动排序：长按 0.38 秒才「拿起来」，
+     这样上下滑列表不会误触，拿起来之后再上下挪位置。 */
+  function bindBookSort(box) {
+    if (box.__sorted) return;
+    box.__sorted = true;
+    const SEL = '.bk';
+    let el = null, from = -1, timer = null, active = false, sy = 0, sx = 0, at = -1, ptr = null;
+
+    function rows() {
+      return Array.prototype.slice.call(box.querySelectorAll(SEL));
+    }
+    function clear() {
+      rows().forEach(function (r) { r.classList.remove('drop-before', 'drop-after'); });
+    }
+    function stop() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (el) el.classList.remove('dragging');
+      box.classList.remove('sorting');
+      clear();
+      el = null; from = -1; active = false; at = -1; ptr = null;
+    }
+    box.addEventListener('pointerdown', function (e) {
+      const r = e.target.closest && e.target.closest(SEL);
+      if (!r || e.target.closest('.bk-del')) return;
+      const i = rows().indexOf(r);
+      if (i < 0) return;
+      el = r; from = i; sy = e.clientY; sx = e.clientX; ptr = e.pointerId; active = false;
+      timer = setTimeout(function () {
+        timer = null;
+        active = true;
+        el.classList.add('dragging');
+        box.classList.add('sorting');
+        if (navigator.vibrate) navigator.vibrate(12);
+      }, 380);
+    }, { passive: true });
+
+    box.addEventListener('pointermove', function (e) {
+      if (!el || (ptr != null && e.pointerId !== ptr)) return;
+      if (!active) {
+        /* 长按还没生效就先滑了：当作用户是在滚列表，放弃这次 */
+        if (Math.abs(e.clientY - sy) > 10 || Math.abs(e.clientX - sx) > 10) {
+          if (timer) { clearTimeout(timer); timer = null; }
+          el = null; from = -1;
+        }
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      clear();
+      const list = rows();
+      at = list.length;
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i].getBoundingClientRect();
+        if (e.clientY < r.top + r.height / 2) {
+          at = i;
+          if (list[i] !== el) list[i].classList.add('drop-before');
+          break;
+        }
+      }
+      if (at === list.length && list.length && list[list.length - 1] !== el) {
+        list[list.length - 1].classList.add('drop-after');
+      }
+      /* 拖到列表上下边缘自动滚 */
+      const br = box.getBoundingClientRect();
+      if (e.clientY < br.top + 44) box.scrollTop -= 12;
+      else if (e.clientY > br.bottom - 44) box.scrollTop += 12;
+    }, { passive: false });
+
+    window.addEventListener('pointerup', function () {
+      if (!el) return;
+      const wasActive = active, f = from, to = at;
+      const ids = rows().map(function (r) { return r.dataset.book; });
+      stop();
+      if (!wasActive || to < 0) return;
+      let dest = to > f ? to - 1 : to;
+      if (dest === f) return;
+      const next = ids.slice();
+      const moved = next.splice(f, 1)[0];
+      if (!moved) return;
+      next.splice(dest, 0, moved);
+      bSave(next);
+      renderBooks();
+      M.toast('顺序已更新');
+    });
+    window.addEventListener('pointercancel', stop);
+  }
+
   async function renderBooks() {
     const box = $('#bookList');
-    const list = await IB.storage.list();
+    bindBookSort(box);
+    const list = bApply(await IB.storage.list());
     box.innerHTML = '';
     if (!list.length) {
       box.innerHTML = '<div class="note" style="padding:8px 2px">还没有笔记本，点右上「+ 新建」。</div>';
@@ -157,6 +262,7 @@
     list.forEach(function (b) {
       const row = document.createElement('div');
       row.className = 'bk' + (b.id === IB.doc.doc.id ? ' on' : '');
+      row.dataset.book = b.id;
       const when = b.updatedAt ? new Date(b.updatedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
       row.innerHTML = '<div class="bk-main"><div class="bk-name"></div>' +
         '<div class="bk-meta">' + (b.pages || 0) + ' 页 · ' + when + '</div></div>' +

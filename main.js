@@ -437,6 +437,33 @@ function createWindow() {
     });
   }
 
+  // 拖动排序验收：--dragtest（仅开发用）
+  if (process.argv.includes('--dragtest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1600));
+      try {
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'dragtest.js'), 'utf8');
+        await win.webContents.executeJavaScript(code, true);
+        const res = await win.webContents.executeJavaScript('IB.__dgt.run()', true);
+        /* 截图摆成「正拖着第 2 页」的样子：半透明的卡 + 铜色插入线 */
+        await win.webContents.executeJavaScript('(function(){' +
+          'const cs=document.querySelectorAll("#pageList .page-card:not([data-book])");' +
+          'if(cs[1])cs[1].classList.add("dragging");' +
+          'if(cs[2])cs[2].classList.add("drop-before");' +
+          'var tt=document.getElementById("toast");if(tt)tt.classList.remove("show");' +
+          'return true})()', true);
+        await new Promise((r) => setTimeout(r, 320));
+        const shot = path.join(os.tmpdir(), 'ink-dragtest.png');
+        fs.writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
+        console.log('DRAGTEST_SHOT ' + shot);
+        console.log('DRAGTEST_RESULT ' + JSON.stringify(res, null, 2));
+      } catch (e) {
+        console.error('DRAGTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 700);
+    });
+  }
+
   // PDF 文字层 / 链接验收：--pdftexttest [file.pdf]（仅开发用，截图文字层）
   if (process.argv.includes('--pdftexttest')) {
     win.webContents.once('did-finish-load', async () => {

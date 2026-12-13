@@ -1,11 +1,11 @@
 {
-  "version": "1.15.0",
+  "version": "1.16.0",
   "shell": "1.13.7",
-  "builtAt": "2026-12-13T00:49:30.789Z",
+  "builtAt": "2026-12-13T00:57:08.331Z",
   "count": 26,
-  "bytes": 1516625,
+  "bytes": 1522662,
   "files": {
-    "src/css/app.css": "4ded3752f29a313444057138457a53b8",
+    "src/css/app.css": "966aa41d9dea6d2cb6970bf0b0352e7d",
     "src/index.html": "5bfa8f265b7cc768f75102c888228d95",
     "src/js/app.js": "e71f3c82a420ae045c44b91307558eee",
     "src/js/audio.js": "9e553c558cbeead5add28e677d69c295",
@@ -28,12 +28,12 @@
     "src/js/study.js": "54787df7600f5e710d404f29487b1574",
     "src/js/text.js": "fc0a7c35357b93c8e32811f545f73f61",
     "src/js/tools.js": "a600a67f6312362523fc1c29da93b027",
-    "src/js/ui.js": "342737874785a033b7e3ce93ff9ad268",
+    "src/js/ui.js": "0ea8c15d679b3f2649e1d8904c05d784",
     "src/js/util.js": "46eae72294af8d378b223812aaf5ca68",
     "src/sync.js": "85f8ac004ff3aa3d69f97a4f62fc962c"
   },
   "sizes": {
-    "src/css/app.css": 148117,
+    "src/css/app.css": 148687,
     "src/index.html": 38812,
     "src/js/app.js": 5099,
     "src/js/audio.js": 30754,
@@ -56,7 +56,7 @@
     "src/js/study.js": 18760,
     "src/js/text.js": 7385,
     "src/js/tools.js": 84331,
-    "src/js/ui.js": 250221,
+    "src/js/ui.js": 255688,
     "src/js/util.js": 10562,
     "src/sync.js": 17279
   },

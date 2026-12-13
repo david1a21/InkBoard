@@ -548,6 +548,11 @@ html, body {
 }
 .book-row:hover { background: rgba(var(--hi-rgb), 0.05); }
 .book-row.active { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+/* 笔记本拖动排序：插入线画在行的上/下沿，一行一条，不抢内容 */
+.book-row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.book-row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.book-row.dragging { opacity: 0.5; }
+body.drag-sorting, body.drag-sorting * { user-select: none !important; }
 .book-row .bk-ic {
   width: 22px; height: 26px; border-radius: 4px; flex: 0 0 auto;
   background: linear-gradient(160deg, var(--accent), #8E6238);
@@ -2134,25 +2139,24 @@ body.layout-xo .pagestrip { border-right: 1px solid var(--line); }
 .selbar-btn.danger:hover { background: color-mix(in srgb, var(--danger) 22%, transparent); color: var(--danger); }
 
 /* ---------- 页面拖动排序（1.9.9） ---------- */
-.page-card.dragging { opacity: 0.45; transform: scale(0.97); }
-.page-card.drop-before::before,
-.page-card.drop-after::before {
-  content: '';
-  position: absolute;
-  z-index: 3;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--accent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent);
+.page-card.dragging {
+  opacity: 0.5;
+  transform: scale(0.93) translateY(-2px);
+  box-shadow: 0 12px 26px -12px rgba(0, 0, 0, 0.8);
+  cursor: grabbing;
 }
-.page-card.drop-before::before { left: -5px; top: 2px; bottom: 2px; }
-.page-card.drop-after::before { right: -5px; top: 2px; bottom: 2px; }
-body.layout-xo .page-card.drop-before::before,
-body.layout-xo .page-card.drop-after::before {
-  width: auto; height: 3px; left: 2px; right: 2px;
+body.drag-sorting .page-card { cursor: grabbing; }
+/* 插入线画在卡片内侧：卡片本身 overflow:hidden，画在外面会被裁得一根都看不见
+   （1.9.9 那版就是栽在这里，等于没有插入提示） */
+.page-card.drop-before {
+  box-shadow: inset 4px 0 0 var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent);
 }
-body.layout-xo .page-card.drop-before::before { top: -5px; bottom: auto; }
-body.layout-xo .page-card.drop-after::before { bottom: -5px; top: auto; }
+.page-card.drop-after {
+  box-shadow: inset -4px 0 0 var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+body.layout-xo .page-card.drop-before { box-shadow: inset 0 4px 0 var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent); }
+body.layout-xo .page-card.drop-after { box-shadow: inset 0 -4px 0 var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent); }
+body.drag-sorting .page-card:hover { transform: none; }
 
 /* ---------- 页面条末尾：新页 / 续纸（1.9.11） ---------- */
 .page-add {
