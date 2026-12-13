@@ -1288,6 +1288,7 @@ window.IB = window.IB || {};
         const on = !!e.target.checked;
         IB.doc.setFlow(on ? 'canvas' : 'paged');
         IB.ui.renderPages();
+        IB.ui.syncSettings();     /* 无限画布时把「双页」开关置灰，免得点了没反应 */
         IB.render.fitPage(IB.doc.pageIndex);
         if (on) {
           UI.toast('无限画布：整片画面都是纸，往哪写都行，不用翻页。其它页先收起来，切回分页就能看到', 4600);
