@@ -170,7 +170,19 @@ window.IB = window.IB || {};
       b = b64ToBytes(rec.data);
       migrate(pdfId, rec, b);
     }
-    if (!b) return null;
+    if (!b) {
+      /* 原件真的找不到了（老笔记迁移失败、或者换了设备没同步原件）：
+         只提示一次，别每渲染一页都弹 */
+      if (!rec.__lost) {
+        rec.__lost = 1;
+        try {
+          if (IB.ui && IB.ui.toast) {
+            IB.ui.toast('「' + (rec.name || 'PDF') + '」的原件不在这台设备上，重新导入一次就能恢复显示', 4600);
+          }
+        } catch (_) { }
+      }
+      return null;
+    }
     keepBytes(pdfId, b);
     return b;
   }
@@ -182,6 +194,34 @@ window.IB = window.IB || {};
     const keys = Object.keys(PUTS);
     if (!keys.length) return Promise.resolve();
     return Promise.all(keys.map(function (k) { return PUTS[k].catch(function () { }); })).then(function () { });
+  };
+
+  /* 保存之前把所有还内嵌着 base64 的老记录一次性搬出去。
+     不搬的话，序列化出来的 JSON 会有几十 MB：主进程读回来的时候
+     字符串在 2MB 处被截断，整本笔记就变成「打不开」。
+     返回 { moved, failed }，failed 里的记录会在 JSON 里标 missing。 */
+  P.migrateAll = async function () {
+    const d = IB.doc && IB.doc.doc;
+    if (!d || !d.pdfs) return { moved: 0, failed: [] };
+    if (!fileStoreOk() && !blobStoreOk()) return { moved: 0, failed: Object.keys(d.pdfs).filter(function (k) { return d.pdfs[k].data; }) };
+    const ids = Object.keys(d.pdfs).filter(function (k) { return d.pdfs[k].data; });
+    let moved = 0;
+    const failed = [];
+    for (let i = 0; i < ids.length; i++) {
+      const k = ids[i];
+      const rec = d.pdfs[k];
+      try {
+        const b = rec.data ? b64ToBytes(rec.data) : null;
+        if (!b || !b.length) { failed.push(k); continue; }
+        await storeBytes(k, rec, b);
+        delete rec.data;
+        delete rec.__mig;
+        keepBytes(k, b);
+        moved++;
+      } catch (e) { failed.push(k); }
+    }
+    if (moved) { try { console.log('[pdf] 保存前外置 ' + moved + ' 份原件'); } catch (_) { } }
+    return { moved: moved, failed: failed };
   };
 
   P._bytesOf = bytesOf;      // 只给自检脚本用

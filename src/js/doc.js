@@ -248,10 +248,14 @@ window.IB = window.IB || {};
     return writeNow(reason);
   };
 
-  function writeNow(reason) {
-    if (!D.doc) return Promise.resolve(false);
+  async function writeNow(reason) {
+    if (!D.doc) return false;
     if (D.doc.__gone) return Promise.resolve(false);
     D.rememberView();
+    /* 先把还内嵌 base64 的 PDF 搬出去，再序列化 */
+    if (IB.pdf && IB.pdf.migrateAll) {
+      try { await IB.pdf.migrateAll(); } catch (e) { console.warn('[save] migrateAll', e && e.message); }
+    }
     let data = D.serialize();
     let payload = data;
     /* 立刻转成字符串：serialize 出来的是一整份新副本（每笔每点都是新数组），
@@ -340,7 +344,11 @@ window.IB = window.IB || {};
           const o = { name: r.name, pages: r.pages };
           if (r.file) { o.file = r.file; o.size = r.size || 0; }
           else if (r.blob) { o.blob = r.blob; o.size = r.size || 0; }
-          else if (r.data) { o.data = r.data; o.size = r.size || 0; }
+          /* 老格式还内嵌着 base64 的，这一份别写进 JSON：
+             57MB 的 PDF 变成 79MB 字符串，主进程读回来在 2MB 处被截断，
+             整本笔记就永久打不开了。宁可让这份原件标成 missing
+             （保存前 migrateAll 会尽量先搬走，搬不走才会剩到这里）。 */
+          else if (r.data) { o.missing = 1; o.size = r.size || 0; }
           out2.pdfs[k] = o;
         });
       }
