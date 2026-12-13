@@ -1,1 +1,10 @@
-{"shell":"1.13.7","hash":"2229207eb28173870a6581970724171f","files":["main.js","preload.js","updater.js"],"at":"2026-12-13T03:55:24.674Z"}
+{
+  "shell": "1.16.3",
+  "hash": "78ab730f0c8c00b372ea2186945558e7",
+  "files": [
+    "main.js",
+    "preload.js",
+    "updater.js"
+  ],
+  "at": "2026-12-13T04:21:38.274Z"
+}

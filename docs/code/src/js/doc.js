@@ -241,9 +241,24 @@ window.IB = window.IB || {};
     if (!D.doc) return Promise.resolve(false);
     if (D.doc.__gone) return Promise.resolve(false);
     D.rememberView();
-    const data = D.serialize();
+    let data = D.serialize();
+    let payload = data;
+    /* 立刻转成字符串：serialize 出来的是一整份新副本（每笔每点都是新数组），
+       stringify 之后这份副本就没人要了。早点松掉引用，
+       写盘那几百毫秒里就不用同时挂着「文档 + 副本 + 字符串」三份内存。 */
+    if (window.inkboard && window.inkboard.saveJson) {
+      const json = JSON.stringify(data);
+      payload = {
+        __json: json,
+        id: data.id,
+        title: data.title,
+        updatedAt: data.updatedAt,
+        pageCount: (data.pages || []).length
+      };
+      data = null;
+    }
     emit('saving', reason);
-    return IB.storage.save(data, reason).then(function (res) {
+    return IB.storage.save(payload, reason).then(function (res) {
       D.dirty = false;
       D.lastSaved = Date.now();
       emit('saved', res);
@@ -302,15 +317,19 @@ window.IB = window.IB || {};
        笔迹那一头各自带着 a = [录音 id, 毫秒]，两边对上就能点哪听哪。 */
     if (d.audio && Object.keys(d.audio).length) out2.audio = JSON.parse(JSON.stringify(d.audio));
     if (d.outline && d.outline.length) out2.outline = d.outline;
-    /* 导入的 PDF 原件（base64）只在这里存一份：
-       页面里记的是「哪份 PDF 第几页」，600 页的文档因此只有几百 KB。 */
+    /* 导入的 PDF 原件：桌面端已经把原始字节搬去单独的 pdfs/*.pdf 文件，
+       笔记里只留 { name, file, size, pages }，序列化时不再背着整本 base64。
+       只有浏览器端（没有文件仓）才仍然内嵌 data。 */
     if (d.pdfs) {
       const ids = Object.keys(d.pdfs);
       if (ids.length) {
         out2.pdfs = {};
         ids.forEach(function (k) {
           const r = d.pdfs[k];
-          out2.pdfs[k] = { name: r.name, data: r.data, pages: r.pages };
+          const o = { name: r.name, pages: r.pages };
+          if (r.file) { o.file = r.file; o.size = r.size || 0; }
+          else if (r.data) { o.data = r.data; o.size = r.size || 0; }
+          out2.pdfs[k] = o;
         });
       }
     }

@@ -24,6 +24,11 @@ contextBridge.exposeInMainWorld('inkboard', {
   revealBackups: (id) => ipcRenderer.invoke('storage:revealBackups', id),
   restore: (file) => ipcRenderer.invoke('storage:restore', file),
   reveal: (id) => ipcRenderer.invoke('storage:reveal', id),
+  /* PDF 原始字节走单独文件：不占笔记 JSON，也不常驻内存 */
+  pdfPut: (id, bytes) => ipcRenderer.invoke('pdf:put', { id, bytes }),
+  pdfGet: (rel) => ipcRenderer.invoke('pdf:get', rel),
+  pdfDel: (rel) => ipcRenderer.invoke('pdf:del', rel),
+  pdfList: () => ipcRenderer.invoke('pdf:list'),
   exportFile: (payload) => ipcRenderer.invoke('file:export', payload),
   /* 打开 PDF 里的外链（只放行 http/https/mailto） */
   openLink: (url) => ipcRenderer.invoke('link:open', url),

@@ -19,14 +19,14 @@ window.IB = window.IB || {};
     if (S.native) {
       let res;
       if (window.inkboard.saveJson) {
-        /* 自己转一次字符串再交出去：跨进程传字符串比传整棵对象快得多，
-           主进程那边也不用再 stringify 一遍 */
-        const json = JSON.stringify(data);
+        /* 调用方（doc.saveNow）通常已经把字符串转好了，这里直接用；
+           没有就自己转一次：跨进程传字符串比传整棵对象快得多。 */
+        const json = data.__json || JSON.stringify(data);
         const meta = {
           id: data.id,
           title: data.title || '',
           updatedAt: data.updatedAt || Date.now(),
-          pages: (data.pages || []).length
+          pages: data.pageCount != null ? data.pageCount : (data.pages || []).length
         };
         res = await window.inkboard.saveJson(meta, json);
       } else {

@@ -1857,18 +1857,19 @@ window.IB = window.IB || {};
 
   async function importPdf() {
     if (!window.inkboard) { UI.toast('浏览器模式下请把 PDF 拖进窗口'); return; }
-    const res = await window.inkboard.openFile({ filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    /* raw: 直接拿二进制，不经过 base64 */
+    const res = await window.inkboard.openFile({ filters: [{ name: 'PDF', extensions: ['pdf'] }], raw: true });
     if (!res || res.canceled) return;
     const prog = UI.progress('导入 PDF', res.name || '');
     await UI.tick();
     let pages;
     try {
-      const bytes = IB.storage.b64ToBytes(res.data);
+      const bytes = res.bytes ? new Uint8Array(res.bytes) : IB.storage.b64ToBytes(res.data);
       /* 现在导入只读「页尺寸 + 目录」，不再把每页烤成 JPEG：
          600 页以前要一分半，现在一秒多就完；真正画的时候才渲染当前页。 */
       pages = await IB.pdf.open(bytes, function (i, n) {
         prog.set(i / (n + 1), '正在读取第 ' + i + ' / ' + n + ' 页');
-      }, { name: res.name, b64: res.data });
+      }, { name: res.name, b64: res.bytes ? null : res.data });
       prog.set(1, '完成');
     } catch (e) {
       prog.close();

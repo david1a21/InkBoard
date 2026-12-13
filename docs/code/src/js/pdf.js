@@ -28,12 +28,18 @@ window.IB = window.IB || {};
     (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
   );
-  const MAX_PX = TOUCH ? 14e6 : 34e6;
+  /* 页面位图缓存的像素上限。以前桌面给到 34e6（≈136MB 显存位图常驻），
+     翻过一本 600 页的书之后这块会一直占着，写字时和笔迹一起挤内存。
+     降到 12e6（≈48MB）后，一屏能看到的高清页依旧都在，多出来的滑走就淘汰。 */
+  const MAX_PX = TOUCH ? 8e6 : 12e6;
 
   const CACHE = new Map();     // key 'pdfId|n|bucket' → { cv, w, h, px }
   const PENDING = new Map();   // key → true（正在渲染，别重复排队）
   const DOCS = Object.create(null);    // pdfId → { pdf, task }
-  const BYTES = Object.create(null);   // pdfId → Uint8Array（解码后复用）
+  const DOC_KEYS = [];                 // 最近用过的顺序，最多留 2 份（一份 600 页的解析结构不小）
+  const BYTES = Object.create(null);   // pdfId → Uint8Array（只留最近用的那一份）
+  const PUTS = Object.create(null);    // pdfId → Promise（正在把字节写到磁盘）
+  let bytesKey = null;
   const FAILED = Object.create(null);// pdfId|n → 1（渲染失败过，别再反复试）
   let cachePx = 0;
   let busy = 0;
@@ -84,19 +90,73 @@ window.IB = window.IB || {};
     return out;
   }
 
-  function bytesOf(pdfId) {
+  function sidecarOk() {
+    return !!(window.inkboard && window.inkboard.pdfPut && window.inkboard.pdfGet);
+  }
+  /* 内存里只留最近用过的这一份：字节就在磁盘上，重新读一次是几十毫秒的事，
+     留着好几本 PDF 的 Uint8Array 才是真占内存。 */
+  function keepBytes(id, b) {
+    if (bytesKey && bytesKey !== id) delete BYTES[bytesKey];
+    BYTES[id] = b;
+    bytesKey = id;
+  }
+  /* 老笔记里 PDF 是 base64 内嵌的：读到就顺手搬去磁盘，成功后把 base64 删掉，
+     下次保存这份笔记就小几十 MB。失败就保持原样，不影响打开。 */
+  function migrate(id, rec, bytes) {
+    if (!sidecarOk() || rec.__mig) return;
+    rec.__mig = 1;
+    window.inkboard.pdfPut(id, bytes).then(function (r) {
+      rec.file = r.file;
+      rec.size = r.size;
+      delete rec.data;
+      delete rec.__mig;
+      if (IB.doc && IB.doc.touch) { IB.doc.touch(); IB.doc.scheduleSave(900); }
+      try { console.log('[pdf] 已外置 ' + id + ' ' + Math.round(r.size / 1048576) + 'MB'); } catch (_) { }
+    }).catch(function () { delete rec.__mig; });
+  }
+  async function bytesOf(pdfId) {
     if (BYTES[pdfId]) return BYTES[pdfId];
     const rec = IB.doc && IB.doc.doc && IB.doc.doc.pdfs && IB.doc.doc.pdfs[pdfId];
-    if (!rec || !rec.data) return null;
-    const b = b64ToBytes(rec.data);
-    BYTES[pdfId] = b;
+    if (!rec) return null;
+    if (PUTS[pdfId]) { try { await PUTS[pdfId]; } catch (_) { } }
+    let b = null;
+    if (rec.file && sidecarOk()) {
+      try {
+        const r = await window.inkboard.pdfGet(rec.file);
+        if (r && r.ok && r.bytes) b = new Uint8Array(r.bytes);
+      } catch (_) { }
+    }
+    if (!b && rec.data) {
+      b = b64ToBytes(rec.data);
+      migrate(pdfId, rec, b);
+    }
+    if (!b) return null;
+    keepBytes(pdfId, b);
     return b;
+  }
+
+  P._bytesOf = bytesOf;      // 只给自检脚本用
+
+  /* 一份解析好的 PDF 实例本身就是几十 MB 的常驻结构。
+     同一本笔记里塞了两三份 PDF 时，全留着毫无意义——只留最近打开的两份，
+     换回来再解析一次是几百毫秒，但换回来的时候你本来也在等它。 */
+  function keepDoc(id, rec) {
+    DOCS[id] = rec;
+    DOC_KEYS.push(id);
+    while (DOC_KEYS.length > 2) {
+      const k = DOC_KEYS.shift();
+      if (k === id || !DOCS[k]) continue;
+      try { DOCS[k].task && DOCS[k].task.destroy(); } catch (_) { }
+      try { DOCS[k].pdf && DOCS[k].pdf.cleanup(); } catch (_) { }
+      delete DOCS[k];
+      try { console.log('[pdf] 释放旧实例 ' + k); } catch (_) { }
+    }
   }
 
   async function pdfOf(pdfId) {
     if (DOCS[pdfId] && DOCS[pdfId].pdf) return DOCS[pdfId].pdf;
     if (!P.ready()) throw new Error('pdf.js 未加载');
-    const bytes = bytesOf(pdfId);
+    const bytes = await bytesOf(pdfId);
     if (!bytes) throw new Error('PDF 数据不在文档里');
     /* getDocument 会把 buffer 转移走，必须传副本，否则同一份 PDF 第二次打开就废了 */
     const task = window.pdfjsLib.getDocument({
@@ -106,7 +166,7 @@ window.IB = window.IB || {};
       disableFontFace: false
     });
     const pdf = await task.promise;
-    DOCS[pdfId] = { pdf: pdf, task: task };
+    keepDoc(pdfId, { pdf: pdf, task: task });
     return pdf;
   }
 
@@ -114,7 +174,8 @@ window.IB = window.IB || {};
   P.list = function () {
     const d = (IB.doc && IB.doc.doc && IB.doc.doc.pdfs) || {};
     return Object.keys(d).map(function (id) {
-      return { id: id, name: d[id].name, bytes: d[id].data ? d[id].data.length * 0.75 : 0, pages: (d[id].pages || []).length };
+      const r = d[id];
+      return { id: id, name: r.name, bytes: r.size || (r.data ? Math.round(r.data.length * 0.75) : 0), file: r.file || '', pages: (r.pages || []).length };
     });
   };
 
@@ -123,11 +184,37 @@ window.IB = window.IB || {};
     const doc = IB.doc && IB.doc.doc;
     if (!doc || !pack) return null;
     doc.pdfs = doc.pdfs || {};
-    doc.pdfs[pack.id] = {
+    const rec = {
       name: pack.name || 'PDF',
-      data: pack.data,
       pages: (pack.pages || []).map(function (p) { return { w: p.w, h: p.h }; })
     };
+    doc.pdfs[pack.id] = rec;
+    /* 桌面端把原始字节搬去 pdfs/<id>.pdf，笔记里只记一个相对路径。
+       写盘是异步的，但 P.attach 必须同步返回 id（调用方马上要用），
+       所以把 Promise 挂在 PUTS 上，bytesOf 会先等它。 */
+    if (pack.bytes && sidecarOk()) {
+      const bytes = pack.bytes;
+      rec.size = bytes.length;
+      PUTS[pack.id] = window.inkboard.pdfPut(pack.id, bytes).then(function (r) {
+        rec.file = r.file;
+        rec.size = r.size;
+        delete PUTS[pack.id];
+        /* 已经落盘了：立刻存一次，让笔记里写入 file 字段。
+           这一步以前要等用户下一次编辑，中途崩掉就会「有页面没原件」。 */
+        if (IB.doc && IB.doc.touch) { IB.doc.touch(); IB.doc.scheduleSave(500); }
+        return r;
+      }).catch(function (e) {
+        console.error('[pdf:put]', e);
+        delete PUTS[pack.id];
+        /* 写盘失败就退回内嵌，至少不丢原件 */
+        if (pack.data) rec.data = pack.data;
+      });
+      pack.bytes = null;
+      pack.data = null;
+    } else if (pack.data) {
+      rec.data = pack.data;
+      rec.size = Math.round(pack.data.length * 0.75);
+    }
     return pack.id;
   };
 
@@ -161,14 +248,19 @@ window.IB = window.IB || {};
     /* 把这份 pdf.js 实例留着：600 页的 PDF 光解析结构就要几百毫秒，
        如果每次翻页都重新 getDocument 一次，第一次翻页会明显发滞。
        实例在换文档时由 reset() 统一释放。 */
-    DOCS[id] = { pdf: pdf, task: task };
+    keepDoc(id, { pdf: pdf, task: task });
     pages.outline = outline;
+    /* 桌面端：原始字节直接交给 attach 写盘，笔记里一个 base64 都不留。
+       以前这里无条件 b64Of(bytes)，一份 40MB 的 PDF 光是转 base64
+       就要在内存里多占 55MB（字符串还是 UTF-16），转完还得再 stringify 一次。
+       浏览器端没有文件仓，才退回内嵌 base64。 */
     pages.pack = {
       id: id,
       name: opts.name || 'PDF',
-      data: opts.b64 || b64Of(bytes),
       pages: pages.map(function (p) { return { w: p.w, h: p.h }; })
     };
+    if (sidecarOk()) pages.pack.bytes = bytes;
+    else pages.pack.data = opts.b64 || b64Of(bytes);
     /* 先别挂到文档上：用户可能在「放哪」里取消，
        取消后文档里留一份没人用的 PDF 就是白占体积。真正落地时再 attach。 */
     return pages;
@@ -379,7 +471,9 @@ window.IB = window.IB || {};
       try { DOCS[k].pdf && DOCS[k].pdf.cleanup(); } catch (_) { }
     });
     Object.keys(DOCS).forEach(function (k) { delete DOCS[k]; });
+    DOC_KEYS.length = 0;
     Object.keys(BYTES).forEach(function (k) { delete BYTES[k]; });
+    bytesKey = null;
     Object.keys(FAILED).forEach(function (k) { delete FAILED[k]; });
     PENDING.clear();
     P.clearCache();

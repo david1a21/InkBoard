@@ -31,11 +31,18 @@ let win = null;
 let flushResolve = null;
 
 /* ---------------- 存储路径 ---------------- */
+/* 自检脚本要量「真实常驻内存」就绕不开强制 GC：
+   不然测出来的全是还没回收的垃圾，不是产品。只在这几个测试开关下启用。 */
+if (process.argv.some((a) => /^--(pdfsidecar|memtest|pantest)$/.test(a))) {
+  try { app.commandLine.appendSwitch('js-flags', '--expose-gc'); } catch (_) { }
+}
+
 function dataRoot() {
   return path.join(app.getPath('userData'), 'InkBoard');
 }
 function docsDir() { return path.join(dataRoot(), 'documents'); }
 function backupsDir() { return path.join(dataRoot(), 'backups'); }
+function pdfsDir() { return path.join(dataRoot(), 'pdfs'); }
 function metaDir() { return path.join(dataRoot(), 'meta'); }
 
 async function ensureDirs() {
@@ -439,6 +446,71 @@ function createWindow() {
     });
   }
 
+  // PDF 字节外置验收：--pdfsidecar <file.pdf>（仅开发用）
+  if (process.argv.includes('--pdfsidecar')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1200));
+      const target = process.argv[process.argv.indexOf('--pdfsidecar') + 1] || '/tmp/linktest.pdf';
+      try {
+        const pm = (tag) => {
+          try {
+            const m = app.getAppMetrics();
+            const r = m.map((x) => x.type + ':' + Math.round((x.memory && x.memory.workingSetSize || 0) / 1024));
+            console.log('SIDECAR_MEM ' + tag + ' ' + r.join(' '));
+          } catch (e) { console.log('SIDECAR_MEM ' + tag + ' err=' + e.message); }
+        };
+        await pm('before');
+        const buf = await fsp.readFile(target);
+        await win.webContents.executeJavaScript('window.__PDFB64=' + JSON.stringify(buf.toString('base64')), true);
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'pdfsidecartest.js'), 'utf8');
+        await win.webContents.executeJavaScript(code, true);
+        const res = await win.webContents.executeJavaScript('IB.__pst.run()', true);
+        /* 磁盘上到底有没有那份原件 */
+        let disk = [];
+        try {
+          const names = await fsp.readdir(pdfsDir());
+          for (const n of names) {
+            if (!/\.pdf$/.test(n)) continue;
+            const st = await fsp.stat(path.join(pdfsDir(), n));
+            disk.push({ name: n, size: st.size });
+          }
+        } catch (e) { disk.push({ error: String(e.message) }); }
+        console.log('SIDECAR_DISK ' + JSON.stringify(disk));
+        console.log('SIDECAR_SRC ' + JSON.stringify({ file: target, size: buf.length }));
+        await new Promise((r) => setTimeout(r, 900));
+        await pm('after');
+        console.log('SIDECAR_RESULT ' + JSON.stringify(res, null, 2));
+      } catch (e) {
+        console.error('SIDECAR_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 500);
+    });
+  }
+
+  // 内存诊断：--memtest（仅开发用）
+  if (process.argv.includes('--memtest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      const pm = async (tag) => {
+        try {
+          const i = await win.webContents.getProcessMemoryInfo();
+          console.log('MEM ' + tag + ' private=' + Math.round(i.private / 1024) + 'MB ws=' + Math.round(i.workingSetSize / 1024) + 'MB');
+        } catch (_) { }
+      };
+      try {
+        await pm('before');
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'memtest.js'), 'utf8');
+        await win.webContents.executeJavaScript(code, true);
+        const res = await win.webContents.executeJavaScript('IB.__mt.run()', true);
+        await pm('after');
+        console.log('MEMTEST_RESULT ' + JSON.stringify(res, null, 2));
+      } catch (e) {
+        console.error('MEMTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 500);
+    });
+  }
+
   // 平移流畅度验收：--pantest（仅开发用）
   if (process.argv.includes('--pantest')) {
     win.webContents.once('did-finish-load', async () => {
@@ -754,6 +826,53 @@ ipcMain.handle('update:restart', () => {
   try { win.webContents.send('app:flush'); } catch (_) { }
   setTimeout(() => { app.relaunch(); app.exit(0); }, 700);
   return { ok: true };
+});
+
+/* ---------------- PDF 原始字节外置 ----------------
+ * 以前 PDF 以 base64 存在笔记 JSON 里：base64 本身 1.34 倍，JS 字符串又是 UTF-16，
+ * 一份 40MB 的 PDF 在内存里要吃掉 100MB 以上，而且每次自动保存都要再 stringify 一遍。
+ * 现在原始字节单独落盘，笔记里只留 { file, size }，内存里最多只有当前打开的这一份。
+ */
+ipcMain.handle('pdf:put', async (_e, payload) => {
+  await ensureDirs();
+  await fsp.mkdir(pdfsDir(), { recursive: true });
+  const id = safeId(payload && payload.id);
+  const buf = Buffer.from(payload.bytes);
+  const name = id + '.pdf';
+  const file = path.join(pdfsDir(), name);
+  const tmp = file + '.tmp';
+  await fsp.writeFile(tmp, buf);
+  await fsp.rename(tmp, file);           // 原子替换
+  return { file: 'pdfs/' + name, size: buf.length };
+});
+
+ipcMain.handle('pdf:get', async (_e, rel) => {
+  const name = path.basename(String(rel || ''));
+  const file = path.join(pdfsDir(), name);
+  try {
+    const buf = await fsp.readFile(file);
+    return { ok: true, bytes: buf };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
+});
+
+ipcMain.handle('pdf:del', async (_e, rel) => {
+  const name = path.basename(String(rel || ''));
+  try { await fsp.rm(path.join(pdfsDir(), name), { force: true }); return true; } catch (_) { return false; }
+});
+
+/* 列出所有外置 PDF（设置里的「清理」用） */
+ipcMain.handle('pdf:list', async () => {
+  try {
+    const names = await fsp.readdir(pdfsDir());
+    const out = [];
+    for (const n of names) {
+      if (!/\.pdf$/.test(n)) continue;
+      try { const st = await fsp.stat(path.join(pdfsDir(), n)); out.push({ file: 'pdfs/' + n, size: st.size }); } catch (_) { }
+    }
+    return out;
+  } catch (_) { return []; }
 });
 
 ipcMain.handle('storage:save', async (_e, payload) => {
@@ -1079,6 +1198,9 @@ ipcMain.handle('file:open', async (_e, opts) => {
   if (res.canceled || !res.filePaths.length) return { canceled: true };
   const p = res.filePaths[0];
   const buf = await fsp.readFile(p);
+  /* raw: 只回二进制。PDF 走这条——以前不管多大都要先转 base64，
+     40MB 的文件在渲染进程里白占 55MB 字符串，紧接着又要转回 Uint8Array。 */
+  if (opts && opts.raw) return { canceled: false, path: p, name: path.basename(p), bytes: buf };
   return { canceled: false, path: p, name: path.basename(p), data: buf.toString('base64') };
 });
 
