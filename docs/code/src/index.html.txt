@@ -693,6 +693,7 @@
   <script src="js/storage.js"></script>
   <script src="js/render.js"></script>
   <script src="js/tools.js"></script>
+  <script src="js/pdfstore.js"></script>
   <script src="js/pdf.js"></script>
   <script src="js/pdftext.js"></script>
   <script src="js/export.js"></script>

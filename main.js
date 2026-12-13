@@ -464,7 +464,8 @@ function createWindow() {
         await win.webContents.executeJavaScript('window.__PDFB64=' + JSON.stringify(buf.toString('base64')), true);
         const code = fs.readFileSync(path.join(__dirname, 'scripts', 'pdfsidecartest.js'), 'utf8');
         await win.webContents.executeJavaScript(code, true);
-        const res = await win.webContents.executeJavaScript('IB.__pst.run()', true);
+        const mode = process.argv.includes('--blob') ? 'blob' : 'file';
+        const res = await win.webContents.executeJavaScript('IB.__pst.run(' + JSON.stringify(mode) + ')', true);
         /* 磁盘上到底有没有那份原件 */
         let disk = [];
         try {
@@ -875,33 +876,42 @@ ipcMain.handle('pdf:list', async () => {
   } catch (_) { return []; }
 });
 
+/* 同一本笔记的并发保存排队：两条保存同时写同一个 .json，
+   后一条可能 rename 到一半、或者把用户刚写完的内容盖回去。 */
+const saveLocks = new Map();
+function withSaveLock(key, fn) {
+  const prev = saveLocks.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  saveLocks.set(key, next.catch(() => { }));
+  return next;
+}
+
+/* 写一本笔记：临时文件用唯一名字（并发保存不会互相抢），再原子替换 */
+async function writeDoc(id, json, meta) {
+  const file = path.join(docsDir(), id + '.json');
+  const tmp = file + '.' + process.pid + '.' + Date.now() + '.' + Math.random().toString(36).slice(2, 8) + '.tmp';
+  await fsp.writeFile(tmp, json, 'utf8');
+  await fsp.rename(tmp, file);          // 原子替换，避免写一半损坏
+  await writeMeta(id, meta, json.length);
+  const backup = await writeBackup(id, json);
+  return { path: file, size: Buffer.byteLength(json), backup, at: Date.now() };
+}
+
 ipcMain.handle('storage:save', async (_e, payload) => {
   await ensureDirs();
   const data = payload.data;
   const id = safeId(data.id);
-  const file = path.join(docsDir(), id + '.json');
-  const json = JSON.stringify(data);
-  const tmp = file + '.tmp';
-  await fsp.writeFile(tmp, json, 'utf8');
-  await fsp.rename(tmp, file);          // 原子替换，避免写一半损坏
-  await writeMeta(id, data, json.length);
-  const backup = await writeBackup(id, json);
-  return { path: file, size: Buffer.byteLength(json), backup, at: Date.now() };
+  return withSaveLock(id, () => writeDoc(id, JSON.stringify(data), data));
 });
 
 ipcMain.handle('storage:saveJson', async (_e, payload) => {
   await ensureDirs();
   const meta = payload.meta || {};
-  const json = payload.json;
   const id = safeId(meta.id);
-  const file = path.join(docsDir(), id + '.json');
-  const tmp = file + '.tmp';
-  await fsp.writeFile(tmp, json, 'utf8');
-  await fsp.rename(tmp, file);
-  await writeMeta(id, meta, json.length);
-  const backup = await writeBackup(id, json);
-  return { path: file, size: Buffer.byteLength(json), backup, at: Date.now() };
+  /* 渲染进程已经把字符串转好：主进程只负责落盘，不再 stringify 一遍 */
+  return withSaveLock(id, () => writeDoc(id, payload.json, meta));
 });
+
 
 /* 一张小卡片，只存列表要用的字段。
    以前 storage:list 得把每个笔记本的全文读出来再 JSON.parse，

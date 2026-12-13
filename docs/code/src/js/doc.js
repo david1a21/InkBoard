@@ -240,6 +240,17 @@ window.IB = window.IB || {};
     saveTimer = null;
     if (!D.doc) return Promise.resolve(false);
     if (D.doc.__gone) return Promise.resolve(false);
+    /* PDF 原件是异步写到磁盘/IndexedDB 的，保存前先等它们落地，
+       否则会存下一本「有页面引用、没原件」的笔记 */
+    if (IB.pdf && IB.pdf.flushPending) {
+      return IB.pdf.flushPending().then(function () { return writeNow(reason); });
+    }
+    return writeNow(reason);
+  };
+
+  function writeNow(reason) {
+    if (!D.doc) return Promise.resolve(false);
+    if (D.doc.__gone) return Promise.resolve(false);
     D.rememberView();
     let data = D.serialize();
     let payload = data;
@@ -328,6 +339,7 @@ window.IB = window.IB || {};
           const r = d.pdfs[k];
           const o = { name: r.name, pages: r.pages };
           if (r.file) { o.file = r.file; o.size = r.size || 0; }
+          else if (r.blob) { o.blob = r.blob; o.size = r.size || 0; }
           else if (r.data) { o.data = r.data; o.size = r.size || 0; }
           out2.pdfs[k] = o;
         });

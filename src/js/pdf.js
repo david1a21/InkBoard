@@ -90,8 +90,17 @@ window.IB = window.IB || {};
     return out;
   }
 
-  function sidecarOk() {
-    return !!(window.inkboard && window.inkboard.pdfPut && window.inkboard.pdfGet);
+  /* 两级存储：
+     file   —— 桌面端有 pdfs/*.pdf 主进程通道时优先用（用户看得见、能备份）
+     blob   —— 没有通道时退回渲染进程自己的 IndexedDB（热更新就能生效）
+     两者的共同点：笔记 JSON 里都不再背 base64。 */
+  let forceBlob = false;
+  P.useBlobStore = function (v) { forceBlob = !!v; };
+  function fileStoreOk() {
+    return !forceBlob && !!(window.inkboard && window.inkboard.pdfPut && window.inkboard.pdfGet);
+  }
+  function blobStoreOk() {
+    return !!(IB.pdfstore && IB.pdfstore.ok());
   }
   /* 内存里只留最近用过的这一份：字节就在磁盘上，重新读一次是几十毫秒的事，
      留着好几本 PDF 的 Uint8Array 才是真占内存。 */
@@ -100,19 +109,39 @@ window.IB = window.IB || {};
     BYTES[id] = b;
     bytesKey = id;
   }
-  /* 老笔记里 PDF 是 base64 内嵌的：读到就顺手搬去磁盘，成功后把 base64 删掉，
+  /* 统一写入：优先文件，其次 IndexedDB，都不行就退回 base64 */
+  function storeBytes(id, rec, bytes) {
+    if (fileStoreOk()) {
+      return window.inkboard.pdfPut(id, bytes).then(function (r) {
+        rec.file = r.file;
+        rec.size = r.size;
+        delete rec.blob;
+        rec.__mig = 0;
+        return r;
+      });
+    }
+    if (blobStoreOk()) {
+      return IB.pdfstore.put(id, bytes).then(function (r) {
+        rec.blob = id;
+        rec.size = r.size;
+        delete rec.file;
+        rec.__mig = 0;
+        return r;
+      });
+    }
+    return Promise.reject(new Error('no-store'));
+  }
+  /* 老笔记里 PDF 是 base64 内嵌的：读到就顺手搬出去，成功后把 base64 删掉，
      下次保存这份笔记就小几十 MB。失败就保持原样，不影响打开。 */
   function migrate(id, rec, bytes) {
-    if (!sidecarOk() || rec.__mig) return;
+    if (rec.__mig) return;
+    if (!fileStoreOk() && !blobStoreOk()) return;
     rec.__mig = 1;
-    window.inkboard.pdfPut(id, bytes).then(function (r) {
-      rec.file = r.file;
-      rec.size = r.size;
+    storeBytes(id, rec, bytes).then(function (r) {
       delete rec.data;
-      delete rec.__mig;
       if (IB.doc && IB.doc.touch) { IB.doc.touch(); IB.doc.scheduleSave(900); }
-      try { console.log('[pdf] 已外置 ' + id + ' ' + Math.round(r.size / 1048576) + 'MB'); } catch (_) { }
-    }).catch(function () { delete rec.__mig; });
+      try { console.log('[pdf] 已外置 ' + id + ' ' + Math.round((r.size || 0) / 1048576) + 'MB'); } catch (_) { }
+    }).catch(function () { rec.__mig = 0; });
   }
   async function bytesOf(pdfId) {
     if (BYTES[pdfId]) return BYTES[pdfId];
@@ -120,11 +149,22 @@ window.IB = window.IB || {};
     if (!rec) return null;
     if (PUTS[pdfId]) { try { await PUTS[pdfId]; } catch (_) { } }
     let b = null;
-    if (rec.file && sidecarOk()) {
+    if (rec.file && fileStoreOk()) {
       try {
         const r = await window.inkboard.pdfGet(rec.file);
         if (r && r.ok && r.bytes) b = new Uint8Array(r.bytes);
       } catch (_) { }
+    }
+    if (!b && rec.blob && blobStoreOk()) {
+      try { b = await IB.pdfstore.get(rec.blob); } catch (_) { b = null; }
+      /* 之后如果装上了带文件通道的新版，顺手把 IndexedDB 里的搬到文件上，
+         两种存储就不会一直并存 */
+      if (b && fileStoreOk()) {
+        window.inkboard.pdfPut(pdfId, b).then(function (r) {
+          rec.file = r.file; rec.size = r.size; delete rec.blob;
+          if (IB.doc && IB.doc.touch) { IB.doc.touch(); IB.doc.scheduleSave(900); }
+        }).catch(function () { });
+      }
     }
     if (!b && rec.data) {
       b = b64ToBytes(rec.data);
@@ -134,6 +174,15 @@ window.IB = window.IB || {};
     keepBytes(pdfId, b);
     return b;
   }
+
+  /* 等所有「正在写盘」的 PDF 都落地。
+     导入一份 600 页 PDF 后立刻切书/退出，保存可能跑在写盘前面，
+     那本笔记就会记下一个没有原件的引用——页面在、翻到却是白页。 */
+  P.flushPending = function () {
+    const keys = Object.keys(PUTS);
+    if (!keys.length) return Promise.resolve();
+    return Promise.all(keys.map(function (k) { return PUTS[k].catch(function () { }); })).then(function () { });
+  };
 
   P._bytesOf = bytesOf;      // 只给自检脚本用
 
@@ -175,7 +224,7 @@ window.IB = window.IB || {};
     const d = (IB.doc && IB.doc.doc && IB.doc.doc.pdfs) || {};
     return Object.keys(d).map(function (id) {
       const r = d[id];
-      return { id: id, name: r.name, bytes: r.size || (r.data ? Math.round(r.data.length * 0.75) : 0), file: r.file || '', pages: (r.pages || []).length };
+      return { id: id, name: r.name, bytes: r.size || (r.data ? Math.round(r.data.length * 0.75) : 0), file: r.file || '', blob: r.blob || '', pages: (r.pages || []).length };
     });
   };
 
@@ -192,19 +241,17 @@ window.IB = window.IB || {};
     /* 桌面端把原始字节搬去 pdfs/<id>.pdf，笔记里只记一个相对路径。
        写盘是异步的，但 P.attach 必须同步返回 id（调用方马上要用），
        所以把 Promise 挂在 PUTS 上，bytesOf 会先等它。 */
-    if (pack.bytes && sidecarOk()) {
+    if (pack.bytes && (fileStoreOk() || blobStoreOk())) {
       const bytes = pack.bytes;
       rec.size = bytes.length;
-      PUTS[pack.id] = window.inkboard.pdfPut(pack.id, bytes).then(function (r) {
-        rec.file = r.file;
-        rec.size = r.size;
+      PUTS[pack.id] = storeBytes(pack.id, rec, bytes).then(function (r) {
         delete PUTS[pack.id];
         /* 已经落盘了：立刻存一次，让笔记里写入 file 字段。
            这一步以前要等用户下一次编辑，中途崩掉就会「有页面没原件」。 */
         if (IB.doc && IB.doc.touch) { IB.doc.touch(); IB.doc.scheduleSave(500); }
         return r;
       }).catch(function (e) {
-        console.error('[pdf:put]', e);
+        console.error('[pdf:store]', e);
         delete PUTS[pack.id];
         /* 写盘失败就退回内嵌，至少不丢原件 */
         if (pack.data) rec.data = pack.data;
@@ -259,7 +306,7 @@ window.IB = window.IB || {};
       name: opts.name || 'PDF',
       pages: pages.map(function (p) { return { w: p.w, h: p.h }; })
     };
-    if (sidecarOk()) pages.pack.bytes = bytes;
+    if (fileStoreOk() || blobStoreOk()) pages.pack.bytes = bytes;
     else pages.pack.data = opts.b64 || b64Of(bytes);
     /* 先别挂到文档上：用户可能在「放哪」里取消，
        取消后文档里留一份没人用的 PDF 就是白占体积。真正落地时再 attach。 */

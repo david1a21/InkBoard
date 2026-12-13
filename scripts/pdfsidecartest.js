@@ -20,7 +20,7 @@ IB.__pst = {};
     return out;
   }
 
-  IB.__pst.run = async function () {
+  IB.__pst.run = async function (mode) {
     const checks = [], errors = [], steps = [];
     let out_clean = null;
     const ok = function (name, cond, extra) {
@@ -29,6 +29,9 @@ IB.__pst = {};
     };
     const wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
+    /* mode='blob'：强制走 IndexedDB（模拟「老壳没有 pdfPut」的真实处境） */
+    const useBlob = mode === 'blob';
+    if (useBlob) IB.pdf.useBlobStore(true);
     const b64 = window.__PDFB64;
     if (!b64) throw new Error('没注入 PDF');
     const bytes = b64ToBytes(b64);
@@ -45,7 +48,8 @@ IB.__pst = {};
     const rec = doc.pdfs[id];
 
     ok('笔记里不会再有 base64（data）', !rec.data, { keys: Object.keys(rec) });
-    ok('笔记里有 file 引用', !!rec.file, { file: rec.file });
+    ok(useBlob ? '笔记里有 blob 引用（IndexedDB）' : '笔记里有 file 引用（磁盘）',
+      useBlob ? !!rec.blob : !!rec.file, { file: rec.file, blob: rec.blob });
     ok('记录了原始体积', rec.size === fileBytes, { size: rec.size, fileBytes: fileBytes });
     ok('PDF 页信息还在', (rec.pages || []).length === pages.length, { pages: (rec.pages || []).length });
 
@@ -60,11 +64,18 @@ IB.__pst = {};
     IB.pdf.reset();
     let rereadOk = false, rereadLen = 0;
     try {
-      const r = await window.inkboard.pdfGet(rec.file);
-      rereadOk = !!(r && r.ok);
-      rereadLen = rereadOk ? r.bytes.length : 0;
+      if (useBlob) {
+        const b = await IB.pdfstore.get(rec.blob);
+        rereadOk = !!b;
+        rereadLen = rereadOk ? b.length : 0;
+      } else {
+        const r = await window.inkboard.pdfGet(rec.file);
+        rereadOk = !!(r && r.ok);
+        rereadLen = rereadOk ? r.bytes.length : 0;
+      }
     } catch (e) { errors.push('reread: ' + e.message); }
-    ok('清缓存后能从磁盘读回原件', rereadOk && rereadLen === fileBytes, { len: rereadLen, want: fileBytes });
+    ok(useBlob ? '清缓存后能从 IndexedDB 读回原件' : '清缓存后能从磁盘读回原件',
+      rereadOk && rereadLen === fileBytes, { len: rereadLen, want: fileBytes });
 
     /* ---- 4 老格式（内嵌 base64）自动迁移 ---- */
     const legacyB64 = b64;
@@ -74,16 +85,21 @@ IB.__pst = {};
     try { legacyRead = await IB.pdf._bytesOf('pdfOld'); } catch (e) { errors.push('legacy: ' + e.message); }
     await wait(700);
     ok('老格式还能读出来（没丢原件）', !!legacyRead && legacyRead.length === fileBytes, { len: legacyRead && legacyRead.length });
-    ok('老格式读一次就搬去磁盘', !old.data && !!old.file, { hasData: !!old.data, file: old.file });
+    ok('老格式读一次就搬出去', !old.data && (!!old.file || !!old.blob), { hasData: !!old.data, file: old.file, blob: old.blob });
 
     /* ---- 4.5 落盘 → 读回 → 仍能渲染（真闭环） ---- */
     let reopenOk = false, reopenNote = '';
     try {
-      await IB.doc.saveNow('test');
-      const back = await IB.storage.load(doc.id);
+      const savedOk = await IB.doc.saveNow('test');
+      let back = await IB.storage.load(doc.id);
+      for (let i = 0; i < 6 && !back; i++) { await wait(250); back = await IB.storage.load(doc.id); }
+      if (!back) {
+        const keys = Object.keys(doc.pdfs[id] || {});
+        throw new Error('load-null path=' + (savedOk && savedOk.path) + ' keys=' + keys.join(',') + ' size=' + (savedOk && savedOk.size));
+      }
       const j = JSON.parse(back.json || 'null') || back;
       const r2 = j && j.pdfs && j.pdfs[id];
-      const noB64 = !!(r2 && r2.file && !r2.data);
+      const noB64 = !!(r2 && (r2.file || r2.blob) && !r2.data);
       /* 用读回来的引用重新渲染一页，确认不是「只存了个路径但看不了」。
          P.get 是同步的：未命中就排队，渲染好了再取一次才算数。 */
       IB.pdf.get(id, 0, 900);
@@ -94,7 +110,7 @@ IB.__pst = {};
         if (cv && cv.width) break;
       }
       reopenOk = noB64 && !!cv && !!cv.width;
-      reopenNote = JSON.stringify({ file: r2 && r2.file, hasData: !!(r2 && r2.data), cvW: cv && cv.width });
+      reopenNote = JSON.stringify({ file: r2 && r2.file, blob: r2 && r2.blob, hasData: !!(r2 && r2.data), cvW: cv && cv.width });
     } catch (e) { reopenNote = e.message; }
     ok('保存 → 重新读回 → PDF 还能渲染', reopenOk, { note: reopenNote });
 
@@ -132,6 +148,6 @@ IB.__pst = {};
     if (window.gc) { window.gc(); await wait(400); window.gc(); await wait(600); }
     out_clean = { heapKB: heap(), gc: !!window.gc };
 
-    return { checks: checks, errors: errors, steps: steps, cleanState: out_clean, summary: checks.filter(function (c) { return c.pass; }).length + '/' + checks.length + ' 通过' };
+    return { mode: useBlob ? 'blob' : 'file', checks: checks, errors: errors, steps: steps, cleanState: out_clean, summary: checks.filter(function (c) { return c.pass; }).length + '/' + checks.length + ' 通过' };
   };
 })();

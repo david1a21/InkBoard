@@ -602,7 +602,7 @@
     <a class="brand" href="#top">
       <img src="./icon.png" alt="InkBoard" />
       <b>InkBoard</b>
-      <span class="tag">v1.16.3</span>
+      <span class="tag">v1.16.4</span>
     </a>
     <span class="nav-sp"></span>
     <div class="nav-links">
@@ -1039,8 +1039,8 @@
       <h2>装一次，之后自动更新</h2>
       <p>
         安装包由 GitHub Actions 在真实的 macOS 与 Windows 机器上构建，全部在 Releases 页面。
-        当前 <b>1.16.3</b>——装好之后，界面上再改什么都会走热更新，不用重新下载。<br>
-        <span style="opacity:.72">1.16.3 动到了底层的文件读写接口（PDF 原件改成单独存盘），这一版需要重新下载安装一次；界面层面的改动照旧走热更新。</span>
+        当前 <b>1.16.4</b>——装好之后，界面上再改什么都会走热更新，不用重新下载。<br>
+        <span style="opacity:.72">1.16.4 这一版不用重装：PDF 原件的存放改成了渲染层自己的 IndexedDB，1.16.3 装过的直接热更新就会生效；没有新壳接口的老版本也自动走这条路，不会报错。</span>
       </p>
     </div>
     <div class="dl">
@@ -1081,7 +1081,7 @@
       macOS 安装包是 ad-hoc 签名（非 Apple 公证）。若提示「无法验证开发者」，右键 →「打开」，
       或在终端执行 <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code>。<br />
       Apple Silicon 上双击闪退，补一次签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      Android 把 APK 传到手机直接装，需允许「安装未知来源」。iOS 给的是<code>InkBoard-1.16.3-ios-unsigned.ipa</code>——
+      Android 把 APK 传到手机直接装，需允许「安装未知来源」。iOS 给的是<code>InkBoard-1.16.4-ios-unsigned.ipa</code>——
       Apple 的规矩是不签名装不进 iPhone，可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签，7 天续签。
     </div>
   </div>
