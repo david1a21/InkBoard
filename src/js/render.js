@@ -45,7 +45,10 @@ window.IB = window.IB || {};
   let snapView = null;          // 拍下那张画面时的视图参数
   let previewDirty = false;
   let previewTimer = 0;
-  const PREVIEW_MS = 140;
+  const PREVIEW_MS = 110;
+  /* 全量重绘的平滑耗时：平移时靠它判断「跟不跟得上」。
+     跟得上就每帧真画（画面永远是清楚的），跟不上才退回快照位移。 */
+  let lastFullMs = 0;
   const imgCache = new Map();
   let lastFrame = 0, frames = 0, fpsAcc = 0;
 
@@ -230,7 +233,11 @@ window.IB = window.IB || {};
        平移（f=1）仍然用快照位移——纯位移不插值，画面是清晰的，且零成本。 */
     const zoomed = Math.abs(R.view.scale / snapView.scale - 1) > 0.001;
     const moved = Math.abs(R.view.x - snapView.x) + Math.abs(R.view.y - snapView.y);
-    if (zoomed || moved > R.cssW * 0.55) {
+    /* 快照位移只够撑「原来那一屏」：滑进来的新区域是空的，看着就是一块一块没加载。
+       只要上一帧全量重绘在 9ms 内，平移就直接真画——这才是笔记软件该有的手感。
+       真跟不上（大 PDF、几百页同时可见）才退回快照。 */
+    const canLivePan = lastFullMs > 0 && lastFullMs <= 9;
+    if (zoomed || canLivePan || moved > R.cssW * 0.55) {
       previewDirty = false;
       clearTimeout(previewTimer); previewTimer = 0;
       if (lctx) {
@@ -1245,6 +1252,7 @@ window.IB = window.IB || {};
     paintAll(rects, viewRect);
     dirtyInk.clear();
     R.frameMs = U.now() - t0;
+    lastFullMs = lastFullMs ? lastFullMs * 0.6 + R.frameMs * 0.4 : R.frameMs;
     dirtyBase = false;
     previewDirty = false;
     grabSnap();                 // 这一帧是清楚的，留作下次拖动的底板

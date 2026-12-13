@@ -275,6 +275,7 @@ function createWindow() {
         if (setup) {
           const code = fs.readFileSync(setup, 'utf8');
           await win.webContents.executeJavaScript(code, true);
+        if (process.argv.includes('--heavy')) await win.webContents.executeJavaScript('window.__PT_N=700', true);
         }
         await new Promise((r) => setTimeout(r, 700));
         const img = await win.webContents.capturePage();
@@ -421,6 +422,7 @@ function createWindow() {
       try {
         const code = fs.readFileSync(path.join(__dirname, 'scripts', 'spreadtest.js'), 'utf8');
         await win.webContents.executeJavaScript(code, true);
+        if (process.argv.includes('--heavy')) await win.webContents.executeJavaScript('window.__PT_N=700', true);
         const res = await win.webContents.executeJavaScript('IB.__spt.run()', true);
         /* 回到双页再截一张：这张才是要看的画面 */
         await win.webContents.executeJavaScript(
@@ -432,6 +434,27 @@ function createWindow() {
         console.log('SPREADTEST_RESULT ' + JSON.stringify(res, null, 2));
       } catch (e) {
         console.error('SPREADTEST_ERR', e && e.stack || e);
+      }
+      setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 700);
+    });
+  }
+
+  // 平移流畅度验收：--pantest（仅开发用）
+  if (process.argv.includes('--pantest')) {
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const code = fs.readFileSync(path.join(__dirname, 'scripts', 'pantest.js'), 'utf8');
+        await win.webContents.executeJavaScript(code, true);
+        if (process.argv.includes('--heavy')) await win.webContents.executeJavaScript('window.__PT_N=700', true);
+        const res = await win.webContents.executeJavaScript('IB.__pt.run()', true);
+        await new Promise((r) => setTimeout(r, 320));
+        const shot = path.join(os.tmpdir(), 'ink-pantest.png');
+        fs.writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
+        console.log('PANTEST_SHOT ' + shot);
+        console.log('PANTEST_RESULT ' + JSON.stringify(res, null, 2));
+      } catch (e) {
+        console.error('PANTEST_ERR', e && e.stack || e);
       }
       setTimeout(() => { try { win.destroy(); } catch (_) { } app.quit(); }, 700);
     });
@@ -473,6 +496,7 @@ function createWindow() {
       try {
         const code = fs.readFileSync(path.join(__dirname, 'scripts', 'dragtest.js'), 'utf8');
         await win.webContents.executeJavaScript(code, true);
+        if (process.argv.includes('--heavy')) await win.webContents.executeJavaScript('window.__PT_N=700', true);
         const res = await win.webContents.executeJavaScript('IB.__dgt.run()', true);
         /* 截图摆成「正拖着第 2 页」的样子：半透明的卡 + 铜色插入线 */
         await win.webContents.executeJavaScript('(function(){' +
@@ -503,6 +527,7 @@ function createWindow() {
         const b64 = fs.readFileSync(file).toString('base64');
         const code = fs.readFileSync(path.join(__dirname, 'scripts', 'pdftexttest.js'), 'utf8');
         await win.webContents.executeJavaScript(code, true);
+        if (process.argv.includes('--heavy')) await win.webContents.executeJavaScript('window.__PT_N=700', true);
         const res = await win.webContents.executeJavaScript(
           'IB.__ptt.run(' + JSON.stringify(b64) + ')', true);
         /* 截一张「双页并排 + 右页选中一段」的画面 */

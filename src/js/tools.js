@@ -1630,6 +1630,7 @@ window.IB = window.IB || {};
      背后的笔记页却在上下跑——这正是"触摸板滑不动设置"的根子。 */
   const WHEEL_UI = '.panel, .popover, .hud, .titlebar, .toolbar, .pagestrip, .bookdrawer, .modal-mask, .page-menu, .textbar, .textedit, .selbar, select, input, textarea';
 
+  let wheelFlush = 0;
   function onWheel(e) {
     if (e.target && e.target.closest && e.target.closest(WHEEL_UI)) return;
     e.preventDefault();
@@ -1652,6 +1653,13 @@ window.IB = window.IB || {};
     } else {
       IB.render.panBy(-e.deltaX, -e.deltaY);
     }
+    /* 滚轮停下 90ms 就把画面换成真帧：不再等一个 110ms 的兜底计时，
+       松手那一刻看到的就是清楚的内容，而不是一张被拉过去的旧图。 */
+    clearTimeout(wheelFlush);
+    wheelFlush = setTimeout(function () {
+      wheelFlush = 0;
+      if (IB.render.flushPreview) IB.render.flushPreview();
+    }, 90);
   }
 
   /* ---------------- 触控（掌托防误触开关） ---------------- */
