@@ -524,6 +524,16 @@
                 <button class="ghost-btn sm" id="btnProCode">兑换码</button>
               </div>
             </div>
+            <h3 class="sec">内存</h3>
+            <div class="mem-box" id="memBox">
+              <div class="mem-row"><span>笔记数据</span><b id="memHeap">—</b></div>
+              <div class="mem-row"><span>PDF 位图</span><b id="memPdf">—</b></div>
+              <div class="mem-row"><span>插入图解码</span><b id="memImg">—</b></div>
+              <div class="row-btns wrap" style="margin-top:8px">
+                <button class="ghost-btn sm" id="btnMemFree">立即释放</button>
+              </div>
+              <p class="hint" style="margin:8px 0 0">笔记本身只有几 MB，大头是浏览器给 PDF 和图片解码留的位图，这一块可以手动放掉，下次翻到会自动重新画。</p>
+            </div>
             <h3 class="sec">文件</h3>
             <div class="row-btns wrap">
               <button class="ghost-btn sm" id="btnBooks">笔记本与页面（⌘B）</button>

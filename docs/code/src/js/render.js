@@ -511,6 +511,27 @@ window.IB = window.IB || {};
      以前是只进不出的 Map：一次导入几十张图，解码后的位图就永久占着内存
      （大图一张 35MB），翻到后面越来越卡。现在按张数封顶，队头淘汰。 */
   const IMG_MAX = 48;
+  /* 光按张数封顶不管用：48 张 4000×3000 的照片解码后是 2.3GB。
+     再加一条像素预算，按解码后的真实体积淘汰。 */
+  const IMG_MAX_PX = 12e6;
+  const imgPx = new Map();
+  let imgPxTotal = 0;
+  function dropImage(key) {
+    const img = imgCache.get(key);
+    imgCache.delete(key);
+    const px = imgPx.get(key) || 0;
+    imgPx.delete(key);
+    imgPxTotal -= px;
+    if (imgPxTotal < 0) imgPxTotal = 0;
+    try { if (img) img.src = ''; } catch (_) { }
+  }
+  function trimImages() {
+    while (imgCache.size > 1 && (imgCache.size > IMG_MAX || imgPxTotal > IMG_MAX_PX)) {
+      const k = imgCache.keys().next();
+      if (k.done) break;
+      dropImage(k.value);
+    }
+  }
   function getImage(src, onReady) {
     if (imgCache.has(src)) {
       const hit = imgCache.get(src);
@@ -519,18 +540,31 @@ window.IB = window.IB || {};
       return hit;
     }
     const img = new Image();
-    img.onload = function () { onReady && onReady(); };
+    img.onload = function () {
+      const px = (img.naturalWidth || 0) * (img.naturalHeight || 0);
+      if (px) {
+        imgPxTotal += px - (imgPx.get(src) || 0);
+        imgPx.set(src, px);
+        trimImages();
+      }
+      onReady && onReady();
+    };
     img.src = src;
     imgCache.set(src, img);
-    while (imgCache.size > IMG_MAX) {
-      const k = imgCache.keys().next();
-      if (k.done) break;
-      const old = imgCache.get(k.value);
-      imgCache.delete(k.value);
-      try { old.src = ''; } catch (_) { }
-    }
+    trimImages();
     return img;
   }
+  R.clearImageCache = function () {
+    const keys = Array.from(imgCache.keys());
+    for (let i = 0; i < keys.length; i++) dropImage(keys[i]);
+    imgPxTotal = 0;
+    imgPx.clear();
+    R.invalidate();
+    return keys.length;
+  };
+  R.imageCacheStats = function () {
+    return { entries: imgCache.size, px: imgPxTotal, mb: +(imgPxTotal * 4 / 1048576).toFixed(1) };
+  };
   R.getImage = getImage;
 
   /* ---------------- 纸张与模板 ---------------- */
@@ -1246,8 +1280,35 @@ window.IB = window.IB || {};
   }
 
   /* 全量重绘：贴一次静态层 + 画所有可见页的笔迹 */
+  /* 翻页之后，把不再需要的那几页 PDF 位图放掉。
+     位图是原生内存，不进 JS 堆，V8 的 GC 看不见也不会替我们收；
+     一本几百页的 PDF 翻一会儿，缓存里能同时躺着好几份的页。 */
+  let _trimTimer = 0, _trimPage = -1;
+  function schedulePdfTrim() {
+    const pi = IB.doc.pageIndex;
+    if (pi === _trimPage) return;
+    _trimPage = pi;
+    if (_trimTimer) clearTimeout(_trimTimer);
+    _trimTimer = setTimeout(function () {
+      _trimTimer = 0;
+      try {
+        if (!IB.pdf || !IB.pdf.cacheStats || !IB.pdf.trim) return;
+        const st = IB.pdf.cacheStats();
+        if (!st.entries || st.mb < 20) return;    // 本来就不大，别白折腾
+        const page = IB.doc.page();
+        if (!page) return;
+        const keep = [];
+        if (page.bg && page.bg.type === 'pdfpage' && page.bg.pdf) keep.push(page.bg.pdf + '|' + page.bg.n + '|');
+        (page.shapes || []).forEach(function (sh) { if (sh && sh.pdf) keep.push(sh.pdf + '|' + sh.n + '|'); });
+        if (!keep.length) return;
+        IB.pdf.trim(keep);
+      } catch (_) { }
+    }, 2500);
+  }
+
   R.renderBaseNow = function () {
     if (!IB.doc.doc) return;
+    try { schedulePdfTrim(); } catch (_) { }
     const t0 = U.now();
     if (!stCanvas || staticKey() !== stKey) buildStatic();
     const rects = R.layout();

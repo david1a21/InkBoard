@@ -416,6 +416,43 @@ window.IB = window.IB || {};
     }
   }
 
+  /* 只留指定页的位图，其余立刻放开。
+     翻页翻得远了，旧页的位图留着只占内存不会再被画到 —— 但也不能像以前那样
+     只靠 LRU 硬顶：在几份 PDF 之间来回跳时，缓存里会同时躺着好几份的页。 */
+  P.trim = function (keepKeys) {
+    if (!CACHE.size) return 0;
+    const keep = keepKeys || [];
+    /* 条目以 '|' 结尾时按前缀匹配（一个页面有好几档分辨率 bucket） */
+    function keepIt(key) {
+      for (let i = 0; i < keep.length; i++) {
+        const k = keep[i];
+        if (k.charAt(k.length - 1) === '|' ? key.indexOf(k) === 0 : key === k) return true;
+      }
+      return false;
+    }
+    let freed = 0, any = false;
+    CACHE.forEach(function (rec, key) {
+      if (keepIt(key)) return;
+      CACHE.delete(key);
+      cachePx -= rec.px || 0;
+      freed += rec.px || 0;
+      any = true;
+      try { rec.cv.width = 0; rec.cv.height = 0; } catch (_) { }
+    });
+    if (any) { try { IB.render && IB.render.pdfArrived && IB.render.pdfArrived(); } catch (_) { } }
+    if (cachePx < 0) cachePx = 0;
+    return freed;
+  };
+
+  /* 全部放开（切笔记本、窗口长时间不用时调用） */
+  P.trimAll = function () { return P.trim([]); };
+
+  P.cacheStats = function () {
+    let n = 0, px = 0;
+    CACHE.forEach(function (rec) { n++; px += rec.px || 0; });
+    return { entries: n, px: px, mb: +(px * 4 / 1048576).toFixed(1) };
+  };
+
   function pump() {
     while (busy < 2 && QUEUE.length) {
       const job = QUEUE.shift();

@@ -813,8 +813,42 @@ window.IB = window.IB || {};
     p.classList.remove('hidden');
     if (tab) selectTab(tab);
     syncRanges(p);
+    UI.refreshMem();
     IB.tools.refreshRect();
   }
+
+  /* ---------------- 内存读数 ----------------
+     笔记本身是几 MB 级的，真正吃内存的是浏览器替我们留着的位图：
+     PDF 页渲染出来的像素、插入图片解码后的像素。这些不进 JS 堆，
+     任务管理器里看到的就是它们。给个能按的「释放」，比让人干着急强。 */
+  function fmtMb(mb) {
+    if (mb == null || mb < 0) return '—';
+    return mb >= 100 ? Math.round(mb) + ' MB' : mb.toFixed(1) + ' MB';
+  }
+  UI.refreshMem = function () {
+    const h = $('#memHeap'), pd = $('#memPdf'), im = $('#memImg');
+    if (!h || !pd || !im) return;
+    try {
+      const m = performance.memory;
+      h.textContent = m ? fmtMb(m.usedJSHeapSize / 1048576) : '—';
+    } catch (_) { h.textContent = '—'; }
+    try {
+      const st = IB.pdf && IB.pdf.cacheStats ? IB.pdf.cacheStats() : null;
+      pd.textContent = st ? fmtMb(st.mb) : '—';
+    } catch (_) { pd.textContent = '—'; }
+    try {
+      const st = IB.render.imageCacheStats ? IB.render.imageCacheStats() : null;
+      im.textContent = st ? fmtMb(st.mb) : '—';
+    } catch (_) { im.textContent = '—'; }
+  };
+  UI.freeMemory = function () {
+    let freed = 0;
+    try { if (IB.pdf && IB.pdf.trimAll) IB.pdf.trimAll(); } catch (_) { }
+    try { if (IB.render && IB.render.clearImageCache) freed = IB.render.clearImageCache(); } catch (_) { }
+    try { if (IB.render && IB.render.invalidate) IB.render.invalidate(); } catch (_) { }
+    UI.refreshMem();
+    UI.toast('已释放位图缓存' + (freed ? '（' + freed + ' 张图片）' : '') + '，翻到哪页会自动重画', 2200);
+  };
 
   /* 滑块的值画成一段填充：不用去读右边那串数字，一眼就知道现在多粗、多强 */
   function paintRange(el) {
@@ -1461,6 +1495,7 @@ window.IB = window.IB || {};
     $('#touchToggle').addEventListener('change', function (e) { IB.doc.setSetting('touchGestures', e.target.checked); });
     $('#shapeToggle').addEventListener('change', function (e) { IB.doc.setSetting('shapeRecognize', e.target.checked); });
     $('#edgeToggle').addEventListener('change', function (e) { UI.setEdgeHover(e.target.checked); });
+    if ($('#btnMemFree')) $('#btnMemFree').addEventListener('click', function () { UI.freeMemory(); });
     $('#hwrFixToggle').addEventListener('change', function (e) {
       if (IB.hwr) IB.hwr.setAutocorrect(e.target.checked);
       UI.toast(e.target.checked ? '英文纠错开了' : '英文纠错关了，认成什么就是什么');
