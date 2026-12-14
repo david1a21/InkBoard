@@ -907,12 +907,14 @@ window.IB = window.IB || {};
   /* 指针进热区后先等一小会儿才真的弹出来。
      以前是「碰到边缘 8px 就弹」，鼠标斜着划过左边缘、或者从窗口外扫回来，
      面板就自己蹦出来挡在纸上——写字的人最烦这个。 */
-  const EDGE_DWELL = 170;
+  const EDGE_DWELL = 300;
   let edgeWant = null, edgeDwellTimer = 0;
-  /* 缩放/平移的抑制窗口：这两类操作手在触控板或滚轮上、光标是不动的，
-     要是光标刚好落在左边带里，计时照样会走满，面板就在你缩放的时候自己滑出来。
-     所以只要动过视图，就先闭嘴一小会儿。 */
-  let edgeSuppress = 0;
+  /* 缩放/平移之后把贴边唤出锁死：这两类操作手在滚轮或触控板上，光标是不动的。
+     用「时间窗口」不够 —— 窗口一过，光标还停在边缘的话面板照样会滑出来。
+     改成「锁」：动过视图就锁住，直到指针真的位移超过 6px 才解锁。
+     你缩放时手不在鼠标上，指针没动，它就永远不会弹。 */
+  let edgeLocked = false, edgeLastViewOp = 0;
+  const EDGE_UNLOCK_PX = 6;
 
   function edgeLive() { return document.body.classList.contains('edge-live'); }
 
@@ -959,7 +961,7 @@ window.IB = window.IB || {};
     edgeRaf = 0;
     const pt = edgePt;
     if (!pt || !edgeLive()) return;
-    if (edgeSuppress && performance.now() < edgeSuppress) {
+    if (edgeLocked) {
       if (edgeDwellTimer) { clearTimeout(edgeDwellTimer); edgeDwellTimer = 0; edgeWant = null; }
       return;
     }
@@ -1010,7 +1012,21 @@ window.IB = window.IB || {};
       edgeDwellTimer = 0;
       const w = edgeWant;
       edgeWant = null;
-      if (!w || !edgeLive()) return;
+      if (!w || !edgeLive() || edgeLocked) return;
+      /* 到期前这一小会儿里要是动过视图（缩放、平移），就不弹 —— 定时器排下去之后
+         才开始缩放的情况，靠这一步兜住。 */
+      if (performance.now() - edgeLastViewOp < 500) return;
+      /* 也别信排期那一刻的判断：到期时指针得还在热区里 */
+      const p2 = edgePt;
+      if (!p2) return;
+      const m2 = edgeMap();
+      const W2 = window.innerWidth, H2 = window.innerHeight;
+      const still =
+        (w === 'top' && m2.top && p2.y <= edgeTopY()) ||
+        (w === 'left' && m2.left && p2.x <= EDGE_HOT) ||
+        (w === 'bottom' && m2.bottom && p2.y >= H2 - EDGE_HOT) ||
+        (w === 'right' && m2.right && p2.x >= W2 - EDGE_HOT);
+      if (!still) return;
       edgeShow(w);
     }, EDGE_DWELL);
   }
@@ -1027,7 +1043,13 @@ window.IB = window.IB || {};
     /* 光标原地抖动（1~2px）不该算「把鼠标甩到边上」：有些设备在缩放、
        滚动时会连着补发 pointermove，位置却几乎不变，以前就是这么误弹的。 */
     const moved = !edgePt || Math.abs(nx - edgePt.x) > 2 || Math.abs(ny - edgePt.y) > 2;
+    const bigMove = !edgePt || Math.abs(nx - edgePt.x) > EDGE_UNLOCK_PX || Math.abs(ny - edgePt.y) > EDGE_UNLOCK_PX;
     edgePt = { x: nx, y: ny };
+    /* 只有真的把鼠标挪动了一段，才解除缩放后的锁定 */
+    if (edgeLocked) {
+      if (!bigMove) return;
+      edgeLocked = false;
+    }
     if (!moved) return;
     if (!edgeRaf) edgeRaf = requestAnimationFrame(edgeTick);
   }
@@ -1043,9 +1065,10 @@ window.IB = window.IB || {};
     if (edgeCur) edgeClear();
   });
 
-  /* 视图动过（缩放/平移/换页）之后压住贴边唤出一小会儿 */
-  UI.edgeHold = function (ms) {
-    edgeSuppress = performance.now() + (ms > 0 ? ms : 600);
+  /* 视图动过（缩放/平移）之后锁住贴边唤出，直到指针真的挪动过 */
+  UI.edgeHold = function () {
+    edgeLocked = true;
+    edgeLastViewOp = performance.now();
     if (edgeDwellTimer) { clearTimeout(edgeDwellTimer); edgeDwellTimer = 0; edgeWant = null; }
   };
 

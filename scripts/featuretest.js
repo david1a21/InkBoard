@@ -1005,7 +1005,7 @@ IB.__ft.stepV13 = async function () {
     await H.wait(220);
     const tbH = document.querySelector('.titlebar').getBoundingClientRect().height;
     document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: 700, clientY: tbH + 4 }));
-    await H.wait(260);
+    await H.wait(420);   /* 贴边要停够 300ms 才弹 */
     ok2('鼠标进标题栏就能唤出顶部工具栏', document.getElementById('toolbar').classList.contains('peek'), Math.round(tbH));
     IB.ui.setEdgeHover(false);
     IB.ui.setLayout('classic');
@@ -1216,7 +1216,7 @@ IB.__ft.stepV13 = async function () {
     ok2('边缘悬停时页面条改成覆盖式定位',
       getComputedStyle(document.getElementById('pageStrip')).position === 'absolute');
     document.dispatchEvent(new MouseEvent('pointermove', { clientX: 2, clientY: window.innerHeight / 2, bubbles: true }));
-    await H.wait(240);   /* 贴边要停够 170ms 才弹出：快速划过不该把面板顶出来 */
+    await H.wait(420);   /* 贴边要停够 300ms 才弹出：快速划过不该把面板顶出来 */
     ok2('鼠标贴左边缘能唤出左侧面板', document.getElementById('toolbar').classList.contains('peek'));
     document.dispatchEvent(new MouseEvent('pointermove', { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2, bubbles: true }));
     await H.wait(520);
@@ -1224,19 +1224,25 @@ IB.__ft.stepV13 = async function () {
     /* 缩放/平移时手不在鼠标上，光标是不动的。以前光标恰好停在左边带里，
        贴边唤出照样计时，缩放两下页面条就自己滑出来。 */
     IB.ui.edgeClear();
-    const scaleBefore = IB.render.view.scale;
-    IB.render.zoomAt(window.innerWidth / 2, window.innerHeight / 2, 1.25, true);
-    await H.wait(60);
-    ok2('缩放确实改动了视图（这条用例才有意义）', IB.render.view.scale > scaleBefore);
-    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 2, clientY: window.innerHeight / 2, bubbles: true }));
-    await H.wait(300);
-    ok2('缩放时光标停在左边缘不会把面板顶出来', !document.getElementById('toolbar').classList.contains('peek'));
-    await H.wait(520);
-    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 3, clientY: window.innerHeight / 2 + 40, bubbles: true }));
-    await H.wait(240);
-    ok2('缩放过后主动把鼠标甩到边缘，还是能唤出来', document.getElementById('toolbar').classList.contains('peek'));
+    /* 真实路径：滚轮缩放（ctrl+wheel 落在画布上）
+       以前贴边唤出只看「指针在不在边缘」，而缩放时手在滚轮/触控板上、光标不动，
+       光标恰好停在左边带里就会把面板顶出来 —— 交付前实测复现过。 */
     IB.ui.edgeClear();
-    await H.wait(120);
+    const scaleBefore = IB.render.view.scale;
+    IB.tools.stage.dispatchEvent(new WheelEvent('wheel', {
+      deltaY: -70, ctrlKey: true, clientX: 2, clientY: window.innerHeight / 2,
+      bubbles: true, cancelable: true
+    }));
+    await H.wait(80);
+    ok2('滚轮缩放确实改动了视图（这条用例才有意义）', IB.render.view.scale > scaleBefore);
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 2, clientY: window.innerHeight / 2, bubbles: true }));
+    await H.wait(900);
+    ok2('缩放之后光标停在左边缘，干等 0.9 秒也不会弹', !document.getElementById('toolbar').classList.contains('peek'));
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 3, clientY: window.innerHeight / 2 + 45, bubbles: true }));
+    await H.wait(430);
+    ok2('缩放之后真的把鼠标甩到边缘，仍然能唤出', document.getElementById('toolbar').classList.contains('peek'));
+    IB.ui.edgeClear();
+    await H.wait(150);
 
     document.dispatchEvent(new PointerEvent('pointermove', {
       clientX: 1, clientY: window.innerHeight / 2, bubbles: true, pointerType: 'pen'

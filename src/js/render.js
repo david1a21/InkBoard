@@ -322,7 +322,7 @@ window.IB = window.IB || {};
     const v = R.view;
     /* 缩放时手在滚轮/触控板/按钮上，光标是不动的。光标恰好停在左边带里的话，
        贴边唤出会在这时候把页面条顶出来 —— 一动手就按住它，不管是哪种缩放路径。 */
-    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold(700);
+    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold();
     const before = R.screenToDoc(px, py);
     const next = U.clamp(v.scale * factor, R.minScale, R.maxScale);
     if (next === v.scale) return;
@@ -335,7 +335,7 @@ window.IB = window.IB || {};
   };
 
   R.setZoom = function (scale, center, hard) {
-    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold(700);
+    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold();
     const cx = center ? center.x : R.cssW / 2;
     const cy = center ? center.y : R.cssH / 2;
     const before = R.screenToDoc(cx, cy);
@@ -348,7 +348,7 @@ window.IB = window.IB || {};
   };
 
   R.panBy = function (dx, dy) {
-    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold(450);
+    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold();
     R.view.x += dx; R.view.y += dy;
     markPreview();
     IB.doc.emit('view');

@@ -1632,13 +1632,17 @@ window.IB = window.IB || {};
 
   let wheelFlush = 0;
   function onWheel(e) {
+    /* 第一件事：只要滚轮动过，就先把贴边唤出锁住。
+       以前这行写在 WHEEL_UI 判断后面，光标贴在左边带里滚轮缩放时事件
+       target 是页面条/工具栏，直接 return，锁根本没上 —— 面板就在缩放时滑出来了。 */
+    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold();
     if (e.target && e.target.closest && e.target.closest(WHEEL_UI)) return;
     e.preventDefault();
     const r = rect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
     /* 缩放和平移时手在滚轮/触控板上，光标是不动的；光标要是正好停在左边带里，
        贴边唤出会在这时候把页面条顶出来。视图一动手，就先把它按住。 */
-    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold(700);
+    if (IB.ui && IB.ui.edgeHold) IB.ui.edgeHold();
     if (e.ctrlKey || e.metaKey) {
       // 触控板捏合和鼠标滚轮的量级差着一个数量级：捏合一次只推几像素，
       // 滚轮一格就是 100~120。以前共用 0.012 的系数，滚轮刚好、触控板几乎不动。
