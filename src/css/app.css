@@ -51,6 +51,25 @@ html, body {
   cursor: default;
 }
 
+/* 界面上的文字要能选中复制：报错原因、同步日志、兑换码说明、版本号，
+   这些以前被 body 的 user-select:none 一并锁死了。
+   只放开“阅读区”，画布、工具栏、缩略图、拖拽把手继续不可选，
+   否则书写和排序时一拖就变成选字。 */
+.modal, .modal *,
+#panel, #panel *,
+.bookdrawer, .bookdrawer *,
+.popover, .popover *,
+.toast, .toast *,
+.hint, .hint *,
+code, pre, .mono {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* 选中状态也要看得见：默认选中色在暖白纸上太淡 */
+.modal ::selection, #panel ::selection, .bookdrawer ::selection, .popover ::selection {
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
 .app { display: flex; flex-direction: column; height: 100%; }
 
 /* ---------------- 标题栏 ---------------- */
