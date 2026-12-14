@@ -1216,7 +1216,7 @@ IB.__ft.stepV13 = async function () {
     ok2('边缘悬停时页面条改成覆盖式定位',
       getComputedStyle(document.getElementById('pageStrip')).position === 'absolute');
     document.dispatchEvent(new MouseEvent('pointermove', { clientX: 2, clientY: window.innerHeight / 2, bubbles: true }));
-    await H.wait(120);
+    await H.wait(240);   /* 贴边要停够 170ms 才弹出：快速划过不该把面板顶出来 */
     ok2('鼠标贴左边缘能唤出左侧面板', document.getElementById('toolbar').classList.contains('peek'));
     document.dispatchEvent(new MouseEvent('pointermove', { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2, bubbles: true }));
     await H.wait(520);

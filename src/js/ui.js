@@ -904,6 +904,11 @@ window.IB = window.IB || {};
   const EDGE_TOP_ZEN = 22;
   const EDGE_HOLD = 340;   // 离开后多久收回（毫秒），留出从边缘移到面板的时间
   let edgeCur = null, edgeTimer = 0, edgeRaf = 0, edgePt = null;
+  /* 指针进热区后先等一小会儿才真的弹出来。
+     以前是「碰到边缘 8px 就弹」，鼠标斜着划过左边缘、或者从窗口外扫回来，
+     面板就自己蹦出来挡在纸上——写字的人最烦这个。 */
+  const EDGE_DWELL = 170;
+  let edgeWant = null, edgeDwellTimer = 0;
 
   function edgeLive() { return document.body.classList.contains('edge-live'); }
 
@@ -935,6 +940,17 @@ window.IB = window.IB || {};
   }
   UI.edgeClear = edgeClear;
 
+  function edgeShow(want) {
+    const m = edgeMap();
+    if (!m[want] && want !== 'right') return;
+    if (edgeCur === want) return;
+    ['top', 'left', 'bottom'].forEach(function (k) { if (k !== want && m[k]) m[k].classList.remove('peek'); });
+    if (edgeCur === 'right') edgeDrawer(false);
+    edgeCur = want;
+    if (want === 'right') edgeDrawer(true);
+    else m[want].classList.add('peek');
+  }
+
   function edgeTick() {
     edgeRaf = 0;
     const pt = edgePt;
@@ -942,12 +958,15 @@ window.IB = window.IB || {};
     const m = edgeMap();
     const W = window.innerWidth, H = window.innerHeight;
 
-    /* 指针已经落在唤出来的面板里 -> 按住它，别再收 */
+    /* 指针已经落在唤出来的面板里 -> 按住它，别再收。
+       留 10px 容差：面板是滑出来的，动画跑到一半时 rect 还没到位，
+       严格比较会把「鼠标已经在面板上」当成「离开了」，刚弹出就缩回去。 */
     if (edgeCur) {
       const el = edgeCur === 'right' ? $('#bookDrawer') : m[edgeCur];
       if (el) {
         const r = el.getBoundingClientRect();
-        if (pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom) {
+        const pad = 10;
+        if (pt.x >= r.left - pad && pt.x <= r.right + pad && pt.y >= r.top - pad && pt.y <= r.bottom + pad) {
           if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
           return;
         }
@@ -960,23 +979,32 @@ window.IB = window.IB || {};
     else if (m.bottom && pt.y >= H - EDGE_HOT) want = 'bottom';
     else if (m.right && pt.x >= W - EDGE_HOT) want = 'right';
 
-    if (want) {
-      if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
-      if (edgeCur !== want) {
-        ['top', 'left', 'bottom'].forEach(function (k) {
-          if (k !== want && m[k]) m[k].classList.remove('peek');
-        });
-        if (edgeCur === 'right') edgeDrawer(false);
-        edgeCur = want;
-        if (want === 'right') edgeDrawer(true);
-        else if (m[want]) m[want].classList.add('peek');
+    if (!want) {
+      /* 离开了热区：取消还没兑现的唤出，并安排收回 */
+      if (edgeDwellTimer) { clearTimeout(edgeDwellTimer); edgeDwellTimer = 0; edgeWant = null; }
+      if (edgeCur && !edgeTimer) {
+        edgeTimer = setTimeout(function () { edgeTimer = 0; edgeClear(); }, EDGE_HOLD);
       }
       return;
     }
 
-    if (edgeCur && !edgeTimer) {
-      edgeTimer = setTimeout(function () { edgeTimer = 0; edgeClear(); }, EDGE_HOLD);
+    if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
+    if (edgeCur === want) return;
+
+    /* 在热区里要待够 EDGE_DWELL 才真弹：鼠标斜着划过左边缘不再把面板顶出来 */
+    if (edgeDwellTimer) {
+      if (edgeWant === want) return;
+      clearTimeout(edgeDwellTimer);
+      edgeDwellTimer = 0;
     }
+    edgeWant = want;
+    edgeDwellTimer = setTimeout(function () {
+      edgeDwellTimer = 0;
+      const w = edgeWant;
+      edgeWant = null;
+      if (!w || !edgeLive()) return;
+      edgeShow(w);
+    }, EDGE_DWELL);
   }
 
   function edgeMove(e) {
@@ -991,6 +1019,16 @@ window.IB = window.IB || {};
     if (!edgeRaf) edgeRaf = requestAnimationFrame(edgeTick);
   }
   document.addEventListener('pointermove', edgeMove, { passive: true });
+  /* 鼠标直接穿过窗口边缘出去时，pointermove 不再进来，
+     那 340ms 的收回计时器根本等不到下一次移动——顺手在离开窗口时立刻收。 */
+  document.addEventListener('pointerleave', function () {
+    if (edgeDwellTimer) { clearTimeout(edgeDwellTimer); edgeDwellTimer = 0; edgeWant = null; }
+    if (edgeCur) edgeClear();
+  });
+  window.addEventListener('blur', function () {
+    if (edgeDwellTimer) { clearTimeout(edgeDwellTimer); edgeDwellTimer = 0; edgeWant = null; }
+    if (edgeCur) edgeClear();
+  });
 
   UI.setEdgeHover = function (on) {
     const next = !!on;

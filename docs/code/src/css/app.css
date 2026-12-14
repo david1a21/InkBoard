@@ -47,19 +47,35 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", system-ui, sans-serif;
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
-  user-select: none;
+  /* 默认允许选中：界面上的标题、说明、报错、列表都该能复制。
+     真正不能选的地方（画布、工具栏、缩略图）在下面显式关掉。 */
+  -webkit-user-select: text;
+  user-select: text;
   cursor: default;
 }
 
-/* 界面上的文字要能选中复制：报错原因、同步日志、兑换码说明、版本号，
-   这些以前被 body 的 user-select:none 一并锁死了。
-   只放开“阅读区”，画布、工具栏、缩略图、拖拽把手继续不可选，
-   否则书写和排序时一拖就变成选字。 */
+/* 这些地方必须禁选，否则书写和拖动会变成拉选文字：
+   画布与所有 canvas、工具栏、页面缩略图、拖拽把手、选中工具条。 */
+canvas,
+.board, #board, .stage, #stage,
+.toolbar, .toolbar *,
+.hud, .hud *,
+#pageStrip, #pageStrip *,
+.pagestrip, .pagestrip *,
+.selbar, .selbar *,
+.grip, [data-no-drag],
+body.drag-sorting, body.drag-sorting * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* 阅读区显式声明一次：这些容器有可能被禁选区的祖先「继承」成 none
+   （user-select 是会往下继承的），显式写上才不再受上下文影响。 */
 .modal, .modal *,
 #panel, #panel *,
 .bookdrawer, .bookdrawer *,
 .popover, .popover *,
 .toast, .toast *,
+.pagestrip .ps-head, .pagestrip .ps-tabs,
 .hint, .hint *,
 code, pre, .mono {
   -webkit-user-select: text;
