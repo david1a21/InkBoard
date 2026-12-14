@@ -909,6 +909,10 @@ window.IB = window.IB || {};
      面板就自己蹦出来挡在纸上——写字的人最烦这个。 */
   const EDGE_DWELL = 170;
   let edgeWant = null, edgeDwellTimer = 0;
+  /* 缩放/平移的抑制窗口：这两类操作手在触控板或滚轮上、光标是不动的，
+     要是光标刚好落在左边带里，计时照样会走满，面板就在你缩放的时候自己滑出来。
+     所以只要动过视图，就先闭嘴一小会儿。 */
+  let edgeSuppress = 0;
 
   function edgeLive() { return document.body.classList.contains('edge-live'); }
 
@@ -955,6 +959,10 @@ window.IB = window.IB || {};
     edgeRaf = 0;
     const pt = edgePt;
     if (!pt || !edgeLive()) return;
+    if (edgeSuppress && performance.now() < edgeSuppress) {
+      if (edgeDwellTimer) { clearTimeout(edgeDwellTimer); edgeDwellTimer = 0; edgeWant = null; }
+      return;
+    }
     const m = edgeMap();
     const W = window.innerWidth, H = window.innerHeight;
 
@@ -1015,7 +1023,12 @@ window.IB = window.IB || {};
     if (document.querySelector('.popover.show') || $('#modalMask').classList.contains('show')) return;
     /* 只认鼠标：笔和手指贴边通常是正在写字，别在这儿抢戏 */
     if (e.pointerType && e.pointerType !== 'mouse') return;
-    edgePt = { x: e.clientX, y: e.clientY };
+    const nx = e.clientX, ny = e.clientY;
+    /* 光标原地抖动（1~2px）不该算「把鼠标甩到边上」：有些设备在缩放、
+       滚动时会连着补发 pointermove，位置却几乎不变，以前就是这么误弹的。 */
+    const moved = !edgePt || Math.abs(nx - edgePt.x) > 2 || Math.abs(ny - edgePt.y) > 2;
+    edgePt = { x: nx, y: ny };
+    if (!moved) return;
     if (!edgeRaf) edgeRaf = requestAnimationFrame(edgeTick);
   }
   document.addEventListener('pointermove', edgeMove, { passive: true });
@@ -1029,6 +1042,12 @@ window.IB = window.IB || {};
     if (edgeDwellTimer) { clearTimeout(edgeDwellTimer); edgeDwellTimer = 0; edgeWant = null; }
     if (edgeCur) edgeClear();
   });
+
+  /* 视图动过（缩放/平移/换页）之后压住贴边唤出一小会儿 */
+  UI.edgeHold = function (ms) {
+    edgeSuppress = performance.now() + (ms > 0 ? ms : 600);
+    if (edgeDwellTimer) { clearTimeout(edgeDwellTimer); edgeDwellTimer = 0; edgeWant = null; }
+  };
 
   UI.setEdgeHover = function (on) {
     const next = !!on;

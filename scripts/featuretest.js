@@ -1221,6 +1221,23 @@ IB.__ft.stepV13 = async function () {
     document.dispatchEvent(new MouseEvent('pointermove', { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2, bubbles: true }));
     await H.wait(520);
     ok2('鼠标移开后自动收回', !document.getElementById('toolbar').classList.contains('peek'));
+    /* 缩放/平移时手不在鼠标上，光标是不动的。以前光标恰好停在左边带里，
+       贴边唤出照样计时，缩放两下页面条就自己滑出来。 */
+    IB.ui.edgeClear();
+    const scaleBefore = IB.render.view.scale;
+    IB.render.zoomAt(window.innerWidth / 2, window.innerHeight / 2, 1.25, true);
+    await H.wait(60);
+    ok2('缩放确实改动了视图（这条用例才有意义）', IB.render.view.scale > scaleBefore);
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 2, clientY: window.innerHeight / 2, bubbles: true }));
+    await H.wait(300);
+    ok2('缩放时光标停在左边缘不会把面板顶出来', !document.getElementById('toolbar').classList.contains('peek'));
+    await H.wait(520);
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 3, clientY: window.innerHeight / 2 + 40, bubbles: true }));
+    await H.wait(240);
+    ok2('缩放过后主动把鼠标甩到边缘，还是能唤出来', document.getElementById('toolbar').classList.contains('peek'));
+    IB.ui.edgeClear();
+    await H.wait(120);
+
     document.dispatchEvent(new PointerEvent('pointermove', {
       clientX: 1, clientY: window.innerHeight / 2, bubbles: true, pointerType: 'pen'
     }));
