@@ -914,7 +914,10 @@ window.IB = window.IB || {};
      改成「锁」：动过视图就锁住，直到指针真的位移超过 6px 才解锁。
      你缩放时手不在鼠标上，指针没动，它就永远不会弹。 */
   let edgeLocked = false, edgeLastViewOp = 0;
-  const EDGE_UNLOCK_PX = 6;
+  const EDGE_UNLOCK_PX = 10;
+  /* 视图操作之后的静默期：触控板捏合时手指一移动，光标会跟着漂，
+     那不是「用户要把面板叫出来」。这段时间里的指针活动只更新坐标，不参与边缘判定。 */
+  const EDGE_VIEW_GRACE = 520;
 
   function edgeLive() { return document.body.classList.contains('edge-live'); }
 
@@ -1015,7 +1018,7 @@ window.IB = window.IB || {};
       if (!w || !edgeLive() || edgeLocked) return;
       /* 到期前这一小会儿里要是动过视图（缩放、平移），就不弹 —— 定时器排下去之后
          才开始缩放的情况，靠这一步兜住。 */
-      if (performance.now() - edgeLastViewOp < 500) return;
+      if (performance.now() - edgeLastViewOp < EDGE_VIEW_GRACE) return;
       /* 也别信排期那一刻的判断：到期时指针得还在热区里 */
       const p2 = edgePt;
       if (!p2) return;
@@ -1040,12 +1043,15 @@ window.IB = window.IB || {};
     /* 只认鼠标：笔和手指贴边通常是正在写字，别在这儿抢戏 */
     if (e.pointerType && e.pointerType !== 'mouse') return;
     const nx = e.clientX, ny = e.clientY;
-    /* 光标原地抖动（1~2px）不该算「把鼠标甩到边上」：有些设备在缩放、
-       滚动时会连着补发 pointermove，位置却几乎不变，以前就是这么误弹的。 */
-    const moved = !edgePt || Math.abs(nx - edgePt.x) > 2 || Math.abs(ny - edgePt.y) > 2;
-    const bigMove = !edgePt || Math.abs(nx - edgePt.x) > EDGE_UNLOCK_PX || Math.abs(ny - edgePt.y) > EDGE_UNLOCK_PX;
+    const prev = edgePt;
     edgePt = { x: nx, y: ny };
-    /* 只有真的把鼠标挪动了一段，才解除缩放后的锁定 */
+    /* 刚动过视图（缩放/平移）的这一小会儿，指针活动一律不算数。
+       触控板捏合缩放时两指质心在动，光标会跟着飘到左边去——以前这些漂移
+       全被当成「鼠标甩到边缘」，放大到一定程度就正好飘进热区把面板顶出来。 */
+    if (performance.now() - edgeLastViewOp < EDGE_VIEW_GRACE) return;
+    /* 光标原地抖动（1~2px）也不该算「把鼠标甩到边上」 */
+    const moved = !prev || Math.abs(nx - prev.x) > 2 || Math.abs(ny - prev.y) > 2;
+    const bigMove = !prev || Math.abs(nx - prev.x) > EDGE_UNLOCK_PX || Math.abs(ny - prev.y) > EDGE_UNLOCK_PX;
     if (edgeLocked) {
       if (!bigMove) return;
       edgeLocked = false;

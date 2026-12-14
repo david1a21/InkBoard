@@ -1238,11 +1238,22 @@ IB.__ft.stepV13 = async function () {
     document.dispatchEvent(new MouseEvent('pointermove', { clientX: 2, clientY: window.innerHeight / 2, bubbles: true }));
     await H.wait(900);
     ok2('缩放之后光标停在左边缘，干等 0.9 秒也不会弹', !document.getElementById('toolbar').classList.contains('peek'));
+    /* 触控板捏合缩放时，两指质心在动会带着光标一起漂——这不是「用户要把面板叫出来」 */
+    IB.ui.edgeClear();
+    IB.tools.stage.dispatchEvent(new WheelEvent('wheel', {
+      deltaY: -20, ctrlKey: true, clientX: 2, clientY: window.innerHeight / 2, bubbles: true, cancelable: true
+    }));
+    await H.wait(40);
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 2, clientY: window.innerHeight / 2 + 30, bubbles: true }));
+    await H.wait(640);
+    ok2('缩放过程中光标被带着漂到左边缘，不该弹面板', !document.getElementById('toolbar').classList.contains('peek'));
     document.dispatchEvent(new MouseEvent('pointermove', { clientX: 3, clientY: window.innerHeight / 2 + 45, bubbles: true }));
     await H.wait(430);
     ok2('缩放之后真的把鼠标甩到边缘，仍然能唤出', document.getElementById('toolbar').classList.contains('peek'));
     IB.ui.edgeClear();
-    await H.wait(150);
+    /* 用完把视图还回去：后面的用例用的是绝对坐标，不能被这里的缩放带偏 */
+    IB.render.fitPage(0);
+    await H.wait(180);
 
     document.dispatchEvent(new PointerEvent('pointermove', {
       clientX: 1, clientY: window.innerHeight / 2, bubbles: true, pointerType: 'pen'
