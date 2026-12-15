@@ -1284,6 +1284,40 @@ window.IB = window.IB || {};
      位图是原生内存，不进 JS 堆，V8 的 GC 看不见也不会替我们收；
      一本几百页的 PDF 翻一会儿，缓存里能同时躺着好几份的页。 */
   let _trimTimer = 0, _trimPage = -1;
+
+  /* 眼下就在屏幕上的 PDF 页。这些位图一个字都不能丢：
+     双页模式一次有两页在屏，只保 pageIndex 那一页会把另一页放掉，
+     那页立刻变占位、重排、再回来，两页来回交替重建，就是「一页闪到另一页」。 */
+  function pdfPinKeys() {
+    const out = [];
+    if (!IB.pdf || !IB.doc.doc) return out;
+    const rects = R.pageRects.length ? R.pageRects : R.layout();
+    if (!rects.length) return out;
+    const vr = R.visibleDocRect();
+    const pad = 80 / Math.max(0.05, R.view.scale);   // 视口外一点也算，滚动时不用等重建
+    function addPage(pg) {
+      if (!pg) return;
+      const bg = pg.bg;
+      if (bg && bg.type === 'pdfpage' && bg.pdf) out.push(bg.pdf + '|' + bg.n + '|');
+      const sh = pg.shapes || [];
+      for (let k = 0; k < sh.length; k++) {
+        const s = sh[k];
+        if (s && s.pdf) out.push(s.pdf + '|' + s.n + '|');
+      }
+    }
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (!r || !r.page) continue;
+      if (r.canvas) { addPage(r.page); continue; }
+      const hitX = r.x < vr.x + vr.w + pad && r.x + r.w > vr.x - pad;
+      const hitY = r.y < vr.y + vr.h + pad && r.y + r.h > vr.y - pad;
+      if (hitX && hitY) addPage(r.page);
+    }
+    /* 同页可能被 bg 和 shapes 各加一次，去重省点比较 */
+    return out.filter(function (k, i) { return out.indexOf(k) === i; });
+  }
+  R.pdfPinKeys = pdfPinKeys;
+
   function schedulePdfTrim() {
     const pi = IB.doc.pageIndex;
     if (pi === _trimPage) return;
@@ -1295,19 +1329,18 @@ window.IB = window.IB || {};
         if (!IB.pdf || !IB.pdf.cacheStats || !IB.pdf.trim) return;
         const st = IB.pdf.cacheStats();
         if (!st.entries || st.mb < 20) return;    // 本来就不大，别白折腾
-        const page = IB.doc.page();
-        if (!page) return;
-        const keep = [];
-        if (page.bg && page.bg.type === 'pdfpage' && page.bg.pdf) keep.push(page.bg.pdf + '|' + page.bg.n + '|');
-        (page.shapes || []).forEach(function (sh) { if (sh && sh.pdf) keep.push(sh.pdf + '|' + sh.n + '|'); });
+        const keep = pdfPinKeys();
         if (!keep.length) return;
-        IB.pdf.trim(keep);
+        /* silent：放掉的都是屏外的页，没必要为它把整层静态层拆了重铺，
+           那一下重铺就是肉眼看到的「闪」。 */
+        IB.pdf.trim(keep, { silent: true });
       } catch (_) { }
     }, 2500);
   }
 
   R.renderBaseNow = function () {
     if (!IB.doc.doc) return;
+    try { IB.pdf && IB.pdf.pin && IB.pdf.pin(pdfPinKeys()); } catch (_) { }
     try { schedulePdfTrim(); } catch (_) { }
     const t0 = U.now();
     if (!stCanvas || staticKey() !== stKey) buildStatic();

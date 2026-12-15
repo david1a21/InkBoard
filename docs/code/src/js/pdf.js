@@ -404,12 +404,30 @@ window.IB = window.IB || {};
     CACHE.set(key, rec);
   }
 
+  /* 屏幕上正在显示的页：淘汰时一律不碰。
+     否则大页在高倍缩放下会互相挤——刚渲染好的一页被另一页顶掉，
+     下一帧又得重排，两页交替重建，看着就是「一页闪到另一页」。 */
+  let PINNED = [];
+  function isPinned(key) {
+    for (let i = 0; i < PINNED.length; i++) {
+      const k = PINNED[i];
+      if (!k) continue;
+      if (k.charAt(k.length - 1) === '|' ? key.indexOf(k) === 0 : key === k) return true;
+    }
+    return false;
+  }
+  /* 告诉 PDF 层「这几页现在就在屏幕上」，收 'pdfId|n|' 形式，末尾带 | 表示前缀匹配 */
+  P.pin = function (keys) { PINNED = keys && keys.length ? keys.slice() : []; };
+
   function evict() {
     while (cachePx > MAX_PX && CACHE.size > 1) {
-      const first = CACHE.keys().next();
-      if (first.done) break;
-      const rec = CACHE.get(first.value);
-      CACHE.delete(first.value);
+      let victim = null;
+      for (const key of CACHE.keys()) {
+        if (!isPinned(key)) { victim = key; break; }
+      }
+      if (!victim) break;      // 全都在屏幕上，宁可暂时超预算也别把画面拆了
+      const rec = CACHE.get(victim);
+      CACHE.delete(victim);
       cachePx -= rec.px || 0;
       /* 主动缩到 0 让 GPU/内存早点回收；不改宽高是因为有的浏览器会报错 */
       try { rec.cv.width = 0; rec.cv.height = 0; } catch (_) { }
@@ -419,7 +437,7 @@ window.IB = window.IB || {};
   /* 只留指定页的位图，其余立刻放开。
      翻页翻得远了，旧页的位图留着只占内存不会再被画到 —— 但也不能像以前那样
      只靠 LRU 硬顶：在几份 PDF 之间来回跳时，缓存里会同时躺着好几份的页。 */
-  P.trim = function (keepKeys) {
+  P.trim = function (keepKeys, opts) {
     if (!CACHE.size) return 0;
     const keep = keepKeys || [];
     /* 条目以 '|' 结尾时按前缀匹配（一个页面有好几档分辨率 bucket） */
@@ -439,7 +457,11 @@ window.IB = window.IB || {};
       any = true;
       try { rec.cv.width = 0; rec.cv.height = 0; } catch (_) { }
     });
-    if (any) { try { IB.render && IB.render.pdfArrived && IB.render.pdfArrived(); } catch (_) { } }
+    /* silent：调用方只放掉了屏幕外的页，没有必要把整层静态层拆掉重铺。
+       不传就保持原来的行为（切笔记本这类需要清空画面的场景）。 */
+    if (any && !(opts && opts.silent)) {
+      try { IB.render && IB.render.pdfArrived && IB.render.pdfArrived(); } catch (_) { }
+    }
     if (cachePx < 0) cachePx = 0;
     return freed;
   };

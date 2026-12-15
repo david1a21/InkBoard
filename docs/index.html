@@ -602,7 +602,7 @@
     <a class="brand" href="#top">
       <img src="./icon.png" alt="InkBoard" />
       <b>InkBoard</b>
-      <span class="tag">v1.18.0</span>
+      <span class="tag">v1.18.1</span>
     </a>
     <span class="nav-sp"></span>
     <div class="nav-links">
@@ -1039,8 +1039,8 @@
       <h2>装一次，之后自动更新</h2>
       <p>
         安装包由 GitHub Actions 在真实的 macOS 与 Windows 机器上构建，全部在 Releases 页面。
-        当前 <b>1.18.0</b>——装好之后，界面上再改什么都会走热更新，不用重新下载。<br>
-        <span style="opacity:.72">1.18.0 只动页面层，装过 1.13.x 以上的老包直接热更。这版加了两件跟内存有关的实事：设置面板里能看到笔记数据、PDF 位图、插入图解码各占多少，旁边一个「立即释放」把位图当场放掉；翻页之后不再把旧页的 PDF 位图一直攥在手里，插入图的缓存也从「按张数」改成「按像素」封顶。</span>
+        当前 <b>1.18.1</b>——装好之后，界面上再改什么都会走热更新，不用重新下载。<br>
+        <span style="opacity:.72">1.18.1 只动页面层，装过 1.13.x 以上的老包直接热更。这版修的是双页看 PDF 时画面自己来回跳的问题：翻过一页之后会把屏外的旧页位图还回去省内存，但双页模式一次有两页在屏上，以前只认左边那页，右边被当成「屏外」放掉，于是它立刻变空白、重排、再被放掉，两页就交替闪。现在按「屏幕上真正看得见的页」记账，屏外才收，收的时候也不再重铺整层。</span>
       </p>
     </div>
     <div class="dl">
@@ -1081,7 +1081,7 @@
       macOS 安装包是 ad-hoc 签名（非 Apple 公证）。若提示「无法验证开发者」，右键 →「打开」，
       或在终端执行 <code>xattr -dr com.apple.quarantine /Applications/InkBoard.app</code>。<br />
       Apple Silicon 上双击闪退，补一次签名：<code>codesign --force --deep --sign - /Applications/InkBoard.app</code><br />
-      Android 把 APK 传到手机直接装，需允许「安装未知来源」。iOS 给的是<code>InkBoard-1.18.0-ios-unsigned.ipa</code>——
+      Android 把 APK 传到手机直接装，需允许「安装未知来源」。iOS 给的是<code>InkBoard-1.18.1-ios-unsigned.ipa</code>——
       Apple 的规矩是不签名装不进 iPhone，可以用 Sideloadly / AltStore 配一个免费 Apple ID 自己签，7 天续签。
     </div>
   </div>

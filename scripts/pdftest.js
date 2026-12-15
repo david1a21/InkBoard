@@ -127,6 +127,85 @@
       ok('位图缓存有上限（超出会淘汰）', st.MB <= 140, st);
     }
 
+    /* --- 双页模式：屏幕上那两页的位图一个字都不能丢 ---
+       1.18.0 的「翻页后释放旧页位图」只认 pageIndex 那一页，
+       双页时另一页被放掉 → 立刻变占位 → 重排 → 又被放掉，
+       两页来回交替重建，肉眼就是「一页闪到另一页」。 */
+    if (pages.length >= 2) {
+      IB.render.setCols(2);
+      IB.doc.pageIndex = 0;
+      IB.render.fitPage(0);
+      IB.render.renderBaseNow();
+      const pid2 = pages[0].pdfId;
+      for (let i = 0; i < 120; i++) {
+        if (IB.pdf.peek(pid2, 0) && IB.pdf.peek(pid2, 1)) break;
+        await wait(50);
+      }
+      const pins = IB.render.pdfPinKeys ? IB.render.pdfPinKeys() : [];
+      ok('双页时两页都算「在屏幕上」', pins.length >= 2, { pins: pins.length });
+      ok('双页两页位图都已就绪', !!(IB.pdf.peek(pid2, 0) && IB.pdf.peek(pid2, 1)), {});
+
+      /* 打桩数 pdfArrived：trim 若把整层拆了重铺，这个数就会涨。
+         注意渲染完成本身也会调 pdfArrived，所以先把队列等空、再取基线，
+         这样窗口里多出来的次数只可能来自 trim。 */
+      let arrived = 0;
+      const origArrived = IB.render.pdfArrived;
+      IB.render.pdfArrived = function () { arrived++; return origArrived.apply(this, arguments); };
+      IB.doc.pageIndex = 1;
+      IB.render.renderBaseNow();          // 触发 schedulePdfTrim，2.5s 后动手
+      for (let i = 0; i < 100; i++) { await wait(80); if (!IB.pdf.stats().busy && !IB.pdf.stats().queue) break; }
+      const baseArrived = arrived;
+      const beforeTrim = IB.pdf.stats().entries;
+      await wait(2600);                   // 让 2.5s 的定时器跑完
+      /* 显式再走一遍同一条路径：pin 住屏幕上的页做 silent 释放 */
+      IB.pdf.trim(IB.render.pdfPinKeys(), { silent: true });
+      await wait(200);
+      IB.render.pdfArrived = origArrived;
+      ok('trim 释放不重铺整层（不闪）', arrived === baseArrived, { arrived, baseArrived, beforeTrim });
+      ok('释放之后两页位图仍在', !!(IB.pdf.peek(pid2, 0) && IB.pdf.peek(pid2, 1)), {});
+
+      /* 淘汰保护：把一堆页塞进缓存后，屏幕上那两页不许被顶掉 */
+      const nPrefetch = Math.min(pages.length, 30);
+      for (let i = 0; i < nPrefetch; i++) IB.pdf.prefetch(pid2, i, 1400);
+      for (let i = 0; i < 80; i++) { await wait(80); if (!IB.pdf.stats().busy && !IB.pdf.stats().queue) break; }
+      const st2 = IB.pdf.stats();
+      console.log('STEP pin-evict ' + JSON.stringify(st2));
+      ok('缓存塞了很多页之后，屏幕上的页仍未被淘汰',
+        !!(IB.pdf.peek(pid2, 0) && IB.pdf.peek(pid2, 1)), { entries: st2.entries, MB: st2.MB });
+
+      /* 连续翻双页：每跳一组，等渲染+trim 都跑完再过 2.9 秒看一眼，
+         两页必须还在位。旧代码在这一步会把同行另一页放掉，那页每次都要重排。 */
+      let flipBad = 0, flipArr = 0;
+      const origFlip = IB.render.pdfArrived;
+      IB.render.pdfArrived = function () { flipArr++; return origFlip.apply(this, arguments); };
+      const groups = [];
+      for (let g = 1; g <= 3 && g * 2 + 1 < pages.length; g++) groups.push(g * 2);
+      for (let k = 0; k < groups.length; k++) {
+        const pi2 = groups[k];
+        IB.doc.pageIndex = pi2;
+        IB.render.fitPage(pi2);
+        IB.render.renderBaseNow();
+        await wait(2900);
+        if (!IB.pdf.peek(pid2, pi2) || !IB.pdf.peek(pid2, pi2 + 1)) flipBad++;
+      }
+      IB.render.pdfArrived = origFlip;
+      ok('连续翻双页，每次停留后两页都在位（不闪）', flipBad === 0, { flipBad, flipArr, groups });
+
+      /* 负向对照：不带 silent 的释放确实会重铺。
+         没有这一条，上面那个「0 次」可能只是计数根本没生效。 */
+      let arrived2 = 0;
+      IB.render.pdfArrived = function () { arrived2++; return origArrived.apply(this, arguments); };
+      IB.pdf.trim([], {});
+      await wait(80);
+      IB.render.pdfArrived = origArrived;
+      ok('负向对照：非 silent 释放会重铺（说明计数有效）', arrived2 > 0, { arrived2 });
+
+      IB.render.setCols(1);
+      IB.doc.pageIndex = 0;
+      IB.render.fitPage(0);
+      IB.render.renderBaseNow();
+    }
+
     await wait(500);
     return {
       ok: errors.length === 0, checks, errors,
