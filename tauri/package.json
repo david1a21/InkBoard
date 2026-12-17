@@ -1,7 +1,7 @@
 {
   "name": "inkboard-tauri",
   "private": true,
-  "version": "1.18.1",
+  "version": "1.18.2",
   "description": "InkBoard 的 Tauri 实验壳（与 Electron 版并行保留，互不影响）",
   "scripts": {
     "dev": "tauri dev",

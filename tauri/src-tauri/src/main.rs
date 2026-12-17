@@ -3,17 +3,19 @@
 // 用系统 WebView 承载同一份 src/ 界面，验证体积、启动与桥接的可行性。
 //
 // 已接入：应用信息、笔记存储（原子写 + 历史备份 + 墓碑）、PDF 原字节外置、
-//         文件导入导出对话框、窗口控制、退出握手、app:// 协议（含热更新覆盖目录）。
-// 暂未接入：云同步（WebDAV/CF）、LibreOffice 转换、应用内更新、剪贴板图片、
-//           macOS 原生压感（下一步在真机验证后再合入）。
+//         文件导入导出对话框、窗口控制、退出握手、app:// 协议（含热更新覆盖目录）、
+//         与 Electron 同协议的界面热更新、macOS 原生压感桥。
+// 暂未接入：云同步（WebDAV/CF）、LibreOffice 转换、剪贴板图片。
 
 use base64::Engine;
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::Digest;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use tauri::Manager;
+use std::time::Duration;
+use tauri::{Emitter, Manager};
 
 /// macOS 原生压感桥：WKWebView 拿不到数位板压力，改由 AppKit 本地事件监听读 NSEvent.pressure，
 /// 再通过 Tauri 事件推给页面。其他平台这几行完全不参与编译。
@@ -34,13 +36,14 @@ mod pressure_mac {
 
     #[no_mangle]
     pub extern "C" fn inkboard_pressure_cb(value: f32, x: f64, y: f64) {
-        // 笔事件可能达到 200Hz+，4ms 节流（约 250Hz 上限）避免 IPC 反客为主
+        // 笔事件可能达到 200Hz+。JS 只在 pointer 采样时读最新压力，
+        // 8ms 推送上限（约 120Hz）足够跟手，也避免高频 IPC 本身抢占 WebView 主线程。
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
         let last = LAST_EMIT.load(Ordering::Relaxed);
-        if now_ms - last < 4 {
+        if now_ms - last < 8 {
             return;
         }
         LAST_EMIT.store(now_ms, Ordering::Relaxed);
@@ -649,30 +652,307 @@ fn sync_run(_cfg: Value) -> Result<Value, String> {
     Err("Tauri 实验版暂未接入云同步".into())
 }
 
-#[tauri::command]
-fn update_state(app: tauri::AppHandle) -> Value {
-    json!({
-        "shell": app.package_info().version.to_string(),
-        "code": "",
-        "codeAt": 0,
-        "codeCount": 0,
-        "active": false,
-        "base": ""
+/* ---------------- 界面热更新（与 Electron updater.js 完全同协议） ----------------
+ * 只覆盖 src/ 下的 HTML/CSS/JS；下载后落到 data_root/code，app:// 协议逐文件优先读取。
+ * 哈希算法也保持一致：sha256 完整摘要的前 32 个十六进制字符。
+ */
+const UPDATE_DEFAULT_BASE: &str = "https://inkboard-8f9.pages.dev/code";
+
+fn code_dir() -> PathBuf { data_root().join("code") }
+fn code_state_file() -> PathBuf { code_dir().join(".state.json") }
+
+fn update_sha32(buf: &[u8]) -> String {
+    let mut hasher = sha2::Sha256::new();
+    hasher.update(buf);
+    let digest = hasher.finalize();
+    let mut full = String::with_capacity(64);
+    for b in digest.iter() {
+        full.push_str(&format!("{:02x}", b));
+    }
+    full.chars().take(32).collect()
+}
+
+fn update_safe_rel(rel: &str) -> Option<String> {
+    let s = rel.replace('\\', "/");
+    if !s.starts_with("src/") || s.split('/').any(|seg| seg == "..") {
+        return None;
+    }
+    if !s
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
+    {
+        return None;
+    }
+    Some(s)
+}
+
+fn read_code_state() -> Value {
+    fs::read_to_string(code_state_file())
+        .ok()
+        .and_then(|txt| serde_json::from_str::<Value>(&txt).ok())
+        .unwrap_or_else(|| json!({ "version": "", "at": 0, "count": 0 }))
+}
+
+fn update_base(arg: Option<&Value>) -> String {
+    if let Some(base) = arg.and_then(|a| a.get("base")).and_then(|v| v.as_str()) {
+        let base = base.trim().trim_end_matches('/');
+        if !base.is_empty() {
+            return base.to_string();
+        }
+    }
+    if let Ok(base) = std::env::var("INKBOARD_UPDATE_BASE") {
+        let base = base.trim().trim_end_matches('/').to_string();
+        if !base.is_empty() {
+            return base;
+        }
+    }
+    UPDATE_DEFAULT_BASE.trim_end_matches('/').to_string()
+}
+
+fn update_read_current(app: &tauri::AppHandle, rel: &str) -> Option<Vec<u8>> {
+    let over = code_dir().join(rel);
+    if let Ok(buf) = fs::read(&over) {
+        return Some(buf);
+    }
+    let root = app_base_root(app)?;
+    fs::read(root.join(rel)).ok()
+}
+
+fn http_get(url: &str) -> Result<Vec<u8>, String> {
+    let resp = ureq::get(url)
+        .timeout(Duration::from_secs(60))
+        .set("Cache-Control", "no-cache")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let mut reader = resp.into_reader();
+    let mut buf = Vec::new();
+    reader.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    Ok(buf)
+}
+
+struct UpdateChange {
+    rel: String,
+    url: String,
+}
+
+struct UpdatePlan {
+    version: String,
+    shell: String,
+    built_at: String,
+    total: usize,
+    bytes: u64,
+    applied: String,
+    up_to_date: bool,
+    manifest: Value,
+    changes: Vec<UpdateChange>,
+}
+
+fn build_update_plan(app: &tauri::AppHandle, base: &str) -> Result<UpdatePlan, String> {
+    let manifest_bytes = http_get(&format!("{}/manifest.json", base))?;
+    let manifest: Value =
+        serde_json::from_slice(&manifest_bytes).map_err(|_| "更新清单不是合法 JSON".to_string())?;
+    let files = manifest
+        .get("files")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| "更新清单格式不对".to_string())?;
+    let urls = manifest.get("urls").and_then(|v| v.as_object());
+    let sizes = manifest.get("sizes").and_then(|v| v.as_object());
+
+    let applied = read_code_state()
+        .get("version")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let mut changes = Vec::new();
+    let mut bytes = 0u64;
+    let mut total = 0usize;
+
+    for (key, want_hash) in files {
+        let Some(rel) = update_safe_rel(key) else { continue };
+        total += 1;
+        let want = want_hash.as_str().unwrap_or("");
+        let current_hash = update_read_current(app, &rel)
+            .map(|b| update_sha32(&b))
+            .unwrap_or_default();
+        if current_hash == want {
+            continue;
+        }
+        let wire = urls
+            .and_then(|m| m.get(&rel))
+            .and_then(|v| v.as_str())
+            .unwrap_or(&rel)
+            .to_string();
+        let size = sizes
+            .and_then(|m| m.get(&rel))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        changes.push(UpdateChange {
+            url: format!("{}/{}", base, wire),
+            rel,
+        });
+        bytes += size;
+    }
+
+    let version = manifest
+        .get("version")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let up_to_date = changes.is_empty() && applied == version;
+
+    Ok(UpdatePlan {
+        version,
+        shell: manifest
+            .get("shell")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        built_at: manifest
+            .get("builtAt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        total,
+        bytes,
+        applied,
+        up_to_date,
+        manifest,
+        changes,
     })
 }
-#[tauri::command]
-fn update_check(_arg: Option<Value>) -> Value {
-    json!({ "ok": false, "msg": "Tauri 实验版暂未接入热更新" })
+
+fn update_check_json(p: &UpdatePlan) -> Value {
+    json!({
+        "ok": true,
+        "version": p.version,
+        "shell": p.shell,
+        "builtAt": p.built_at,
+        "total": p.total,
+        "changed": p.changes.iter().map(|c| c.rel.clone()).collect::<Vec<_>>(),
+        "bytes": p.bytes,
+        "applied": p.applied,
+        "upToDate": p.up_to_date
+    })
 }
-#[tauri::command]
-fn update_apply(_arg: Option<Value>) -> Value {
-    json!({ "ok": false, "msg": "Tauri 实验版暂未接入热更新" })
+
+fn apply_update_plan(p: &UpdatePlan) -> Result<Value, String> {
+    let dir = code_dir();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    if p.changes.is_empty() {
+        let state = json!({ "version": p.version, "at": now_ms(), "count": 0 });
+        fs::write(code_state_file(), state.to_string()).map_err(|e| e.to_string())?;
+        return Ok(json!({
+            "ok": true, "written": 0, "bytes": 0, "version": p.version,
+            "msg": "已经是最新代码"
+        }));
+    }
+
+    let mut done = Vec::new();
+    let mut bytes = 0u64;
+
+    for change in &p.changes {
+        let buf = http_get(&change.url)
+            .map_err(|e| format!("下载 {} 失败：{}", change.rel, e))?;
+        let want = p
+            .manifest
+            .get("files")
+            .and_then(|f| f.get(&change.rel))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if !want.is_empty() && update_sha32(&buf) != want {
+            return Err(format!("下载到的 {} 校验对不上，已放弃", change.rel));
+        }
+
+        let dest = dir.join(&change.rel);
+        if !dest.starts_with(&dir) {
+            return Err(format!("路径不合法：{}", change.rel));
+        }
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let tmp = PathBuf::from(format!("{}.tmp", dest.to_string_lossy()));
+        fs::write(&tmp, &buf).map_err(|e| e.to_string())?;
+        let _ = fs::remove_file(&dest);
+        fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+
+        bytes += buf.len() as u64;
+        done.push(change.rel.clone());
+    }
+
+    let state = json!({
+        "version": p.version,
+        "at": now_ms(),
+        "count": done.len(),
+        "files": done
+    });
+    fs::write(code_state_file(), state.to_string()).map_err(|e| e.to_string())?;
+
+    Ok(json!({
+        "ok": true,
+        "written": done.len(),
+        "bytes": bytes,
+        "version": p.version
+    }))
 }
+
 #[tauri::command]
-fn update_reset() -> Value { json!({ "ok": true }) }
+fn update_state(app: tauri::AppHandle) -> Value {
+    let st = read_code_state();
+    let code = st.get("version").and_then(|v| v.as_str()).unwrap_or("");
+    let at = st.get("at").and_then(|v| v.as_i64()).unwrap_or(0);
+    let count = st.get("count").and_then(|v| v.as_i64()).unwrap_or(0);
+    json!({
+        "shell": app.package_info().version.to_string(),
+        "code": code,
+        "codeAt": at,
+        "codeCount": count,
+        "active": !code.is_empty() && code_dir().exists(),
+        "base": UPDATE_DEFAULT_BASE
+    })
+}
+
 #[tauri::command]
-fn update_restart() -> Value {
-    json!({ "ok": false, "msg": "Tauri 实验版暂未接入热更新" })
+fn update_check(app: tauri::AppHandle, arg: Option<Value>) -> Value {
+    let base = update_base(arg.as_ref());
+    match build_update_plan(&app, &base) {
+        Ok(plan) => update_check_json(&plan),
+        Err(msg) => json!({ "ok": false, "msg": msg }),
+    }
+}
+
+#[tauri::command]
+fn update_apply(app: tauri::AppHandle, arg: Option<Value>) -> Value {
+    let base = update_base(arg.as_ref());
+    let plan = match build_update_plan(&app, &base) {
+        Ok(plan) => plan,
+        Err(msg) => return json!({ "ok": false, "msg": msg }),
+    };
+    match apply_update_plan(&plan) {
+        Ok(v) => v,
+        Err(msg) => json!({ "ok": false, "msg": msg }),
+    }
+}
+
+#[tauri::command]
+fn update_reset() -> Value {
+    match fs::remove_dir_all(code_dir()) {
+        Ok(_) => json!({ "ok": true }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({ "ok": true }),
+        Err(e) => json!({ "ok": false, "msg": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+fn update_restart(app: tauri::AppHandle) -> Value {
+    // 与 Electron 一致：先通知渲染层 flush，再由原生壳重启。
+    let _ = app.emit("app:flush", json!({}));
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        app.restart();
+    });
+    json!({ "ok": true })
 }
 
 /* ---------------- 窗口 / 压感 ---------------- */

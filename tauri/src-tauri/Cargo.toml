@@ -1,6 +1,6 @@
 [package]
 name = "inkboard"
-version = "1.18.1"
+version = "1.18.2"
 description = "InkBoard — 数位板矢量手写笔记（Tauri 实验壳）"
 authors = ["InkBoard"]
 edition = "2021"
@@ -18,6 +18,8 @@ base64 = "0.22"
 dirs = "5"
 rfd = "0.15"
 open = "5"
+sha2 = "0.11"
+ureq = "2"
 
 [features]
 # 默认不启用任何额外能力；Tauri 的 custom-protocol 由 CLI 在打包时自动启用

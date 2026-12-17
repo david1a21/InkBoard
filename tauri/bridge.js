@@ -94,11 +94,13 @@
     var s = window.__inkboardNativePressure;
     if (!p) return;
     s.available = true;
+    /* 原生壳只在识别为笔/数位板事件时推送 pressure，因此收到样本即可标记为笔。
+       tools.js 在 pointer 采样时直接读本对象，不再额外派发 DOM 事件造成无谓唤醒。 */
+    s.pen = true;
     s.value = (typeof p.value === 'number') ? p.value : 0;
     s.x = (typeof p.x === 'number') ? p.x : 0;
     s.y = (typeof p.y === 'number') ? p.y : 0;
     s.t = (typeof p.t === 'number') ? p.t : Date.now();
-    try { window.dispatchEvent(new CustomEvent('inkboard:pressure', { detail: s })); } catch (_) { }
   });
   inv('pressure_supported').then(function (v) { window.__inkboardNativePressure.available = !!v; }).catch(function () { });
 
