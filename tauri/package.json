@@ -1,0 +1,14 @@
+{
+  "name": "inkboard-tauri",
+  "private": true,
+  "version": "1.18.1",
+  "description": "InkBoard 的 Tauri 实验壳（与 Electron 版并行保留，互不影响）",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:debug": "tauri build --debug --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

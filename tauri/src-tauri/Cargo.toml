@@ -1,0 +1,24 @@
+[package]
+name = "inkboard"
+version = "1.18.1"
+description = "InkBoard — 数位板矢量手写笔记（Tauri 实验壳）"
+authors = ["InkBoard"]
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+cc = "1"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+dirs = "5"
+rfd = "0.15"
+open = "5"
+
+[features]
+# 默认不启用任何额外能力；Tauri 的 custom-protocol 由 CLI 在打包时自动启用
+custom-protocol = ["tauri/custom-protocol"]

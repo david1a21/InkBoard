@@ -160,7 +160,25 @@ window.IB = window.IB || {};
      结果就是「试笔板上压感范围明明在变，写出来的线却一根粗细」——
      因为这里直接返回了 0.5，整条笔迹的 p 全被抹平成中点。
      现在多认一种情况：pressure 不在 0.5 上、也不在两端，就当成真压感。 */
+  /* Tauri 壳（目前只有 macOS）会把数位板压力从原生 NSEvent 推过来，挂在
+     window.__inkboardNativePressure 上；Electron 里这个对象不存在，完全走原逻辑。 */
+  function nativePressureState() {
+    const s = window.__inkboardNativePressure;
+    if (!s || !s.available) return null;
+    return s;
+  }
+  function nativePressureFresh(s) {
+    return !!(s && s.t && (Date.now() - s.t) <= 150);
+  }
   function realPressure(e) {
+    const native = nativePressureState();
+    if (native && e.pointerType !== 'touch' && (nativePressureFresh(native) || native.pen)) {
+      const nv = nativePressureFresh(native) ? native.value : 0.5;
+      if (typeof nv === 'number' && isFinite(nv)) {
+        const clamped = Math.max(0, Math.min(1, nv));
+        return clamped === 0 ? 0.25 : Math.round(clamped * 2048) / 2048;
+      }
+    }
     const p = e.pressure;
     if (p == null) return 0.5;
     if (e.pointerType === 'pen' || e.pointerType === undefined) {
@@ -173,6 +191,9 @@ window.IB = window.IB || {};
     return 0.5;
   }
   function hasRealPressure(e) {
+    if (e.pointerType === 'touch') return false;
+    const native = nativePressureState();
+    if (native && (nativePressureFresh(native) || native.pen)) return true;
     const p = e.pressure;
     if (p == null) return false;
     if (e.pointerType === 'pen' || e.pointerType === undefined) return true;

@@ -1,0 +1,14 @@
+{
+  "identifier": "default",
+  "description": "InkBoard Tauri 壳的默认窗口能力",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-title",
+    "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize"
+  ]
+}
