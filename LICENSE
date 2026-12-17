@@ -1,21 +1,176 @@
-MIT License
+InkBoard 非商业使用声明
+======================
 
-Copyright (c) 2026 InkBoard
+版权所有 (c) 2026 InkBoard
+项目地址：https://github.com/david1a21/InkBoard
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+自 2026-12-17 起发布的 InkBoard 版本，均依据 PolyForm Noncommercial
+License 1.0.0（以下简称「本协议」）授权。协议英文标准文本见本文件末尾，
+也可查阅：https://polyformproject.org/licenses/noncommercial/1.0.0
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+一、允许的使用
+  1. 个人学习、研究、实验、试用、私人爱好等不预期产生商业收益的用途；
+  2. 学校、教育机构、公共研究机构、公益与慈善组织、公共安全或卫生机构、
+     环保组织及政府机构的使用（无论经费来源）；
+  3. 在不用于商业目的的前提下复制、修改、制作衍生作品并非商业分发，
+     但必须保留本版权声明、Required Notice 与协议全文（或其官方链接）。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+二、需要另行取得书面商业授权的情形
+  任何以营利为目的，或嵌入商业产品、商业服务的使用，均不在本协议授权范围内，
+  包括但不限于：
+  1. 出售本软件或其修改版、换皮版本，或以本软件为主体收取费用；
+  2. 将本软件嵌入付费软件、付费课程、付费模板/素材包，或企业对外销售的产品；
+  3. 以本软件提供付费托管、代部署、定制开发、培训或技术支持等商业服务；
+  4. 营利性公司或组织在日常经营中作为生产工具部署使用。
+  如需商业授权，请通过 GitHub 项目地址联系作者。
+
+三、历史版本
+  本协议变更之前发布的版本（截至 v1.18.1 及其对应提交）仍按当时的
+  MIT License 授权。MIT 授权一经授予不可撤销，任何人可继续按 MIT 使用
+  那些特定版本；但本协议生效之后的新代码与新版本适用本非商业协议。
+
+四、第三方组件
+  本软件依赖或随附的第三方开源组件（例如 pdf.js、Electron 等）仍按其
+  各自的原始许可证授权，本协议不改变这些组件自身的授权条款。
+
+五、说明
+  本中文声明仅为方便理解而提供，并非法律文本；如与末尾英文标准文本存在
+  歧义，以英文标准文本为准。本软件按「现状」提供，不附带任何明示或默示担保。
+
+Required Notice: Copyright (c) 2026 InkBoard (https://github.com/david1a21/InkBoard)
+
+======================================================================
+以下为 PolyForm Noncommercial License 1.0.0 英文标准文本
+======================================================================
+
+# PolyForm Noncommercial License 1.0.0
+
+<https://polyformproject.org/licenses/noncommercial/1.0.0>
+
+## Acceptance
+
+In order to get any license under these terms, you must agree
+to them as both strict obligations and conditions to all
+your licenses.
+
+## Copyright License
+
+The licensor grants you a copyright license for the
+software to do everything you might do with the software
+that would otherwise infringe the licensor's copyright
+in it for any permitted purpose.  However, you may
+only distribute the software according to [Distribution
+License](#distribution-license) and make changes or new works
+based on the software according to [Changes and New Works
+License](#changes-and-new-works-license).
+
+## Distribution License
+
+The licensor grants you an additional copyright license
+to distribute copies of the software.  Your license
+to distribute covers distributing the software with
+changes and new works permitted by [Changes and New Works
+License](#changes-and-new-works-license).
+
+## Notices
+
+You must ensure that anyone who gets a copy of any part of
+the software from you also gets a copy of these terms or the
+URL for them above, as well as copies of any plain-text lines
+beginning with `Required Notice:` that the licensor provided
+with the software.  For example:
+
+> Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
+
+## Changes and New Works License
+
+The licensor grants you an additional copyright license to
+make changes and new works based on the software for any
+permitted purpose.
+
+## Patent License
+
+The licensor grants you a patent license for the software that
+covers patent claims the licensor can license, or becomes able
+to license, that you would infringe by using the software.
+
+## Noncommercial Purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+## Personal Uses
+
+Personal use for research, experiment, and testing for
+the benefit of public knowledge, personal study, private
+entertainment, hobby projects, amateur pursuits, or religious
+observance, without any anticipated commercial application,
+is use for a permitted purpose.
+
+## Noncommercial Organizations
+
+Use by any charitable organization, educational institution,
+public research organization, public safety or health
+organization, environmental protection organization,
+or government institution is use for a permitted purpose
+regardless of the source of funding or obligations resulting
+from the funding.
+
+## Fair Use
+
+You may have "fair use" rights for the software under the
+law. These terms do not limit them.
+
+## No Other Rights
+
+These terms do not allow you to sublicense or transfer any of
+your licenses to anyone else, or prevent the licensor from
+granting licenses to anyone else.  These terms do not imply
+any other licenses.
+
+## Patent Defense
+
+If you make any written claim that the software infringes or
+contributes to infringement of any patent, your patent license
+for the software granted under these terms ends immediately. If
+your company makes such a claim, your patent license ends
+immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have
+violated any of these terms, or done anything with the software
+not covered by your licenses, your licenses can nonetheless
+continue if you come into full compliance with these terms,
+and take practical steps to correct past violations, within
+32 days of receiving notice.  Otherwise, all your licenses
+end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without
+any warranty or condition, and the licensor will not be liable
+to you for any damages arising out of these terms or the use
+or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these
+terms, and the **software** is the software the licensor makes
+available under these terms.
+
+**You** refers to the individual or entity agreeing to these
+terms.
+
+**Your company** is any legal entity, sole proprietorship,
+or other kind of organization that you work for, plus all
+organizations that have control over, are under the control of,
+or are under common control with that organization.  **Control**
+means ownership of substantially all the assets of an entity,
+or the power to direct its management and policies by vote,
+contract, or otherwise.  Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the
+software under these terms.
+
+**Use** means anything you do with the software requiring one
+of your licenses.

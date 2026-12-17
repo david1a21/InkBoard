@@ -312,4 +312,6 @@ GitHub Actions 同时产出 macOS（arm64 + x64，dmg/zip）与 Windows（x64，
 
 ## License
 
-MIT
+自 2026-12-17 起，InkBoard 采用 [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)，**禁止商业使用**：个人学习、研究、教育与公益用途可免费使用；出售本软件、将其嵌入付费产品，或用于营利性商业服务，需另行取得作者的商业授权。完整条款见 [LICENSE](LICENSE)。
+
+v1.18.1 及更早版本仍按 MIT License 授权（已授予的 MIT 许可不可撤销）。
