@@ -136,6 +136,7 @@
     },
     "portable": {
       "artifactName": "InkBoard-${version}-win-${arch}-portable.${ext}"
-    }
+    },
+    "afterPack": "scripts/prune-locales.js"
   }
 }
