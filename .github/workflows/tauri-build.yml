@@ -102,6 +102,7 @@ jobs:
       # 再重新生成 DMG，避免下载后提示“已损坏/无法验证开发者”。
       - name: Ad-hoc sign and repack macOS DMG
         if: runner.os == 'macOS'
+        working-directory: tauri
         shell: bash
         run: |
           set -euo pipefail
